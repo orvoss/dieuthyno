@@ -1,107 +1,169 @@
 import AppKit
+import CoreText
 
 /// Draws a macOS-style battery glyph with the charge percentage knocked out of the fill,
 /// matching the native "Show Percentage" battery icon in the menu bar.
+///
+/// Everything is drawn as Core Graphics paths with the `.destinationOut` blend mode. AppKit text
+/// and image drawing don't reliably honour a CG blend mode, which left the digits painted on top
+/// of the fill instead of cut out of it (invisible in a template image).
 @MainActor
 enum USBCableBatteryIconRenderer {
     static func menuBarTemplateImage(percent: Int, isCharging: Bool, isPluggedIn: Bool) -> NSImage {
         let clamped = min(max(percent, 0), 100)
-        let bodySize = NSSize(width: 26, height: 12.5)
-        let tipWidth: CGFloat = 1.75
+        let bodySize = CGSize(width: 25, height: 12)
+        let tipWidth: CGFloat = 1.5
         let tipGap: CGFloat = 1.0
         let size = NSSize(width: ceil(bodySize.width + tipGap + tipWidth) + 1, height: 16)
 
         let image = NSImage(size: size, flipped: false) { bounds in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let solid = NSColor.black.cgColor
+            let dimmed = NSColor.black.withAlphaComponent(0.4).cgColor
 
-            let body = NSRect(
+            let body = CGRect(
                 x: bounds.minX + 0.5,
-                y: bounds.midY - bodySize.height / 2,
+                y: (bounds.midY - bodySize.height / 2).rounded(),
                 width: bodySize.width,
                 height: bodySize.height
             )
-            let cornerRadius: CGFloat = 3.8
-            let bodyPath = NSBezierPath(roundedRect: body, xRadius: cornerRadius, yRadius: cornerRadius)
+            let bodyPath = CGPath(roundedRect: body, cornerWidth: 3.5, cornerHeight: 3.5, transform: nil)
+
+            ctx.saveGState()
+            ctx.setBlendMode(.normal)
 
             // Empty part of the battery: dimmed fill (template images keep alpha).
-            NSColor.labelColor.withAlphaComponent(0.4).setFill()
-            bodyPath.fill()
+            ctx.addPath(bodyPath)
+            ctx.setFillColor(dimmed)
+            ctx.fillPath()
 
-            // Charge level: solid fill clipped to the body shape.
-            NSGraphicsContext.saveGraphicsState()
-            bodyPath.addClip()
-            let levelWidth = body.width * CGFloat(clamped) / 100
-            NSColor.labelColor.setFill()
-            NSRect(x: body.minX, y: body.minY, width: levelWidth, height: body.height).fill()
-            NSGraphicsContext.restoreGraphicsState()
+            // Charge level: solid fill clipped to the body shape. Replace (not over) the dimmed fill.
+            ctx.saveGState()
+            ctx.addPath(bodyPath)
+            ctx.clip()
+            ctx.setBlendMode(.copy)
+            ctx.setFillColor(solid)
+            ctx.fill(CGRect(x: body.minX, y: body.minY, width: body.width * CGFloat(clamped) / 100, height: body.height))
+            ctx.restoreGState()
 
             // Terminal nub.
-            let tipHeight = body.height * 0.36
-            let tip = NSRect(
-                x: body.maxX + tipGap,
-                y: body.midY - tipHeight / 2,
-                width: tipWidth,
-                height: tipHeight
-            )
-            NSColor.labelColor.withAlphaComponent(0.4).setFill()
-            NSBezierPath(
-                roundedRect: tip,
-                xRadius: tipWidth / 2,
-                yRadius: tipWidth / 2
-            ).fill()
+            let tipHeight = (body.height * 0.38).rounded()
+            let tip = CGRect(x: body.maxX + tipGap, y: body.midY - tipHeight / 2, width: tipWidth, height: tipHeight)
+            ctx.addPath(CGPath(roundedRect: tip, cornerWidth: tipWidth / 2, cornerHeight: tipWidth / 2, transform: nil))
+            ctx.setFillColor(dimmed)
+            ctx.fillPath()
 
-            // Knock the number (and bolt) out of the body so the menu bar shows through.
-            let showsBolt = isCharging || isPluggedIn
-            let text = "\(clamped)" as NSString
-            let fontSize: CGFloat = clamped >= 100 ? (showsBolt ? 8.5 : 9.5) : 10.5
+            // Number (+ bolt or plug), knocked out so the menu bar shows through.
+            let indicator: Indicator = isCharging ? .bolt : (isPluggedIn ? .plug : .none)
+            let fontSize: CGFloat = clamped >= 100 ? (indicator == .none ? 9.5 : 8.5) : 10
             let font = NSFont.systemFont(ofSize: fontSize, weight: .bold)
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: NSColor.black,
-                .kern: -0.2,
-            ]
-            let textSize = text.size(withAttributes: attributes)
+            let textPath = digitsPath("\(clamped)", font: font)
+            let textBox = textPath.boundingBoxOfPath
 
-            var bolt: NSImage?
-            var boltSize = NSSize.zero
-            if showsBolt,
-               let symbol = NSImage(
-                   systemSymbolName: isCharging ? "bolt.fill" : "powerplug.portrait.fill",
-                   accessibilityDescription: nil
-               )?.withSymbolConfiguration(.init(pointSize: 8, weight: .black))
-            {
-                bolt = symbol
-                boltSize = symbol.size
-            }
+            let indicatorSize = indicator.size(forHeight: body.height - 3)
+            let spacing: CGFloat = indicator == .none ? 0 : 0.75
+            let contentWidth = textBox.width + spacing + indicatorSize.width
+            let startX = body.midX - contentWidth / 2
 
-            let spacing: CGFloat = bolt == nil ? 0 : 0.5
-            let contentWidth = textSize.width + spacing + boltSize.width
-            var x = body.midX - contentWidth / 2
-
-            context.saveGState()
-            context.setBlendMode(.destinationOut)
-            // Centre the digits' cap height in the body; draw(at:) places the baseline at origin.y - descender.
-            let baselineY = body.midY - font.capHeight / 2
-            let textOrigin = NSPoint(x: x, y: baselineY + font.descender)
-            text.draw(at: textOrigin, withAttributes: attributes)
-            x += textSize.width + spacing
-            if let bolt {
-                bolt.draw(
-                    in: NSRect(
-                        x: x,
-                        y: body.midY - boltSize.height / 2,
-                        width: boltSize.width,
-                        height: boltSize.height
-                    ),
-                    from: .zero,
-                    operation: .destinationOut,
-                    fraction: 1
+            let cutout = CGMutablePath()
+            // Centre the digits' visible ink in the body (not the font's line box).
+            cutout.addPath(
+                textPath,
+                transform: CGAffineTransform(
+                    translationX: (startX - textBox.minX).rounded(.toNearestOrAwayFromZero),
+                    y: body.midY - textBox.midY
                 )
+            )
+            if indicator != .none {
+                let rect = CGRect(
+                    x: startX + textBox.width + spacing,
+                    y: body.midY - indicatorSize.height / 2,
+                    width: indicatorSize.width,
+                    height: indicatorSize.height
+                )
+                cutout.addPath(indicator.path(in: rect))
             }
-            context.restoreGState()
+
+            ctx.setBlendMode(.destinationOut)
+            ctx.setFillColor(solid)
+            ctx.addPath(cutout)
+            ctx.fillPath()
+            ctx.restoreGState()
             return true
         }
         image.isTemplate = true
         return image
+    }
+
+    private enum Indicator {
+        case none, bolt, plug
+
+        func size(forHeight height: CGFloat) -> CGSize {
+            switch self {
+            case .none: return .zero
+            case .bolt: return CGSize(width: (height * 0.58).rounded(), height: height)
+            case .plug: return CGSize(width: (height * 0.62).rounded(), height: height)
+            }
+        }
+
+        func path(in r: CGRect) -> CGPath {
+            let p = CGMutablePath()
+            switch self {
+            case .none:
+                break
+            case .bolt:
+                // Classic lightning bolt, drawn in a unit box then scaled into `r`.
+                let pts: [(CGFloat, CGFloat)] = [
+                    (0.62, 1.00), (0.00, 0.42), (0.44, 0.42),
+                    (0.36, 0.00), (1.00, 0.60), (0.56, 0.60),
+                ]
+                p.addLines(between: pts.map { CGPoint(x: r.minX + $0.0 * r.width, y: r.minY + $0.1 * r.height) })
+                p.closeSubpath()
+            case .plug:
+                // Two prongs on top, rounded head, cord below.
+                let w = r.width, h = r.height
+                let prongW = max(1, w * 0.18)
+                let prongH = h * 0.28
+                p.addRect(CGRect(x: r.minX + w * 0.18, y: r.maxY - prongH, width: prongW, height: prongH))
+                p.addRect(CGRect(x: r.maxX - w * 0.18 - prongW, y: r.maxY - prongH, width: prongW, height: prongH))
+                p.addRoundedRect(
+                    in: CGRect(x: r.minX, y: r.minY + h * 0.28, width: w, height: h * 0.46),
+                    cornerWidth: w * 0.25,
+                    cornerHeight: w * 0.25
+                )
+                let cordW = max(1, w * 0.26)
+                p.addRect(CGRect(x: r.midX - cordW / 2, y: r.minY, width: cordW, height: h * 0.3))
+            }
+            return p
+        }
+    }
+
+    /// Glyph outlines for `string`, laid out on a baseline at y = 0.
+    private static func digitsPath(_ string: String, font: NSFont) -> CGPath {
+        let attributed = NSAttributedString(
+            string: string,
+            attributes: [.font: font, .kern: -0.3]
+        )
+        let line = CTLineCreateWithAttributedString(attributed)
+        let path = CGMutablePath()
+        let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
+        for run in runs {
+            let count = CTRunGetGlyphCount(run)
+            guard count > 0 else { continue }
+            // Digits always come from the system font, so no per-run font fallback is needed.
+            let runFont = font as CTFont
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: count), &glyphs)
+            CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
+            for index in 0..<count {
+                guard let glyphPath = CTFontCreatePathForGlyph(runFont, glyphs[index], nil) else { continue }
+                path.addPath(
+                    glyphPath,
+                    transform: CGAffineTransform(translationX: positions[index].x, y: positions[index].y)
+                )
+            }
+        }
+        return path
     }
 }
