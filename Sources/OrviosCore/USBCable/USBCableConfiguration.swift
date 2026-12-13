@@ -2,6 +2,7 @@ import Foundation
 
 /// Compact readout displayed next to the USB-C Cables icon when pinned to the macOS menu bar.
 public enum USBCableMenuBarStyle: String, Codable, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
+    case batteryPercent
     case powerWatts
     case powerAndSpeed
     case connectedCount
@@ -11,6 +12,8 @@ public enum USBCableMenuBarStyle: String, Codable, CaseIterable, Identifiable, E
 
     public var displayName: String {
         switch self {
+        case .batteryPercent:
+            return "Battery Percentage"
         case .powerWatts:
             return "Live Power (Watts)"
         case .powerAndSpeed:
@@ -24,6 +27,8 @@ public enum USBCableMenuBarStyle: String, Codable, CaseIterable, Identifiable, E
 
     public var shortLabel: String {
         switch self {
+        case .batteryPercent:
+            return "Battery"
         case .powerWatts:
             return "Watts"
         case .powerAndSpeed:
@@ -66,7 +71,7 @@ public struct USBCableConfiguration: Codable, Equatable, Sendable {
         showTechnicalDetails: Bool = false,
         showPowerSparkline: Bool = true,
         notifyOnFaults: Bool = true,
-        menuBarStyle: USBCableMenuBarStyle = .powerWatts,
+        menuBarStyle: USBCableMenuBarStyle = .batteryPercent,
         refreshIntervalSeconds: Double = defaultRefreshIntervalSeconds
     ) {
         self.isEnabled = isEnabled
@@ -86,7 +91,7 @@ public struct USBCableConfiguration: Codable, Equatable, Sendable {
         self.showPowerSparkline = try container.decodeIfPresent(Bool.self, forKey: .showPowerSparkline) ?? true
         self.notifyOnFaults = try container.decodeIfPresent(Bool.self, forKey: .notifyOnFaults) ?? true
         self.menuBarStyle = try container.decodeIfPresent(USBCableMenuBarStyle.self, forKey: .menuBarStyle)
-            ?? .powerWatts
+            ?? .batteryPercent
         let rawInterval = try container.decodeIfPresent(Double.self, forKey: .refreshIntervalSeconds)
             ?? Self.defaultRefreshIntervalSeconds
         self.refreshIntervalSeconds = Self.clampRefreshInterval(rawInterval)

@@ -45,6 +45,7 @@ public final class USBCableUtility: OrviosUtility {
     private struct ExternalState: Equatable {
         let menuBarTitle: String?
         let menuBarSymbolName: String
+        let menuBarImageKey: String?
         let healthState: UtilityHealthState
         let statusLine: String
     }
@@ -83,6 +84,8 @@ public final class USBCableUtility: OrviosUtility {
     private var observedLiquidPorts: Set<String> = []
     @ObservationIgnored
     private var isStarted: Bool = false
+    @ObservationIgnored
+    private var cachedBatteryImage: (key: String, image: NSImage)?
 
     public var isEnabled: Bool {
         get { configuration.isEnabled }
@@ -110,6 +113,38 @@ public final class USBCableUtility: OrviosUtility {
             }
         }
         return descriptor.symbolName
+    }
+
+    /// Battery state shown by the `.batteryPercent` readout, or `nil` when the glyph shouldn't be drawn
+    /// (other readout, utility off, no battery, or a port fault that should show the warning symbol).
+    private var batteryGlyphState: (percent: Int, isCharging: Bool, isPluggedIn: Bool)? {
+        guard configuration.isEnabled,
+              configuration.menuBarStyle == .batteryPercent,
+              let snapshot = latestSnapshot,
+              snapshot.systemPower.hasBattery,
+              let percent = snapshot.systemPower.chargePercent,
+              !snapshot.ports.contains(where: { $0.isConnected && ($0.isLiquidDetected || $0.overcurrentCount > 0) })
+        else { return nil }
+        return (percent, snapshot.systemPower.isCharging, snapshot.systemPower.isPluggedIn)
+    }
+
+    public var menuBarImageKey: String? {
+        guard let state = batteryGlyphState else { return nil }
+        return "usbcable.battery.\(state.percent).\(state.isCharging).\(state.isPluggedIn)"
+    }
+
+    public var menuBarImage: NSImage? {
+        guard let state = batteryGlyphState, let key = menuBarImageKey else { return nil }
+        if let cached = cachedBatteryImage, cached.key == key {
+            return cached.image
+        }
+        let image = USBCableBatteryIconRenderer.menuBarTemplateImage(
+            percent: state.percent,
+            isCharging: state.isCharging,
+            isPluggedIn: state.isPluggedIn
+        )
+        cachedBatteryImage = (key, image)
+        return image
     }
 
     public var menuBarTitle: String? {
@@ -258,6 +293,7 @@ public final class USBCableUtility: OrviosUtility {
         ExternalState(
             menuBarTitle: menuBarTitle,
             menuBarSymbolName: menuBarSymbolName,
+            menuBarImageKey: menuBarImageKey,
             healthState: healthState,
             statusLine: statusLine
         )

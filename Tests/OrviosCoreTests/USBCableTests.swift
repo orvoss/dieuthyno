@@ -346,6 +346,14 @@ final class USBCableTests: XCTestCase {
         XCTAssertEqual(USBCableDiagnostics.menuBarTitle(snapshot: snapshot, style: .powerAndSpeed), "94W · 40G")
         XCTAssertEqual(USBCableDiagnostics.menuBarTitle(snapshot: snapshot, style: .connectedCount), "1")
         XCTAssertNil(USBCableDiagnostics.menuBarTitle(snapshot: snapshot, style: .iconOnly))
+        // Battery readout is drawn as a glyph, so no text title on a Mac with a battery.
+        XCTAssertNil(USBCableDiagnostics.menuBarTitle(snapshot: snapshot, style: .batteryPercent))
+        let desktopSnapshot = USBCableSnapshot(
+            isAppleSilicon: true,
+            ports: [port],
+            systemPower: USBCableSystemPowerSummary(hasBattery: false, isPluggedIn: true, isCharging: false)
+        )
+        XCTAssertEqual(USBCableDiagnostics.menuBarTitle(snapshot: desktopSnapshot, style: .batteryPercent), "94W")
 
         XCTAssertEqual(USBCableDiagnostics.formatPDOList(port.offeredProfiles), "5V / 9V / 20V")
 

@@ -362,6 +362,14 @@ public enum USBCableDiagnostics {
         case .iconOnly:
             return nil
 
+        case .batteryPercent:
+            // Drawn as a battery glyph with the percentage inside; only fall back to text
+            // (live watts) on Macs without a battery.
+            guard snapshot.systemPower.hasBattery, snapshot.systemPower.chargePercent != nil else {
+                return menuBarTitle(snapshot: snapshot, style: .powerWatts)
+            }
+            return nil
+
         case .powerWatts:
             if let watts = snapshot.primaryLivePowerWatts, watts >= 0.5 {
                 return formatCompactWatts(watts)
