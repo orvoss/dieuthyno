@@ -15,6 +15,8 @@ enum USBCableBatteryIconRenderer {
         let tipWidth: CGFloat = 1.5
         let tipGap: CGFloat = 1.0
         let size = NSSize(width: ceil(bodySize.width + tipGap + tipWidth) + 1, height: 16)
+        // How far (in points) to lower the digits below the body's geometric centre.
+        let digitsDropFromCentre: CGFloat = 1.0
 
         let image = NSImage(size: size, flipped: false) { bounds in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
@@ -66,12 +68,14 @@ enum USBCableBatteryIconRenderer {
             let startX = body.midX - contentWidth / 2
 
             let cutout = CGMutablePath()
-            // Centre the digits' visible ink in the body (not the font's line box).
+            // Centre the digits' visible ink in the body, then nudge down: exact centring reads
+            // as too high in the menu bar (checked against the native battery icon).
+            let textYOffset = ((body.midY - textBox.midY - digitsDropFromCentre) * 2).rounded() / 2
             cutout.addPath(
                 textPath,
                 transform: CGAffineTransform(
                     translationX: (startX - textBox.minX).rounded(.toNearestOrAwayFromZero),
-                    y: body.midY - textBox.midY
+                    y: textYOffset
                 )
             )
             if indicator != .none {
