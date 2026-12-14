@@ -97,20 +97,26 @@ public struct GeneralSettingsView: View {
                 }
             }
 
-            Section("boring.notch Integration") {
+            Section("Notch") {
                 HStack(spacing: 8) {
                     Circle()
                         .fill(boringNotchBridge.isBoringNotchRunning ? Color.green : Color.secondary.opacity(0.45))
                         .frame(width: 8, height: 8)
-                    Text(boringNotchBridge.isBoringNotchRunning ? "Connected to boring.notch" : "boring.notch is not running")
+                    Text(boringNotchBridge.isIntegratedNotchActive
+                         ? "Notch active inside orvios"
+                         : (boringNotchBridge.isBoringNotchRunning ? "Connected to boring.notch" : "Notch is turned off"))
                     Spacer()
+                    Button("Notch Settings…") {
+                        onSelectUtility("notch")
+                    }
+                    .controlSize(.small)
                 }
 
                 Toggle(
-                    "Hide Menu Bar Icon While boring.notch Is Running",
+                    "Hide Menu Bar Icon While Notch Is Active",
                     isOn: $preferences.hideMenuBarIconWhenBoringNotchRunning
                 )
-                Text("Hides the main orvios menu bar icon when boring.notch is active, and restores it automatically if boring.notch quits.")
+                Text("Hides the main orvios menu bar icon while the integrated Notch is active, and restores it automatically if the Notch is disabled.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

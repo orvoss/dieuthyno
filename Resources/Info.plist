@@ -41,8 +41,25 @@
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+    </dict>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>orvios uses AppleEvents to control music playback in the notch and match the active browser tab in Proton Pass.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>orvios uses Bluetooth to display your paired devices, show accessory battery levels, and connect or disconnect devices from the menu bar.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>orvios uses your calendar to display upcoming events in the notch.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>orvios uses your calendar to display upcoming events in the notch.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>orvios uses the camera to display a live mirror preview in the notch.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>orvios uses Reminders to display scheduled reminders in the notch.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>orvios uses Reminders to display scheduled reminders in the notch.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>

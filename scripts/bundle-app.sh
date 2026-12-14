@@ -47,7 +47,6 @@ xcodebuild \
   -configuration Release \
   -destination "generic/platform=macOS" \
   -derivedDataPath "$WIDGET_DERIVED_DIR" \
-  -skipPackageUpdates \
   -skipMacroValidation \
   -skipPackagePluginValidation \
   MARKETING_VERSION="$MARKETING_VERSION" \
@@ -64,6 +63,7 @@ echo "==> Assembling ${APP_BUNDLE}..."
 rm -rf "$APP_BUNDLE" "$ZIP_PATH"
 mkdir -p \
   "${APP_BUNDLE}/Contents/MacOS" \
+  "${APP_BUNDLE}/Contents/Frameworks" \
   "${APP_BUNDLE}/Contents/Helpers" \
   "${APP_BUNDLE}/Contents/PlugIns" \
   "${APP_BUNDLE}/Contents/Resources"
@@ -74,6 +74,36 @@ chmod 755 "${APP_BUNDLE}/Contents/Helpers/orvios-smc"
 cp -R "$WIDGET_BUILT_APPEX" "$WIDGET_APPEX"
 chmod 755 "${WIDGET_APPEX}/Contents/MacOS/OrviosFotMobWidget"
 cp "${ROOT_DIR}/Resources/Info.plist" "${APP_BUNDLE}/Contents/Info.plist"
+
+# Embed Notch runtime resources (welcome audio, MediaRemoteAdapter, and compiled asset catalog)
+cp "${ROOT_DIR}/Resources/boring.m4a" "${APP_BUNDLE}/Contents/Resources/boring.m4a"
+cp "${ROOT_DIR}/Resources/mediaremote-adapter/mediaremote-adapter.pl" "${APP_BUNDLE}/Contents/Resources/mediaremote-adapter.pl"
+chmod 755 "${APP_BUNDLE}/Contents/Resources/mediaremote-adapter.pl"
+cp "${ROOT_DIR}/Resources/mediaremote-adapter/MediaRemoteAdapterTestClient" "${APP_BUNDLE}/Contents/Resources/MediaRemoteAdapterTestClient"
+chmod 755 "${APP_BUNDLE}/Contents/Resources/MediaRemoteAdapterTestClient"
+ditto "${ROOT_DIR}/Resources/mediaremote-adapter/MediaRemoteAdapter.framework" "${APP_BUNDLE}/Contents/Frameworks/MediaRemoteAdapter.framework"
+
+# Copy any dynamic SwiftPM frameworks (e.g. Lottie) produced next to the binary
+EMBEDDED_DYNAMIC_FW=0
+for fw in "${BIN_DIR}"/*.framework; do
+  if [[ -d "$fw" ]]; then
+    fw_name="$(basename "$fw")"
+    echo "==> Embedding SwiftPM framework ${fw_name}..."
+    ditto "$fw" "${APP_BUNDLE}/Contents/Frameworks/${fw_name}"
+    EMBEDDED_DYNAMIC_FW=1
+  fi
+done
+if [[ "$EMBEDDED_DYNAMIC_FW" == "1" ]]; then
+  install_name_tool -add_rpath "@executable_path/../Frameworks" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}" 2>/dev/null || true
+fi
+
+echo "==> Compiling NotchAssets.xcassets..."
+xcrun actool "${ROOT_DIR}/Resources/NotchAssets.xcassets" \
+  --compile "${APP_BUNDLE}/Contents/Resources" \
+  --platform macosx \
+  --minimum-deployment-target 14.0 \
+  --output-partial-info-plist "${BUILD_DIR}/notch-assets-info.plist" >/dev/null
+rm -f "${BUILD_DIR}/notch-assets-info.plist"
 
 PLIST="${APP_BUNDLE}/Contents/Info.plist"
 WIDGET_PLIST="${WIDGET_APPEX}/Contents/Info.plist"
@@ -113,12 +143,24 @@ if [[ -n "${ORVIOS_CODESIGN_IDENTITY:-}" ]]; then
     SIGN_ARGS+=(--options runtime --timestamp)
   fi
   codesign "${SIGN_ARGS[@]}" "${APP_BUNDLE}/Contents/Helpers/orvios-smc"
+  codesign "${SIGN_ARGS[@]}" "${APP_BUNDLE}/Contents/Resources/MediaRemoteAdapterTestClient"
+  for fw in "${APP_BUNDLE}/Contents/Frameworks"/*.framework; do
+    if [[ -d "$fw" ]]; then
+      codesign "${SIGN_ARGS[@]}" "$fw"
+    fi
+  done
   codesign "${SIGN_ARGS[@]}" --entitlements "$WIDGET_ENTITLEMENTS" "${WIDGET_APPEX}/Contents/MacOS/OrviosFotMobWidget"
   codesign "${SIGN_ARGS[@]}" --entitlements "$WIDGET_ENTITLEMENTS" "$WIDGET_APPEX"
   codesign "${SIGN_ARGS[@]}" "$APP_BUNDLE"
 else
   echo "==> Ad-hoc signing ${APP_BUNDLE}..."
   codesign --force --sign - "${APP_BUNDLE}/Contents/Helpers/orvios-smc"
+  codesign --force --sign - "${APP_BUNDLE}/Contents/Resources/MediaRemoteAdapterTestClient"
+  for fw in "${APP_BUNDLE}/Contents/Frameworks"/*.framework; do
+    if [[ -d "$fw" ]]; then
+      codesign --force --sign - "$fw"
+    fi
+  done
   codesign --force --sign - --entitlements "$WIDGET_ENTITLEMENTS" "${WIDGET_APPEX}/Contents/MacOS/OrviosFotMobWidget"
   codesign --force --sign - --entitlements "$WIDGET_ENTITLEMENTS" "$WIDGET_APPEX"
   codesign --force --sign - "$APP_BUNDLE"

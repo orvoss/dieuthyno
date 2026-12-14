@@ -12,6 +12,10 @@ public enum OrviosBridgeConstants {
     public static let applicationSupportFolderName = "orvios"
     public static let snapshotFilename = "boring-notch-bridge.json"
 
+    public static let batteryPresetLimits: [Int] = [60, 70, 80, 90, 100]
+    public static let minBatteryLimitPercent = 50
+    public static let maxBatteryLimitPercent = 100
+
     public static func defaultSnapshotURL(fileManager: FileManager = .default) -> URL {
         let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
@@ -147,6 +151,49 @@ public struct OrviosBridgeBatteryState: Codable, Equatable, Sendable {
         self.phase = phase
         self.statusLine = statusLine
         self.lastErrorMessage = lastErrorMessage
+    }
+
+    public var isReadyToControl: Bool {
+        hasBattery && isHelperInstalled && !helperNeedsUpdate && !isFirmwareBlocked
+    }
+
+    public var shortStatusBadge: String {
+        guard hasBattery else { return "Unavailable" }
+        guard isEnabled else { return "Off" }
+        if isFirmwareBlocked { return "Blocked" }
+        if !isHelperInstalled { return "Setup needed" }
+        if helperNeedsUpdate { return "Update helper" }
+        switch phase {
+        case .holdingAtLimit:
+            return "Holding \(limitPercent)%"
+        case .topUpOverride:
+            return "Top up 100%"
+        case .chargingToLimit:
+            return "Limit \(limitPercent)%"
+        case .onBattery:
+            return "Limit \(limitPercent)%"
+        case .disabled:
+            return "Off"
+        case .unavailable:
+            return "Unavailable"
+        }
+    }
+
+    /// Optional closed-notch battery alert status text override when orvios is actively managing charge limits.
+    public func closedNotchBatteryStatusOverride(isPluggedIn: Bool, isCharging: Bool) -> String? {
+        guard hasBattery, isEnabled, isPluggedIn, !isFirmwareBlocked, isHelperInstalled else {
+            return nil
+        }
+        switch phase {
+        case .holdingAtLimit:
+            return "Holding at \(limitPercent)%"
+        case .topUpOverride:
+            return "Topping up to 100%"
+        case .chargingToLimit:
+            return isCharging ? "Charging to \(limitPercent)%" : "Holding at \(limitPercent)%"
+        case .onBattery, .disabled, .unavailable:
+            return nil
+        }
     }
 }
 

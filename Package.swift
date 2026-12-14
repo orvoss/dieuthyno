@@ -10,16 +10,41 @@ let package = Package(
         .executable(name: "orvios", targets: ["Orvios"]),
         .executable(name: "orvios-smc", targets: ["OrviosSMC"]),
         .executable(name: "OrviosFotMobWidget", targets: ["OrviosFotMobWidget"]),
-        .library(name: "OrviosCore", targets: ["OrviosCore"])
+        .library(name: "OrviosCore", targets: ["OrviosCore"]),
+        .library(name: "OrviosNotch", targets: ["OrviosNotch"])
+    ],
+    dependencies: [
+        .package(url: "https://github.com/sindresorhus/Defaults", from: "9.0.6"),
+        .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "2.4.0"),
+        .package(url: "https://github.com/airbnb/lottie-spm.git", from: "4.5.2"),
+        .package(url: "https://github.com/TheBoredTeam/MacroVisionKit", from: "0.2.0"),
+        .package(url: "https://github.com/Lakr233/SkyLightWindow", from: "1.0.0"),
+        .package(url: "https://github.com/siteline/swiftui-introspect", from: "1.3.0")
     ],
     targets: [
         .target(
             name: "OrviosCore",
             path: "Sources/OrviosCore"
         ),
+        .target(
+            name: "OrviosNotch",
+            dependencies: [
+                "OrviosCore",
+                .product(name: "Defaults", package: "Defaults"),
+                .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
+                .product(name: "Lottie", package: "lottie-spm"),
+                .product(name: "MacroVisionKit", package: "MacroVisionKit"),
+                .product(name: "SkyLightWindow", package: "SkyLightWindow"),
+                .product(name: "SwiftUIIntrospect", package: "swiftui-introspect")
+            ],
+            path: "Sources/OrviosNotch",
+            linkerSettings: [
+                .linkedLibrary("sqlite3")
+            ]
+        ),
         .executableTarget(
             name: "Orvios",
-            dependencies: ["OrviosCore"],
+            dependencies: ["OrviosCore", "OrviosNotch"],
             path: "Sources/Orvios"
         ),
         .executableTarget(
@@ -36,6 +61,11 @@ let package = Package(
             name: "OrviosCoreTests",
             dependencies: ["OrviosCore"],
             path: "Tests/OrviosCoreTests"
+        ),
+        .testTarget(
+            name: "OrviosNotchTests",
+            dependencies: ["OrviosNotch", "OrviosCore"],
+            path: "Tests/OrviosNotchTests"
         )
     ]
 )

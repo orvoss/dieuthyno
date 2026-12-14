@@ -1,4 +1,5 @@
 import AppKit
+import OrviosNotch
 import SwiftUI
 
 @MainActor
@@ -32,10 +33,23 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     public func show(utilityID: String? = nil) {
         if let utilityID {
-            navigation.selection = .utility(utilityID)
+            if utilityID == "notch" {
+                navigation.selection = .notch(.general)
+            } else {
+                navigation.selection = .utility(utilityID)
+            }
         } else {
             navigation.selection = .general
         }
+        presentWindow()
+    }
+
+    public func show(notchTab: NotchSettingsTab) {
+        navigation.selection = .notch(notchTab)
+        presentWindow()
+    }
+
+    private func presentWindow() {
 
         if window == nil {
             let rootView = SettingsView(

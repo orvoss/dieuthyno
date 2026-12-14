@@ -1,8 +1,10 @@
 import Observation
+import OrviosNotch
 import SwiftUI
 
 public enum SettingsSection: Hashable {
     case general
+    case notch(NotchSettingsTab)
     case utility(String)
 }
 
@@ -53,8 +55,15 @@ public struct SettingsView: View {
                         .tag(SettingsSection.general)
                 }
 
+                Section("Notch") {
+                    ForEach(NotchSettingsTab.allCases) { tab in
+                        NotchSettingsSidebarLabel(tab: tab)
+                            .tag(SettingsSection.notch(tab))
+                    }
+                }
+
                 Section("Utilities") {
-                    ForEach(registry.entries) { entry in
+                    ForEach(registry.entries.filter { $0.id != "notch" }) { entry in
                         let utility = entry.utility
                         HStack(spacing: 6) {
                             Label(utility.descriptor.name, systemImage: utility.descriptor.symbolName)
@@ -92,10 +101,17 @@ public struct SettingsView: View {
                 updateManager: updateManager,
                 boringNotchBridge: boringNotchBridge,
                 onSelectUtility: { utilityID in
-                    navigation.selection = .utility(utilityID)
+                    if utilityID == "notch" {
+                        navigation.selection = .notch(.general)
+                    } else {
+                        navigation.selection = .utility(utilityID)
+                    }
                 },
                 onQuit: onQuit
             )
+
+        case .notch(let tab):
+            NotchSettingsDetailView(tab: tab)
 
         case .utility(let utilityID):
             if let utility = registry.utility(withID: utilityID) {

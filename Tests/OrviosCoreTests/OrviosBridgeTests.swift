@@ -143,4 +143,33 @@ final class OrviosBridgeTests: XCTestCase {
         )
         XCTAssertEqual(withoutLatency.subtitle, "342 Mbps")
     }
+
+    func testBatteryStatePresentationHelpers() {
+        let holding = OrviosBridgeBatteryState(
+            hasBattery: true,
+            isEnabled: true,
+            levelPercent: 80,
+            limitPercent: 80,
+            resumeThresholdPercent: 75,
+            isPluggedIn: true,
+            isCharging: false,
+            isTopUpActive: false,
+            isHelperInstalled: true,
+            helperNeedsUpdate: false,
+            isFirmwareBlocked: false,
+            enforcesHardwareTarget: true,
+            phase: .holdingAtLimit,
+            statusLine: "Holding at 80%"
+        )
+        XCTAssertTrue(holding.isReadyToControl)
+        XCTAssertEqual(holding.shortStatusBadge, "Holding 80%")
+        XCTAssertEqual(holding.closedNotchBatteryStatusOverride(isPluggedIn: true, isCharging: false), "Holding at 80%")
+        XCTAssertNil(holding.closedNotchBatteryStatusOverride(isPluggedIn: false, isCharging: false))
+
+        var topUp = holding
+        topUp.phase = .topUpOverride
+        topUp.isTopUpActive = true
+        XCTAssertEqual(topUp.shortStatusBadge, "Top up 100%")
+        XCTAssertEqual(topUp.closedNotchBatteryStatusOverride(isPluggedIn: true, isCharging: true), "Topping up to 100%")
+    }
 }

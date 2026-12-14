@@ -2,14 +2,17 @@ import AppKit
 import Foundation
 import Observation
 import OrviosCore
+import OrviosNotch
 
-/// Coordinates live bidirectional state sync, commands, and HUD events between orvios and boring.notch.
+/// Coordinates live bidirectional state sync, commands, and HUD events between orvios
+/// and the integrated Notch module (as well as any external standalone boring.notch instance).
 @MainActor
 @Observable
 public final class BoringNotchBridge {
     private static let throttleIntervalMilliseconds: UInt64 = 150
 
     public private(set) var isBoringNotchRunning: Bool = false
+    public private(set) var isIntegratedNotchActive: Bool = false
 
     @ObservationIgnored
     public var onBoringNotchPresenceChanged: ((Bool) -> Void)?
@@ -72,10 +75,23 @@ public final class BoringNotchBridge {
         guard !isStarted else { return }
         isStarted = true
 
+        OrviosManager.shared.inProcessCommandHandler = { [weak self] command in
+            self?.handleCommand(command)
+        }
+
         refreshBoringNotchPresence(notifyIfChanged: false)
         installWorkspaceObservers()
         installCommandObserver()
         if isBoringNotchRunning {
+            publishState(immediate: true)
+        }
+    }
+
+    public func setIntegratedNotchActive(_ active: Bool) {
+        guard isIntegratedNotchActive != active else { return }
+        isIntegratedNotchActive = active
+        refreshBoringNotchPresence(notifyIfChanged: true)
+        if active && isStarted {
             publishState(immediate: true)
         }
     }
@@ -87,10 +103,16 @@ public final class BoringNotchBridge {
         pendingPublishTask?.cancel()
         pendingPublishTask = nil
         removeObservers()
+        OrviosManager.shared.inProcessCommandHandler = nil
 
         if isBoringNotchRunning || lastPublishedSnapshot != nil {
             let shutdownSnapshot = buildSnapshot(isRunning: false)
-            writeSnapshotAndNotify(shutdownSnapshot, synchronous: true)
+            if isIntegratedNotchActive {
+                OrviosManager.shared.receiveInProcessSnapshot(shutdownSnapshot)
+            }
+            if Self.detectBoringNotchRunning() {
+                writeSnapshotAndNotify(shutdownSnapshot, synchronous: true)
+            }
             lastPublishedSnapshot = nil
         }
     }
@@ -123,17 +145,23 @@ public final class BoringNotchBridge {
         }
     }
 
-    /// Sends a transient closed-notch HUD toast event to boring.notch when boring.notch is running.
+    /// Sends a transient closed-notch HUD toast event to the integrated Notch (and any external boring.notch).
     public func emitHUDEvent(_ event: OrviosBridgeHUDEvent) {
         guard isStarted, isBoringNotchRunning else { return }
-        guard let payload = try? OrviosBridgeCodec.encodeToString(event) else { return }
 
-        DistributedNotificationCenter.default().postNotificationName(
-            NSNotification.Name(OrviosBridgeConstants.hudEventNotification),
-            object: payload,
-            userInfo: nil,
-            deliverImmediately: true
-        )
+        if isIntegratedNotchActive {
+            OrviosManager.shared.receiveInProcessHUDEvent(event)
+        }
+
+        if Self.detectBoringNotchRunning(),
+           let payload = try? OrviosBridgeCodec.encodeToString(event) {
+            DistributedNotificationCenter.default().postNotificationName(
+                NSNotification.Name(OrviosBridgeConstants.hudEventNotification),
+                object: payload,
+                userInfo: nil,
+                deliverImmediately: true
+            )
+        }
     }
 
     public func openBoringNotch() {
@@ -154,7 +182,12 @@ public final class BoringNotchBridge {
         }
         lastPublishedSnapshot = snapshot
         lastPublishUptime = ProcessInfo.processInfo.systemUptime
-        writeSnapshotAndNotify(snapshot, synchronous: false)
+        if isIntegratedNotchActive {
+            OrviosManager.shared.receiveInProcessSnapshot(snapshot)
+        }
+        if Self.detectBoringNotchRunning() {
+            writeSnapshotAndNotify(snapshot, synchronous: false)
+        }
     }
 
     private func buildSnapshot(isRunning: Bool) -> OrviosBridgeSnapshot {
@@ -509,7 +542,7 @@ public final class BoringNotchBridge {
     }
 
     private func refreshBoringNotchPresence(notifyIfChanged: Bool) {
-        let running = Self.detectBoringNotchRunning()
+        let running = isIntegratedNotchActive || Self.detectBoringNotchRunning()
         guard running != isBoringNotchRunning else { return }
         isBoringNotchRunning = running
         if notifyIfChanged {
@@ -524,11 +557,16 @@ public final class BoringNotchBridge {
     }
 
     private func handleCommandPayload(_ payload: String) {
-        guard let command = try? OrviosBridgeCodec.decode(OrviosBridgeCommand.self, from: payload),
-              command.schemaVersion == OrviosBridgeConstants.schemaVersion
-        else { return }
+        guard let command = try? OrviosBridgeCodec.decode(OrviosBridgeCommand.self, from: payload) else {
+            return
+        }
+        handleCommand(command)
+    }
 
-        // Receiving a command also confirms boring.notch is live.
+    private func handleCommand(_ command: OrviosBridgeCommand) {
+        guard command.schemaVersion == OrviosBridgeConstants.schemaVersion else { return }
+
+        // Receiving a command also confirms notch consumer is live.
         refreshBoringNotchPresence(notifyIfChanged: true)
 
         switch command.action {

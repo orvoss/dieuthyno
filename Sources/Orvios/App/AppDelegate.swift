@@ -1,5 +1,6 @@
 import AppKit
 import OrviosCore
+import OrviosNotch
 
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -19,7 +20,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         installMainMenu()
+        NotchDefaultsMigration.migrateIfNeeded()
         registerUtilities()
+        wireNotchHostActions()
 
         let bridge = BoringNotchBridge(
             registry: registry,
@@ -47,20 +50,24 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         registry.onStateChanged = { [weak self] in
             self?.statusBarController?.updateStatusIcon()
+            self?.syncIntegratedNotchPresence()
             self?.boringNotchBridge?.publishState()
         }
 
         preferences.onChanged = { [weak self] in
             self?.statusBarController?.updateStatusIcon()
             self?.syncMenuBarPinningStates()
+            self?.syncNotchHostState()
         }
 
         preferences.onAutoUpdatesChanged = { [weak self] enabled in
             self?.updateManager.setAutoCheckEnabled(enabled)
+            self?.syncNotchHostState()
         }
 
         updateManager.onStateChanged = { [weak self] in
             self?.statusBarController?.updateStatusIcon()
+            self?.syncNotchHostState()
             self?.boringNotchBridge?.publishState()
         }
 
@@ -86,6 +93,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBarController?.isBoringNotchRunning = bridge.isBoringNotchRunning
 
         registry.startAll()
+        syncIntegratedNotchPresence()
+        syncNotchHostState()
         updateManager.start(autoCheckEnabled: preferences.automaticallyCheckForUpdates)
         bridge.start()
         statusBarController?.updateStatusIcon()
@@ -104,6 +113,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         updateManager.stop()
         permissionManager.stopPolling()
         registry.stopAll()
+        NotchController.shared.shutdown()
         statusBarController?.cleanup()
     }
 
@@ -464,6 +474,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func registerUtilities() {
+        let notch = NotchUtility()
+        registry.register(notch)
+
         let forceClick = ForceClickUtility(permissionManager: permissionManager)
         registry.register(forceClick)
 
@@ -547,6 +560,95 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let usbCable = USBCableUtility()
         usbCable.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(usbCable.id))
         registry.register(usbCable)
+    }
+
+    private func wireNotchHostActions() {
+        let host = NotchHostActions.shared
+        host.openSettings = { [weak self] tab in
+            self?.settingsWindowController?.show(notchTab: tab ?? .general)
+        }
+        host.openOrviosUtilitySettings = { [weak self] utilityID in
+            self?.settingsWindowController?.show(utilityID: utilityID)
+        }
+        host.setMenuBarIconVisible = { [weak self] visible in
+            self?.preferences.hideMenuBarIconWhenBoringNotchRunning = !visible
+        }
+        host.setLaunchAtLoginEnabled = { [weak self] enabled in
+            self?.launchAtLogin.setEnabled(enabled)
+            self?.syncNotchHostState()
+        }
+        host.setAutoCheckUpdatesEnabled = { [weak self] enabled in
+            self?.preferences.automaticallyCheckForUpdates = enabled
+        }
+        host.checkForUpdates = { [weak self] in
+            self?.updateManager.checkForUpdates(userInitiated: true)
+        }
+        host.downloadAndInstallUpdate = { [weak self] in
+            self?.updateManager.downloadAndInstallUpdate()
+        }
+        host.cancelUpdate = { [weak self] in
+            self?.updateManager.cancelUpdate()
+        }
+        host.openReleasePage = { [weak self] in
+            self?.updateManager.openReleasePage()
+        }
+    }
+
+    private func syncIntegratedNotchPresence() {
+        let active = (registry.utility(withID: "notch") as? NotchUtility)?.isEnabled ?? false
+        boringNotchBridge?.setIntegratedNotchActive(active)
+    }
+
+    private func syncNotchHostState() {
+        let host = NotchHostActions.shared
+        let menuBarVisible = !preferences.hideMenuBarIconWhenBoringNotchRunning
+        if host.menuBarIconVisible != menuBarVisible {
+            host.menuBarIconVisible = menuBarVisible
+        }
+        if host.launchAtLoginEnabled != launchAtLogin.isEnabled {
+            host.launchAtLoginEnabled = launchAtLogin.isEnabled
+        }
+        if host.autoCheckUpdatesEnabled != preferences.automaticallyCheckForUpdates {
+            host.autoCheckUpdatesEnabled = preferences.automaticallyCheckForUpdates
+        }
+
+        let statusText: String
+        switch updateManager.status {
+        case .idle:
+            statusText = updateManager.hasUpdate
+                ? "Available: \(updateManager.latestRelease?.shortSha ?? "")"
+                : "Not checked yet"
+        case .checking:
+            statusText = "Checking…"
+        case .upToDate:
+            statusText = "Up to date"
+        case .updateAvailable:
+            statusText = "Available: \(updateManager.latestRelease?.shortSha ?? "")"
+        case .downloading(let progress):
+            statusText = "Downloading \(Int((progress * 100).rounded()))%"
+        case .installing:
+            statusText = "Installing & relaunching…"
+        case .failed(let message):
+            statusText = message
+        }
+
+        let snapshot = NotchUpdateSnapshot(
+            hasUpdate: updateManager.hasUpdate,
+            isChecking: updateManager.isChecking,
+            isDownloading: updateManager.isDownloading,
+            isInstalling: updateManager.isInstalling,
+            downloadProgress: updateManager.downloadProgress,
+            shortSha: updateManager.latestRelease?.shortSha,
+            title: updateManager.latestRelease?.title ?? "",
+            noteLines: updateManager.latestRelease?.noteLines ?? [],
+            formattedSize: updateManager.latestRelease?.formattedSize,
+            installedBuildLabel: updateManager.installedBuildLabel,
+            statusText: statusText,
+            errorMessage: updateManager.errorMessage
+        )
+        if host.updateSnapshot != snapshot {
+            host.updateSnapshot = snapshot
+        }
     }
 
     /// Prevents duplicate menu bar icons and competing `CGEventTap`s when a second copy is launched.
