@@ -31,7 +31,8 @@ final class NotchDefaultsMigrationTests: XCTestCase {
         XCTAssertEqual(defaults.bool(forKey: "existingPref"), false)
         XCTAssertNil(defaults.object(forKey: "NSWindow Frame BoringNotchSettingsWindow"))
         XCTAssertNil(defaults.object(forKey: "SUEnableAutomaticChecks"))
-        XCTAssertNil(defaults.object(forKey: "AppleLanguages"))
+        XCTAssertNil(defaults.persistentDomain(forName: suiteName)?["AppleLanguages"])
+        XCTAssertFalse(NotchDefaultsMigration.shouldMigrateKey("AppleLanguages"))
 
         // Second run is a no-op once migration flag is set.
         let secondRun = NotchDefaultsMigration.migrate(sourceDomain: ["anotherKey": true], into: defaults)

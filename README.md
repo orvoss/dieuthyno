@@ -6,6 +6,14 @@ A lightweight, modular macOS menu bar utility hub.
 
 ## Included Utilities
 
+### Notch
+Full dynamic notch experience (formerly `boring.notch`) built natively into `orvios`, with every setting exposed under **Settings → Notch** and live in-process integration with all other `orvios` utilities.
+
+- **Media & Visualizers:** Now Playing (`MediaRemoteAdapter`), Apple Music, Spotify, and YouTube Music controls, album-art tinting, spectrogram & custom Lottie visualizers, lyrics, sneak peek, and configurable playback buttons.
+- **Notch Tabs:** Built-in **Shelf** (drag-and-drop staging + Quick Look + Quick Share), **Maccy** SQLite clipboard history, **AI Usage** (Claude/Codex/Gemini/CLIProxy live quotas), **omnia** Matrix messaging with unread badges and inline replies, **Proton Pass** vault search, **Calendar & Reminders**, and live **Camera Mirror**.
+- **HUDs, Idle Animations & Live Activities:** Replacement volume, brightness, keyboard backlight, and mic HUDs, closed-notch battery alerts with integrated **Charge Limit** controls, **Notch Cat** / **Cool Face** idle animations, lock-screen SkyLight support, multi-display support, and closed-notch HUD toasts for `orvios` hotkeys and events.
+- **Seamless Migration:** Automatically imports saved preferences, keyboard shortcuts, and sessions from standalone `boring.notch` on first launch.
+
 ### Force Click → Middle Click
 Maps Force Touch **Stage 2 Force Click** on a MacBook or Magic Trackpad to a native **middle click** (open links in a new tab, close browser tabs, etc.).
 
