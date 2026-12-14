@@ -11,12 +11,10 @@ import CoreText
 enum USBCableBatteryIconRenderer {
     static func menuBarTemplateImage(percent: Int, isCharging: Bool, isPluggedIn: Bool) -> NSImage {
         let clamped = min(max(percent, 0), 100)
-        let bodySize = CGSize(width: 25, height: 12)
+        let bodySize = CGSize(width: 22.5, height: 12)
         let tipWidth: CGFloat = 1.5
         let tipGap: CGFloat = 1.0
         let size = NSSize(width: ceil(bodySize.width + tipGap + tipWidth) + 1, height: 16)
-        // How far (in points) to lower the digits below the body's geometric centre.
-        let digitsDropFromCentre: CGFloat = 1.0
 
         let image = NSImage(size: size, flipped: false) { bounds in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
@@ -49,7 +47,7 @@ enum USBCableBatteryIconRenderer {
             ctx.restoreGState()
 
             // Terminal nub.
-            let tipHeight = (body.height * 0.38).rounded()
+            let tipHeight = (body.height * 0.34).rounded()
             let tip = CGRect(x: body.maxX + tipGap, y: body.midY - tipHeight / 2, width: tipWidth, height: tipHeight)
             ctx.addPath(CGPath(roundedRect: tip, cornerWidth: tipWidth / 2, cornerHeight: tipWidth / 2, transform: nil))
             ctx.setFillColor(dimmed)
@@ -57,7 +55,7 @@ enum USBCableBatteryIconRenderer {
 
             // Number (+ bolt or plug), knocked out so the menu bar shows through.
             let indicator: Indicator = isCharging ? .bolt : (isPluggedIn ? .plug : .none)
-            let fontSize: CGFloat = clamped >= 100 ? (indicator == .none ? 9.5 : 8.5) : 10
+            let fontSize: CGFloat = clamped >= 100 ? (indicator == .none ? 9.5 : 8) : (indicator == .none ? 11.5 : 10)
             let font = NSFont.systemFont(ofSize: fontSize, weight: .bold)
             let textPath = digitsPath("\(clamped)", font: font)
             let textBox = textPath.boundingBoxOfPath
@@ -68,9 +66,8 @@ enum USBCableBatteryIconRenderer {
             let startX = body.midX - contentWidth / 2
 
             let cutout = CGMutablePath()
-            // Centre the digits' visible ink in the body, then nudge down: exact centring reads
-            // as too high in the menu bar (checked against the native battery icon).
-            let textYOffset = ((body.midY - textBox.midY - digitsDropFromCentre) * 2).rounded() / 2
+            // Centre the digits' visible ink in the body, snapped to the 2x pixel grid.
+            let textYOffset = ((body.midY - textBox.midY) * 2).rounded() / 2
             cutout.addPath(
                 textPath,
                 transform: CGAffineTransform(
@@ -146,7 +143,7 @@ enum USBCableBatteryIconRenderer {
     private static func digitsPath(_ string: String, font: NSFont) -> CGPath {
         let attributed = NSAttributedString(
             string: string,
-            attributes: [.font: font, .kern: -0.3]
+            attributes: [.font: font, .kern: -0.5]
         )
         let line = CTLineCreateWithAttributedString(attributed)
         let path = CGMutablePath()
