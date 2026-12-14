@@ -24,15 +24,32 @@ struct UpstreamCommit: Identifiable, Equatable {
 final class UpstreamUpdateManager: ObservableObject {
     static let shared = UpstreamUpdateManager()
 
-    static let forkRepo = "orvoss/boring.notch"
     static let upstreamOwner = "TheBoredTeam"
     static let upstreamRepo = "boring.notch"
     static let branch = "main"
+    /// Last commit SHA from `TheBoredTeam/boring.notch` (`main`) incorporated into `OrviosNotch`.
+    /// Bump this whenever upstream commits are ported into `orvios`.
+    static let lastSyncedCommitSHA = "b7611bbf32c627a3427408fc142486900d71a23f"
+    nonisolated static var lastSyncedShortSHA: String { String(lastSyncedCommitSHA.prefix(7)) }
+
+    nonisolated static func makeCompareEndpoint(baseSHA: String = lastSyncedCommitSHA) -> String {
+        "https://api.github.com/repos/\(upstreamOwner)/\(upstreamRepo)/compare/\(baseSHA)...\(branch)"
+    }
+
+    nonisolated static func makeCompareURL(baseSHA: String = lastSyncedCommitSHA) -> URL {
+        URL(string: "https://github.com/\(upstreamOwner)/\(upstreamRepo)/compare/\(baseSHA)...\(branch)")!
+    }
+
+    nonisolated static func makeAgentMergePrompt(aheadBy: Int, latestCommit: UpstreamCommit?) -> String {
+        let countText = aheadBy == 1 ? "1 new upstream commit" : "\(aheadBy) new upstream commits"
+        let headSuffix = latestCommit.map { " (up to \($0.shortSHA))" } ?? ""
+        return "Port the \(countText) from \(upstreamOwner)/\(upstreamRepo) (\(branch), \(lastSyncedShortSHA)...\(branch)\(headSuffix)) into OrviosNotch in orvios, keeping all of orvios's custom integrations intact (the unified Settings window, in-process orvios bridge, AI Usage / CLIProxy, omnia messaging, Proton Pass, Maccy, and Notch Cat), update UpstreamUpdateManager.lastSyncedCommitSHA to the latest upstream SHA, push, and verify the macOS CI build passes."
+    }
 
     @Published var aheadBy: Int = 0
     @Published var commits: [UpstreamCommit] = []
     @Published var latestReleaseTag: String?
-    @Published var compareURL: URL = URL(string: "https://github.com/orvoss/boring.notch/compare/main...TheBoredTeam:boring.notch:main")!
+    @Published var compareURL: URL = UpstreamUpdateManager.makeCompareURL()
     @Published var lastChecked: Date?
     @Published var isChecking: Bool = false
     @Published var errorMessage: String?
@@ -46,8 +63,7 @@ final class UpstreamUpdateManager: ObservableObject {
     }
 
     var agentMergePrompt: String {
-        let countText = aheadBy == 1 ? "1 new upstream commit" : "\(aheadBy) new upstream commits"
-        return "Merge the \(countText) from \(Self.upstreamOwner)/\(Self.upstreamRepo) (\(Self.branch)) into my fork \(Self.forkRepo) (\(Self.branch)), keeping all of the fork's custom integrations intact (the AI Usage tab / CLIProxy, omnia messaging, Proton Pass, the fork self-updater, and the upstream update checker), push, and verify the Fork macOS Build passes."
+        Self.makeAgentMergePrompt(aheadBy: aheadBy, latestCommit: commits.first)
     }
 
     private init() {
@@ -159,14 +175,14 @@ final class UpstreamUpdateManager: ObservableObject {
     }
 
     private nonisolated static func fetchUpstreamDiff() async -> Result<UpstreamDiffInfo, Error> {
-        let compareEndpoint = "https://api.github.com/repos/\(forkRepo)/compare/\(branch)...\(upstreamOwner):\(upstreamRepo):\(branch)"
+        let compareEndpoint = makeCompareEndpoint()
         guard let url = URL(string: compareEndpoint) else {
             return .failure(URLError(.badURL))
         }
 
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("boringNotch-fork", forHTTPHeaderField: "User-Agent")
+        request.setValue("orvios-notch", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 15
 
         do {
@@ -188,7 +204,7 @@ final class UpstreamUpdateManager: ObservableObject {
                     htmlURL: entry.html_url.flatMap(URL.init(string:))
                 )
             }
-            let fallbackCompare = URL(string: "https://github.com/\(forkRepo)/compare/\(branch)...\(upstreamOwner):\(upstreamRepo):\(branch)")!
+            let fallbackCompare = makeCompareURL()
             let parsedCompareURL = decoded.html_url.flatMap(URL.init(string:)) ?? fallbackCompare
 
             // Best-effort latest upstream release tag
@@ -211,7 +227,7 @@ final class UpstreamUpdateManager: ObservableObject {
         }
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("boringNotch-fork", forHTTPHeaderField: "User-Agent")
+        request.setValue("orvios-notch", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 10
 
         guard let (data, response) = try? await URLSession.shared.data(for: request),

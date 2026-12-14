@@ -1000,6 +1000,14 @@ struct About: View {
                         }
                     }
 
+                    HStack {
+                        Text("Synced upstream commit")
+                        Spacer()
+                        Text(UpstreamUpdateManager.lastSyncedShortSHA)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+
                     if let tag = upstreamManager.latestReleaseTag {
                         HStack {
                             Text("Latest upstream release")
@@ -1048,7 +1056,7 @@ struct About: View {
                 } header: {
                     Text("Upstream Sync (TheBoredTeam/boring.notch)")
                 } footer: {
-                    Text("Compares orvoss/boring.notch (main) against TheBoredTeam/boring.notch (main) so you know when upstream fixes are ready to merge.")
+                    Text("Compares TheBoredTeam/boring.notch (main) against the last synced upstream commit (\(UpstreamUpdateManager.lastSyncedShortSHA)) so you know when upstream fixes are ready to port into orvios.")
                 }
 
                 HStack(spacing: 30) {
