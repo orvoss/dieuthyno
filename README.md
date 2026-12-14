@@ -156,6 +156,7 @@ Live USB-C and MagSafe cable inspector for Apple Silicon Macs (inspired by [What
 - **Cable e-marker & speed diagnostics:** Decodes USB-PD VDOs (`USB 2.0`, `USB 3.2 5/10 Gbps`, `USB4 / Thunderbolt 40/80 Gbps`, `60W / 100W / 240W EPR`, passive/active/optical construction, vendor identity, and USB-IF certification XID) alongside active USB 3, USB4/Thunderbolt, and DisplayPort links.
 - **Plain-English bottleneck & fault detection:** Explains whether the cable, charger, or battery state is limiting charging or data speed, validates e-marker fields for spec anomalies, alerts on overcurrent or liquid detection faults, and includes an expandable **Technical Details** mode and one-click plain-text diagnostics export.
 - **Battery menu bar readout:** When pinned, shows a native-style battery glyph with the charge percentage inside (bolt while charging); click it to open the full cable popover. Other readouts (watts, speed, port count) are in Settings.
+- **Using Significant Energy:** Like the native battery menu, the popover lists apps averaging 1 W or more over the last 2 minutes (measured from per-process energy counters, with helper processes counted towards their app), plus Display Brightness when the built-in display is at 75% or brighter on battery.
 
 ## Updating
 

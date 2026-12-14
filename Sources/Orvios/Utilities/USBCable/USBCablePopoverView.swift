@@ -1,3 +1,4 @@
+import AppKit
 import OrviosCore
 import SwiftUI
 
@@ -28,6 +29,10 @@ public struct USBCablePopoverView: View {
 
                 if snapshot.systemPower.isPluggedIn || snapshot.systemPower.hasBattery {
                     systemPowerCard(snapshot)
+                }
+
+                if snapshot.systemPower.hasBattery {
+                    significantEnergySection
                 }
 
                 if !snapshot.isAppleSilicon {
@@ -227,6 +232,71 @@ public struct USBCablePopoverView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color.primary.opacity(0.05))
         )
+    }
+
+    // MARK: - Using Significant Energy
+
+    private var significantEnergySection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Using Significant Energy")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+
+            if utility.significantEnergyEntries.isEmpty {
+                Text("No Apps Using Significant Energy")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+            } else {
+                ForEach(utility.significantEnergyEntries) { entry in
+                    Button {
+                        open(entry)
+                    } label: {
+                        HStack(spacing: 8) {
+                            energyEntryIcon(entry)
+                                .frame(width: 16, height: 16)
+                            Text(entry.name)
+                                .font(.system(size: 12))
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(entry.averageWatts.map { String(format: "Averaging %.1f W over the last 2 minutes", $0) }
+                        ?? "Lowering screen brightness saves battery")
+                }
+            }
+        }
+        .padding(.horizontal, 2)
+    }
+
+    @ViewBuilder
+    private func energyEntryIcon(_ entry: SignificantEnergyEntry) -> some View {
+        switch entry.kind {
+        case let .app(_, bundleURL):
+            if let bundleURL {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: bundleURL.path))
+                    .resizable()
+                    .interpolation(.high)
+            } else {
+                Image(systemName: "app.dashed")
+                    .font(.system(size: 13))
+            }
+        case .displayBrightness:
+            Image(systemName: "sun.max.fill")
+                .font(.system(size: 13, weight: .semibold))
+        }
+    }
+
+    private func open(_ entry: SignificantEnergyEntry) {
+        switch entry.kind {
+        case let .app(pid, _):
+            NSRunningApplication(processIdentifier: pid)?.activate()
+        case .displayBrightness:
+            if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") {
+                NSWorkspace.shared.open(url)
+            }
+        }
     }
 
     // MARK: - Ports List

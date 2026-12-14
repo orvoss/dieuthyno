@@ -41,6 +41,8 @@ public final class USBCableUtility: OrviosUtility {
     public private(set) var isPollingActive: Bool = false
     public private(set) var isRefreshing: Bool = false
     public private(set) var lastCopyFeedback: String?
+    /// Apps (and a bright display) draining the battery, like the native battery menu.
+    public private(set) var significantEnergyEntries: [SignificantEnergyEntry] = []
 
     private struct ExternalState: Equatable {
         let menuBarTitle: String?
@@ -86,6 +88,8 @@ public final class USBCableUtility: OrviosUtility {
     private var isStarted: Bool = false
     @ObservationIgnored
     private var cachedBatteryImage: (key: String, image: NSImage)?
+    @ObservationIgnored
+    private let energyMonitor = SignificantEnergyMonitor()
 
     public var isEnabled: Bool {
         get { configuration.isEnabled }
@@ -410,6 +414,13 @@ public final class USBCableUtility: OrviosUtility {
     private func applySnapshot(_ snapshot: USBCableSnapshot) {
         let hadPriorSnapshot = latestSnapshot != nil
         latestSnapshot = snapshot
+
+        let energyEntries = snapshot.systemPower.hasBattery
+            ? energyMonitor.sample(now: Date(), isOnBattery: !snapshot.systemPower.isPluggedIn)
+            : []
+        if energyEntries != significantEnergyEntries {
+            significantEnergyEntries = energyEntries
+        }
 
         if let watts = snapshot.primaryLivePowerWatts, watts.isFinite {
             powerHistory.append(max(0.0, watts))
