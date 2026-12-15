@@ -9,9 +9,13 @@ let package = Package(
     products: [
         .executable(name: "orvios", targets: ["Orvios"]),
         .executable(name: "orvios-smc", targets: ["OrviosSMC"]),
+        // SwiftPM executable for type-checking only; scripts/bundle-app.sh builds the signed
+        // WidgetKit .appex from WidgetExtension/OrviosFotMobWidgetExtension.xcodeproj using
+        // the same Sources/OrviosFotMobWidget files.
         .executable(name: "OrviosFotMobWidget", targets: ["OrviosFotMobWidget"]),
         .library(name: "OrviosCore", targets: ["OrviosCore"]),
-        .library(name: "OrviosNotch", targets: ["OrviosNotch"])
+        .library(name: "OrviosNotch", targets: ["OrviosNotch"]),
+        .library(name: "OrviosApp", targets: ["OrviosApp"])
     ],
     dependencies: [
         .package(url: "https://github.com/sindresorhus/Defaults", from: "9.0.6"),
@@ -42,10 +46,15 @@ let package = Package(
                 .linkedLibrary("sqlite3")
             ]
         ),
-        .executableTarget(
-            name: "Orvios",
+        .target(
+            name: "OrviosApp",
             dependencies: ["OrviosCore", "OrviosNotch"],
             path: "Sources/Orvios"
+        ),
+        .executableTarget(
+            name: "Orvios",
+            dependencies: ["OrviosApp"],
+            path: "Sources/OrviosLauncher"
         ),
         .executableTarget(
             name: "OrviosSMC",
@@ -66,6 +75,16 @@ let package = Package(
             name: "OrviosNotchTests",
             dependencies: ["OrviosNotch", "OrviosCore"],
             path: "Tests/OrviosNotchTests"
+        ),
+        .testTarget(
+            name: "OrviosAppTests",
+            dependencies: [
+                "OrviosApp",
+                "OrviosCore",
+                "OrviosNotch",
+                .product(name: "Defaults", package: "Defaults")
+            ],
+            path: "Tests/OrviosAppTests"
         )
     ]
 )

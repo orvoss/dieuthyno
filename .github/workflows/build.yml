@@ -27,7 +27,7 @@ concurrency:
 jobs:
   build-and-test:
     name: Build & Test orvios.app
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -84,6 +84,10 @@ jobs:
           ARCH: ${{ inputs.arch || 'universal' }}
           ORVIOS_BUILD_COMMIT: ${{ github.sha }}
           ORVIOS_BUILD_NUMBER: ${{ github.run_number }}
+          APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
+          APPLE_NOTARY_APP_PASSWORD: ${{ secrets.APPLE_NOTARY_APP_PASSWORD }}
+          APPLE_NOTARY_KEYCHAIN_PROFILE: ${{ secrets.APPLE_NOTARY_KEYCHAIN_PROFILE }}
         run: |
           BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           SHORT_SHA="${GITHUB_SHA:0:7}"

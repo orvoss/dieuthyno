@@ -75,7 +75,16 @@ public final class AppUpdateManager {
     // MARK: - Installed Build Metadata
 
     public var installedBuild: InstalledBuildInfo {
-        let info = Bundle.main.infoDictionary
+        Self.parseInstalledBuild(
+            infoDictionary: Bundle.main.infoDictionary,
+            bundlePath: Bundle.main.bundlePath
+        )
+    }
+
+    public nonisolated static func parseInstalledBuild(
+        infoDictionary info: [String: Any]?,
+        bundlePath: String
+    ) -> InstalledBuildInfo {
         let shortVersion = (info?["CFBundleShortVersionString"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "0.1.0"
         let commit = (info?["OrviosBuildCommit"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let shortCommit = (info?["OrviosBuildShortCommit"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -90,7 +99,6 @@ public final class AppUpdateManager {
             buildNumber = parsed
         }
 
-        let bundlePath = Bundle.main.bundlePath
         let isLocalDev = bundlePath.contains("/DerivedData/")
             || bundlePath.contains("/.build/")
             || !bundlePath.hasSuffix(".app")

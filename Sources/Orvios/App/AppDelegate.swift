@@ -14,6 +14,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusBarController: StatusBarController?
     private var settingsWindowController: SettingsWindowController?
 
+    public override init() {
+        super.init()
+    }
+
     public func applicationDidFinishLaunching(_ notification: Notification) {
         if terminateIfDuplicateInstanceRunning() {
             return

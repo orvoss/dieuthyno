@@ -34,10 +34,33 @@ MARKETING_VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionStri
 BUILD_VERSION="${ORVIOS_BUILD_NUMBER:-1}"
 
 WIDGET_PROJECT="${ROOT_DIR}/WidgetExtension/OrviosFotMobWidgetExtension.xcodeproj"
+WIDGET_PBXPROJ="${WIDGET_PROJECT}/project.pbxproj"
+WIDGET_SOURCES_DIR="${ROOT_DIR}/Sources/OrviosFotMobWidget"
 WIDGET_DERIVED_DIR="${BUILD_DIR}/xcode-widget-extension"
 WIDGET_BUILT_APPEX="${WIDGET_DERIVED_DIR}/Build/Products/Release/OrviosFotMobWidget.appex"
 WIDGET_APPEX="${APP_BUNDLE}/Contents/PlugIns/OrviosFotMobWidget.appex"
 WIDGET_ENTITLEMENTS="${ROOT_DIR}/Resources/FotMobWidget.entitlements"
+
+echo "==> Verifying OrviosFotMobWidget sources match Xcode project..."
+python3 - "$WIDGET_SOURCES_DIR" "$WIDGET_PBXPROJ" <<'PY'
+import os, re, sys
+
+sources_dir, pbxproj_path = sys.argv[1], sys.argv[2]
+disk_files = sorted(f for f in os.listdir(sources_dir) if f.endswith(".swift"))
+with open(pbxproj_path, "r", encoding="utf-8") as fh:
+    pbxproj = fh.read()
+
+# Match PBXBuildFile entries in Sources phase: "/* Foo.swift in Sources */"
+proj_files = sorted(set(re.findall(r"/\*\s*([A-Za-z0-9_.-]+\.swift)\s+in Sources\s*\*/", pbxproj)))
+if disk_files != proj_files:
+    sys.stderr.write(
+        "ERROR: Sources/OrviosFotMobWidget Swift files drifted from OrviosFotMobWidgetExtension.xcodeproj!\n"
+        f"  On disk: {disk_files}\n"
+        f"  In pbxproj: {proj_files}\n"
+    )
+    sys.exit(1)
+print(f"Widget source list aligned ({len(disk_files)} Swift files).")
+PY
 
 echo "==> Building OrviosFotMobWidget.appex via xcodebuild (${XCODE_ARCHS}, Release)..."
 rm -rf "$WIDGET_DERIVED_DIR"
@@ -184,12 +207,52 @@ if [[ "$XPC_CHECK_OUTPUT" != *"An XPC Service cannot be run directly."* ]]; then
   exit 1
 fi
 
-echo "==> Verifying binary architectures..."
-lipo -info "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
-lipo -info "${APP_BUNDLE}/Contents/Helpers/orvios-smc"
-lipo -info "${WIDGET_APPEX}/Contents/MacOS/OrviosFotMobWidget"
+echo "==> Verifying binary architectures (${XCODE_ARCHS})..."
+verify_binary_archs() {
+  local binary_path="$1"
+  local info
+  info="$(lipo -info "$binary_path")"
+  echo "  ${info}"
+  for expected_arch in $XCODE_ARCHS; do
+    if ! grep -qw "$expected_arch" <<< "$info"; then
+      echo "ERROR: ${binary_path} is missing expected architecture '${expected_arch}' (lipo: ${info})" >&2
+      exit 1
+    fi
+  done
+}
+verify_binary_archs "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
+verify_binary_archs "${APP_BUNDLE}/Contents/Helpers/orvios-smc"
+verify_binary_archs "${WIDGET_APPEX}/Contents/MacOS/OrviosFotMobWidget"
 
 echo "==> Packaging ${ZIP_PATH}..."
 ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
+
+if [[ -n "${APPLE_NOTARY_KEYCHAIN_PROFILE:-}" ]] || \
+   [[ -n "${APPLE_NOTARY_APPLE_ID:-}" && -n "${APPLE_NOTARY_TEAM_ID:-}" && -n "${APPLE_NOTARY_APP_PASSWORD:-}" ]]; then
+  if [[ "${ORVIOS_CODESIGN_IDENTITY:-}" != "Developer ID Application:"* ]]; then
+    echo "==> Skipping notarization: APPLE_NOTARY_* is set, but ORVIOS_CODESIGN_IDENTITY is not a Developer ID Application identity."
+  else
+    echo "==> Submitting ${ZIP_PATH} for Apple notarization..."
+    NOTARY_ARGS=(submit "$ZIP_PATH" --wait)
+    if [[ -n "${APPLE_NOTARY_KEYCHAIN_PROFILE:-}" ]]; then
+      NOTARY_ARGS+=(--keychain-profile "${APPLE_NOTARY_KEYCHAIN_PROFILE}")
+    else
+      NOTARY_ARGS+=(
+        --apple-id "${APPLE_NOTARY_APPLE_ID}"
+        --team-id "${APPLE_NOTARY_TEAM_ID}"
+        --password "${APPLE_NOTARY_APP_PASSWORD}"
+      )
+    fi
+    xcrun notarytool "${NOTARY_ARGS[@]}"
+    echo "==> Stapling notarization ticket to ${APP_BUNDLE}..."
+    xcrun stapler staple "$APP_BUNDLE"
+    xcrun stapler validate "$APP_BUNDLE"
+    echo "==> Re-packaging stapled ${ZIP_PATH}..."
+    rm -f "$ZIP_PATH"
+    ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
+  fi
+else
+  echo "==> Skipping notarization (no APPLE_NOTARY_* credentials configured)."
+fi
 
 echo "==> Done: ${APP_BUNDLE} and ${ZIP_PATH}"

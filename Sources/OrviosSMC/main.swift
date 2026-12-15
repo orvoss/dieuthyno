@@ -624,11 +624,15 @@ private func fail(message: String, code: String) -> Never {
 
 private func run() {
     let args = Array(CommandLine.arguments.dropFirst())
-    guard let command = args.first else {
-        fail(message: "Missing command. Use --version, --probe, --status, --inhibit, --limit <50-100>, or --allow.", code: "invalid_args")
+    let parsedCommand: SMCCLICommand
+    switch SMCCLIParser.parse(args) {
+    case .success(let command):
+        parsedCommand = command
+    case .failure(let error):
+        fail(message: error.message, code: error.code)
     }
 
-    if command == "--version" {
+    if case .version = parsedCommand {
         print("\(helperProtocolVersion)")
         exit(0)
     }
@@ -656,8 +660,12 @@ private func run() {
         }
     }
 
-    switch command {
-    case "--probe":
+    switch parsedCommand {
+    case .version:
+        print("\(helperProtocolVersion)")
+        exit(0)
+
+    case .probe:
         if let primary = strategies.first {
             let status = try? readStatus(smcClient: smcClient, powerUIClient: powerUIClient, strategy: primary)
             emit(
@@ -680,7 +688,7 @@ private func run() {
             )
         }
 
-    case "--status":
+    case .status:
         guard !strategies.isEmpty else {
             fail(
                 message: "No supported battery charge-control backend found on this Mac.",
@@ -720,20 +728,7 @@ private func run() {
         }
         fail(message: "Failed to read charge state (\(lastError.map(String.init(describing:)) ?? "unknown error")).", code: "read_failed")
 
-    case "--inhibit", "--limit":
-        let limitPercent: Int
-        if command == "--limit" {
-            guard args.count == 2,
-                  let parsed = Int(args[1]),
-                  parsed >= BatteryLimitConfiguration.minLimitPercent,
-                  parsed <= BatteryLimitConfiguration.maxLimitPercent
-            else {
-                fail(message: "Invalid limit percentage. Expected an integer between 50 and 100.", code: "invalid_args")
-            }
-            limitPercent = parsed
-        } else {
-            limitPercent = BatteryLimitConfiguration.defaultLimitPercent
-        }
+    case .inhibit(let limitPercent), .limit(let limitPercent):
 
         guard !strategies.isEmpty else {
             fail(
@@ -791,7 +786,7 @@ private func run() {
             fail(message: lastErrorDetail ?? "Could not set battery charge limit through any supported backend.", code: "write_failed")
         }
 
-    case "--allow":
+    case .allow:
         guard !strategies.isEmpty else {
             fail(
                 message: "This Mac does not expose supported battery charge-limit controls.",
@@ -848,9 +843,6 @@ private func run() {
         } else {
             fail(message: lastErrorDetail ?? "Could not restore charging through any supported backend.", code: "write_failed")
         }
-
-    default:
-        fail(message: "Unknown command '\(command)'.", code: "invalid_args")
     }
 }
 
