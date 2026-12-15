@@ -38,19 +38,35 @@ public struct UtilityMenuBarPinToggle: View {
     }
 }
 
-/// Standalone `Section("Menu Bar")` for utility settings views that do not have other menu bar options.
-public struct UtilityMenuBarPinSection: View {
+/// Unified `Section("Menu Bar")` for utility settings views. Utilities with extra menu bar display
+/// options pass them via the optional trailing `extraContent` builder instead of adding a second section.
+public struct UtilityMenuBarPinSection<ExtraContent: View>: View {
     let utilityID: String
     let utilityName: String?
+    let extraContent: ExtraContent
 
-    public init(utilityID: String, utilityName: String? = nil) {
+    public init(
+        utilityID: String,
+        utilityName: String? = nil,
+        @ViewBuilder extraContent: () -> ExtraContent
+    ) {
         self.utilityID = utilityID
         self.utilityName = utilityName
+        self.extraContent = extraContent()
     }
 
     public var body: some View {
         Section("Menu Bar") {
             UtilityMenuBarPinToggle(utilityID: utilityID, utilityName: utilityName)
+            extraContent
+        }
+    }
+}
+
+public extension UtilityMenuBarPinSection where ExtraContent == EmptyView {
+    init(utilityID: String, utilityName: String? = nil) {
+        self.init(utilityID: utilityID, utilityName: utilityName) {
+            EmptyView()
         }
     }
 }
