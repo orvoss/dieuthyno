@@ -230,11 +230,11 @@ public struct DeskflowParsedSettings: Equatable, Sendable {
 
     public var tlsStatusLabel: String {
         switch tlsEnabled {
-        case true:
+        case .some(true):
             return "TLS On"
-        case false:
+        case .some(false):
             return "TLS Off"
-        case nil:
+        case .none:
             return "TLS Default"
         }
     }

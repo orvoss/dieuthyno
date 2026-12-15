@@ -18,7 +18,7 @@ public final class EventTapHub {
         case gesture
     }
 
-    public enum Disposition: Sendable {
+    public enum Disposition: @unchecked Sendable {
         case passThrough
         case consume
         case replace(CGEvent)

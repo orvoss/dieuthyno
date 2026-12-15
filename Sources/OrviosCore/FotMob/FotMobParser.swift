@@ -421,12 +421,12 @@ public enum FotMobParser {
 
         let shortName = details["shortName"]?.stringValue
         let country = details["country"]?.stringValue ?? details["countryCode"]?.stringValue
-        let primaryColorHex = details["primaryColor"]?.stringValue
-            ?? details["teamColor"]?.stringValue
-            ?? details["teamColors"]?.objectValue?["darkMode"]?.stringValue
-            ?? details["teamColors"]?.objectValue?["lightMode"]?.stringValue
-            ?? root["overview"]?.objectValue?["teamColors"]?.objectValue?["darkMode"]?.stringValue
-            ?? root["overview"]?.objectValue?["teamColors"]?.objectValue?["lightMode"]?.stringValue
+        let detailColors = details["teamColors"]?.objectValue
+        let overviewColors = root["overview"]?.objectValue?["teamColors"]?.objectValue
+        let directColorHex = details["primaryColor"]?.stringValue ?? details["teamColor"]?.stringValue
+        let detailColorHex = detailColors?["darkMode"]?.stringValue ?? detailColors?["lightMode"]?.stringValue
+        let overviewColorHex = overviewColors?["darkMode"]?.stringValue ?? overviewColors?["lightMode"]?.stringValue
+        let primaryColorHex = directColorHex ?? detailColorHex ?? overviewColorHex
 
         return FotMobTeam(
             id: id,
