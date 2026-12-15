@@ -409,7 +409,7 @@ enum OmniaMatrixService {
             "type": "m.login.password",
             "identifier": ["type": "m.id.user", "user": user],
             "password": password,
-            "initial_device_display_name": "boring.notch"
+            "initial_device_display_name": "orvios"
         ]
         let url = try makeURL(base, path: "/_matrix/client/v3/login")
         let result = try await send(

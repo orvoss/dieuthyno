@@ -30,7 +30,7 @@ final class ShelfStateViewModel: ObservableObject {
     // Persistence is debounced and encoded/written on a background serial queue.
     private var saveTask: Task<Void, Never>?
     private let saveDebounce: Duration = .milliseconds(300)
-    private let persistenceQueue = DispatchQueue(label: "boringNotch.shelf.persistence", qos: .utility)
+    private let persistenceQueue = DispatchQueue(label: "com.orvoss.orvios.shelf.persistence", qos: .utility)
     private var hasPendingSave = false
 
     // Sync with the floating cursor shelf (see `SharedShelfStore`).

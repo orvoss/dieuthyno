@@ -1113,7 +1113,7 @@ final class ProtonPassCLIService: @unchecked Sendable {
 
         private let lock = NSLock()
         /// Serializes every read of the login pipes (readability handlers and the post-exit drain).
-        private let ioQueue = DispatchQueue(label: "boringNotch.protonpass.login-io")
+        private let ioQueue = DispatchQueue(label: "com.orvoss.orvios.protonpass.login-io")
         private var accumulated = ""
         private var pendingOut = Data()
         private var pendingErr = Data()

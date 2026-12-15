@@ -41,7 +41,7 @@ enum CLIProxyError: LocalizedError, Sendable {
 // MARK: - Management Key Storage
 
 /// Stores the CLIProxy management key in a `0600` file under
-/// `~/Library/Application Support/boringNotch/cliproxy-key` (same approach as `OmniaKeychain`) so
+/// `~/Library/Application Support/orvios/cliproxy-key` (same approach as `OmniaKeychain`) so
 /// ad-hoc CI builds never trigger Login Keychain password prompts and the key never lives in
 /// plaintext `UserDefaults`.
 enum CLIProxyKeyStore {
@@ -54,11 +54,13 @@ enum CLIProxyKeyStore {
 
     private nonisolated static var directoryURL: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("boringNotch", isDirectory: true)
+            .appendingPathComponent("orvios", isDirectory: true)
     }
 
+    private nonisolated static let fileName = "cliproxy-key"
+
     private nonisolated static var fileURL: URL? {
-        directoryURL?.appendingPathComponent("cliproxy-key", isDirectory: false)
+        directoryURL?.appendingPathComponent(fileName, isDirectory: false)
     }
 
     /// The saved (trimmed) management key, or `""` when there is none. Migrates a legacy
@@ -95,6 +97,7 @@ enum CLIProxyKeyStore {
         if let url = fileURL {
             try? FileManager.default.removeItem(at: url)
         }
+        LegacyStorageMigration.removeLegacyFile(named: fileName)
         state.cached = ""
         clearLegacyDefaults()
     }
@@ -124,6 +127,9 @@ enum CLIProxyKeyStore {
     }
 
     private nonisolated static func readFileLocked() -> String {
+        if let url = fileURL {
+            LegacyStorageMigration.migrateFileIfNeeded(to: url)
+        }
         guard let url = fileURL,
               let raw = try? String(contentsOf: url, encoding: .utf8) else { return "" }
         return raw.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -15,6 +15,7 @@ import Foundation
 import ImageIO
 import Network
 import os
+import OrviosCore
 import SwiftUI
 
 // MARK: - Inbox Filter
@@ -432,7 +433,7 @@ final class OmniaManager: ObservableObject {
     private var reconnectDebounceTask: Task<Void, Never>?
 
     private var pathMonitor: NWPathMonitor?
-    private let pathMonitorQueue = DispatchQueue(label: "com.theboredteam.boringNotch.omnia.network")
+    private let pathMonitorQueue = DispatchQueue(label: "com.orvoss.orvios.omnia.network")
     private var lastNetworkPathSignature: String?
 
     private var globalClickMonitor: Any?
@@ -4372,9 +4373,27 @@ final class OmniaManager: ObservableObject {
     }
 
     private nonisolated static func cacheRootURL() -> URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("com.theboredteam.boringNotch", isDirectory: true)
+        _ = legacyCacheMigration
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("com.orvoss.orvios", isDirectory: true)
     }
+
+    /// Moves a cache left by an older build (`Caches/com.theboredteam.boringNotch`) to the new
+    /// location once per launch, only when the new folder doesn't exist yet. The cache is
+    /// rebuildable, so a failed move is harmless.
+    private nonisolated static let legacyCacheMigration: Void = {
+        let fm = FileManager.default
+        guard let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first else { return }
+        let legacy = caches.appendingPathComponent("com.theboredteam.boringNotch", isDirectory: true)
+        let current = caches.appendingPathComponent("com.orvoss.orvios", isDirectory: true)
+        guard fm.fileExists(atPath: legacy.path), !fm.fileExists(atPath: current.path) else { return }
+        do {
+            try fm.moveItem(at: legacy, to: current)
+            OrviosLog.persistence.info("Migrated omnia cache to Caches/com.orvoss.orvios")
+        } catch {
+            OrviosLog.persistence.error("omnia cache migration failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }()
 
     private nonisolated static func stableHash(_ string: String) -> String {
         // Stable FNV-1a 64-bit filename hash

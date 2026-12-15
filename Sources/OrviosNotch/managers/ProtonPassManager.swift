@@ -58,7 +58,7 @@ struct ProtonPassActionStatus: Equatable {
 /// (never the main thread), keeps only the *host* (never the full URL), and fails silently when the user
 /// has not granted Automation permission.
 enum ProtonPassBrowserTabResolver {
-    private static let queue = DispatchQueue(label: "boringNotch.protonpass.browser-tab", qos: .userInitiated)
+    private static let queue = DispatchQueue(label: "com.orvoss.orvios.protonpass.browser-tab", qos: .userInitiated)
 
     /// Bundle identifier -> AppleScript property naming the active tab.
     private static let tabProperty: [String: String] = [

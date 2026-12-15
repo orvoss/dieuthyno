@@ -75,8 +75,7 @@ cp -R "$WIDGET_BUILT_APPEX" "$WIDGET_APPEX"
 chmod 755 "${WIDGET_APPEX}/Contents/MacOS/OrviosFotMobWidget"
 cp "${ROOT_DIR}/Resources/Info.plist" "${APP_BUNDLE}/Contents/Info.plist"
 
-# Embed Notch runtime resources (welcome audio, MediaRemoteAdapter, and compiled asset catalog)
-cp "${ROOT_DIR}/Resources/boring.m4a" "${APP_BUNDLE}/Contents/Resources/boring.m4a"
+# Embed Notch runtime resources (MediaRemoteAdapter and compiled asset catalog)
 cp "${ROOT_DIR}/Resources/mediaremote-adapter/mediaremote-adapter.pl" "${APP_BUNDLE}/Contents/Resources/mediaremote-adapter.pl"
 chmod 755 "${APP_BUNDLE}/Contents/Resources/mediaremote-adapter.pl"
 cp "${ROOT_DIR}/Resources/mediaremote-adapter/MediaRemoteAdapterTestClient" "${APP_BUNDLE}/Contents/Resources/MediaRemoteAdapterTestClient"

@@ -101,7 +101,7 @@ private final class CodexBarProcessRunner: @unchecked Sendable {
     private let process = Process()
     private let stdoutPipe = Pipe()
     private let stderrPipe = Pipe()
-    private let queue = DispatchQueue(label: "boringNotch.codexbar.runner", qos: .utility)
+    private let queue = DispatchQueue(label: "com.orvoss.orvios.codexbar.runner", qos: .utility)
 
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Outcome, Never>?

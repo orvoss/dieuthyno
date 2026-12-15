@@ -1,18 +1,19 @@
-import AppKit
 import Foundation
 import Observation
 import OrviosCore
 import OrviosNotch
 
 /// Coordinates live bidirectional state sync, commands, and HUD events between orvios
-/// and the integrated Notch module (as well as any external standalone boring.notch instance).
+/// and the integrated in-process Notch module.
 @MainActor
 @Observable
 public final class BoringNotchBridge {
     private static let throttleIntervalMilliseconds: UInt64 = 150
 
-    public private(set) var isBoringNotchRunning: Bool = false
     public private(set) var isIntegratedNotchActive: Bool = false
+
+    /// Whether the integrated Notch is currently live. Mirrors `isIntegratedNotchActive`.
+    public var isBoringNotchRunning: Bool { isIntegratedNotchActive }
 
     @ObservationIgnored
     public var onBoringNotchPresenceChanged: ((Bool) -> Void)?
@@ -22,16 +23,10 @@ public final class BoringNotchBridge {
     @ObservationIgnored
     private let updateManager: AppUpdateManager
     @ObservationIgnored
-    private let snapshotURL: URL
-    @ObservationIgnored
     private let onOpenUtilityBar: () -> Void
     @ObservationIgnored
     private let onOpenSettings: (_ utilityID: String?) -> Void
 
-    @ObservationIgnored
-    private nonisolated(unsafe) var workspaceObservers: [NSObjectProtocol] = []
-    @ObservationIgnored
-    private nonisolated(unsafe) var commandObserver: NSObjectProtocol?
     @ObservationIgnored
     private var pendingPublishTask: Task<Void, Never>?
     @ObservationIgnored
@@ -40,35 +35,17 @@ public final class BoringNotchBridge {
     private var lastPublishUptime: Double = 0
     @ObservationIgnored
     private var isStarted: Bool = false
-    @ObservationIgnored
-    private let snapshotWriteQueue = DispatchQueue(
-        label: "com.orvoss.orvios.boring-notch-bridge",
-        qos: .utility
-    )
 
     public init(
         registry: UtilityRegistry,
         updateManager: AppUpdateManager,
-        snapshotURL: URL = OrviosBridgeConstants.defaultSnapshotURL(),
         onOpenUtilityBar: @escaping () -> Void,
         onOpenSettings: @escaping (_ utilityID: String?) -> Void
     ) {
         self.registry = registry
         self.updateManager = updateManager
-        self.snapshotURL = snapshotURL
         self.onOpenUtilityBar = onOpenUtilityBar
         self.onOpenSettings = onOpenSettings
-        self.isBoringNotchRunning = Self.detectBoringNotchRunning()
-    }
-
-    deinit {
-        let workspaceCenter = NSWorkspace.shared.notificationCenter
-        for observer in workspaceObservers {
-            workspaceCenter.removeObserver(observer)
-        }
-        if let commandObserver {
-            DistributedNotificationCenter.default().removeObserver(commandObserver)
-        }
     }
 
     public func start() {
@@ -79,9 +56,6 @@ public final class BoringNotchBridge {
             self?.handleCommand(command)
         }
 
-        refreshBoringNotchPresence(notifyIfChanged: false)
-        installWorkspaceObservers()
-        installCommandObserver()
         if isBoringNotchRunning {
             publishState(immediate: true)
         }
@@ -90,7 +64,7 @@ public final class BoringNotchBridge {
     public func setIntegratedNotchActive(_ active: Bool) {
         guard isIntegratedNotchActive != active else { return }
         isIntegratedNotchActive = active
-        refreshBoringNotchPresence(notifyIfChanged: true)
+        onBoringNotchPresenceChanged?(active)
         if active && isStarted {
             publishState(immediate: true)
         }
@@ -102,7 +76,6 @@ public final class BoringNotchBridge {
 
         pendingPublishTask?.cancel()
         pendingPublishTask = nil
-        removeObservers()
         OrviosManager.shared.inProcessCommandHandler = nil
 
         if isBoringNotchRunning || lastPublishedSnapshot != nil {
@@ -110,16 +83,13 @@ public final class BoringNotchBridge {
             if isIntegratedNotchActive {
                 OrviosManager.shared.receiveInProcessSnapshot(shutdownSnapshot)
             }
-            if Self.detectBoringNotchRunning() {
-                writeSnapshotAndNotify(shutdownSnapshot, synchronous: true)
-            }
             lastPublishedSnapshot = nil
         }
     }
 
-    /// Publishes current orvios state for boring.notch to consume.
+    /// Publishes current orvios state to the integrated Notch.
     /// Rapid streaming changes (such as Speedtest progress) are lightly coalesced,
-    /// and updates are skipped entirely when boring.notch is not running.
+    /// and updates are skipped entirely when the Notch is not active.
     public func publishState(immediate: Bool = false) {
         guard isStarted, isBoringNotchRunning else { return }
 
@@ -145,31 +115,10 @@ public final class BoringNotchBridge {
         }
     }
 
-    /// Sends a transient closed-notch HUD toast event to the integrated Notch (and any external boring.notch).
+    /// Sends a transient closed-notch HUD toast event to the integrated Notch.
     public func emitHUDEvent(_ event: OrviosBridgeHUDEvent) {
-        guard isStarted, isBoringNotchRunning else { return }
-
-        if isIntegratedNotchActive {
-            OrviosManager.shared.receiveInProcessHUDEvent(event)
-        }
-
-        if Self.detectBoringNotchRunning(),
-           let payload = try? OrviosBridgeCodec.encodeToString(event) {
-            DistributedNotificationCenter.default().postNotificationName(
-                NSNotification.Name(OrviosBridgeConstants.hudEventNotification),
-                object: payload,
-                userInfo: nil,
-                deliverImmediately: true
-            )
-        }
-    }
-
-    public func openBoringNotch() {
-        if let app = NSRunningApplication.runningApplications(
-            withBundleIdentifier: OrviosBridgeConstants.boringNotchBundleIdentifier
-        ).first(where: { !$0.isTerminated }) {
-            app.activate()
-        }
+        guard isStarted, isIntegratedNotchActive else { return }
+        OrviosManager.shared.receiveInProcessHUDEvent(event)
     }
 
     // MARK: - Snapshot Construction
@@ -182,12 +131,7 @@ public final class BoringNotchBridge {
         }
         lastPublishedSnapshot = snapshot
         lastPublishUptime = ProcessInfo.processInfo.systemUptime
-        if isIntegratedNotchActive {
-            OrviosManager.shared.receiveInProcessSnapshot(snapshot)
-        }
-        if Self.detectBoringNotchRunning() {
-            writeSnapshotAndNotify(snapshot, synchronous: false)
-        }
+        OrviosManager.shared.receiveInProcessSnapshot(snapshot)
     }
 
     private func buildSnapshot(isRunning: Bool) -> OrviosBridgeSnapshot {
@@ -281,124 +225,10 @@ public final class BoringNotchBridge {
         }
     }
 
-    private func writeSnapshotAndNotify(_ snapshot: OrviosBridgeSnapshot, synchronous: Bool) {
-        let url = snapshotURL
-        let work = {
-            guard let data = try? OrviosBridgeCodec.encodeToData(snapshot) else { return }
-
-            let fileManager = FileManager.default
-            let directory = url.deletingLastPathComponent()
-            if !fileManager.fileExists(atPath: directory.path) {
-                try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-            }
-
-            try? data.write(to: url, options: .atomic)
-
-            DistributedNotificationCenter.default().postNotificationName(
-                NSNotification.Name(OrviosBridgeConstants.stateUpdatedNotification),
-                object: nil,
-                userInfo: nil,
-                deliverImmediately: true
-            )
-        }
-
-        if synchronous {
-            snapshotWriteQueue.sync(execute: work)
-        } else {
-            snapshotWriteQueue.async(execute: work)
-        }
-    }
-
-    // MARK: - Observers & Incoming Commands
-
-    private func installWorkspaceObservers() {
-        let center = NSWorkspace.shared.notificationCenter
-
-        let launchObserver = center.addObserver(
-            forName: NSWorkspace.didLaunchApplicationNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            let bundleID = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
-                .bundleIdentifier
-            guard bundleID == OrviosBridgeConstants.boringNotchBundleIdentifier else { return }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.refreshBoringNotchPresence(notifyIfChanged: true)
-                self.publishState(immediate: true)
-            }
-        }
-
-        let terminateObserver = center.addObserver(
-            forName: NSWorkspace.didTerminateApplicationNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            let bundleID = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
-                .bundleIdentifier
-            guard bundleID == OrviosBridgeConstants.boringNotchBundleIdentifier else { return }
-            Task { @MainActor [weak self] in
-                self?.refreshBoringNotchPresence(notifyIfChanged: true)
-            }
-        }
-
-        workspaceObservers = [launchObserver, terminateObserver]
-    }
-
-    private func installCommandObserver() {
-        commandObserver = DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name(OrviosBridgeConstants.commandNotification),
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            let payload = notification.object as? String
-            Task { @MainActor [weak self] in
-                guard let self, let payload else { return }
-                self.handleCommandPayload(payload)
-            }
-        }
-    }
-
-    private func removeObservers() {
-        let workspaceCenter = NSWorkspace.shared.notificationCenter
-        for observer in workspaceObservers {
-            workspaceCenter.removeObserver(observer)
-        }
-        workspaceObservers.removeAll()
-
-        if let commandObserver {
-            DistributedNotificationCenter.default().removeObserver(commandObserver)
-            self.commandObserver = nil
-        }
-    }
-
-    private func refreshBoringNotchPresence(notifyIfChanged: Bool) {
-        let running = isIntegratedNotchActive || Self.detectBoringNotchRunning()
-        guard running != isBoringNotchRunning else { return }
-        isBoringNotchRunning = running
-        if notifyIfChanged {
-            onBoringNotchPresenceChanged?(running)
-        }
-    }
-
-    private static func detectBoringNotchRunning() -> Bool {
-        NSRunningApplication.runningApplications(
-            withBundleIdentifier: OrviosBridgeConstants.boringNotchBundleIdentifier
-        ).contains { !$0.isTerminated }
-    }
-
-    private func handleCommandPayload(_ payload: String) {
-        guard let command = try? OrviosBridgeCodec.decode(OrviosBridgeCommand.self, from: payload) else {
-            return
-        }
-        handleCommand(command)
-    }
+    // MARK: - Incoming Commands
 
     private func handleCommand(_ command: OrviosBridgeCommand) {
         guard command.schemaVersion == OrviosBridgeConstants.schemaVersion else { return }
-
-        // Receiving a command also confirms notch consumer is live.
-        refreshBoringNotchPresence(notifyIfChanged: true)
 
         switch command.action {
         case .requestSync:

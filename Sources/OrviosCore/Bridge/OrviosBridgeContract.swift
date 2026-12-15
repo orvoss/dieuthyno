@@ -2,27 +2,10 @@ import Foundation
 
 public enum OrviosBridgeConstants {
     public static let schemaVersion = 1
-    public static let orviosBundleIdentifier = "com.orvoss.orvios"
-    public static let boringNotchBundleIdentifier = "theboringteam.boringnotch"
-
-    public static let stateUpdatedNotification = "com.orvoss.orvios.bridge.stateUpdated"
-    public static let hudEventNotification = "com.orvoss.orvios.bridge.hudEvent"
-    public static let commandNotification = "com.orvoss.orvios.bridge.command"
-
-    public static let applicationSupportFolderName = "orvios"
-    public static let snapshotFilename = "boring-notch-bridge.json"
 
     public static let batteryPresetLimits: [Int] = [60, 70, 80, 90, 100]
     public static let minBatteryLimitPercent = 50
     public static let maxBatteryLimitPercent = 100
-
-    public static func defaultSnapshotURL(fileManager: FileManager = .default) -> URL {
-        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-        return appSupport
-            .appendingPathComponent(applicationSupportFolderName, isDirectory: true)
-            .appendingPathComponent(snapshotFilename, isDirectory: false)
-    }
 }
 
 public enum OrviosBridgeHealth: String, Codable, Equatable, Sendable {

@@ -1747,7 +1747,7 @@ enum ProtonPassSearchEngine {
 
     /// Lowercased system / self app names that never indicate a login.
     static let nonBrowserIgnoredApps: Set<String> = [
-        "finder", "boringnotch", "boring.notch",
+        "finder", "boringnotch", "boring.notch", "orvios",
         "loginwindow", "system settings", "system preferences", "spotlight",
     ]
 
@@ -2294,15 +2294,17 @@ struct ProtonPassOfflineCacheSnapshot: Codable, Equatable, Sendable {
 }
 
 /// Persists `ProtonPassOfflineCacheSnapshot` in a `0600` file under
-/// `~/Library/Application Support/boringNotch/proton-pass-cache.json`, excluded from backups.
+/// `~/Library/Application Support/orvios/proton-pass-cache.json`, excluded from backups.
 /// All async operations serialize through a single FIFO queue so a delete can never race an older save.
+/// A cache left by an older build in `Application Support/boringNotch` is copied over once on first load.
 enum ProtonPassOfflineCacheStore {
-    private static let ioQueue = DispatchQueue(label: "boringNotch.protonpass.cache-io", qos: .utility)
+    private static let ioQueue = DispatchQueue(label: "com.orvoss.orvios.protonpass.cache-io", qos: .utility)
+    private static let fileName = "proton-pass-cache.json"
 
     static var defaultFileURL: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("boringNotch", isDirectory: true)
-            .appendingPathComponent("proton-pass-cache.json", isDirectory: false)
+            .appendingPathComponent("orvios", isDirectory: true)
+            .appendingPathComponent(fileName, isDirectory: false)
     }
 
     private static func makeEncoder() -> JSONEncoder {
@@ -2318,6 +2320,9 @@ enum ProtonPassOfflineCacheStore {
     }
 
     static func load(from fileURL: URL? = nil) -> ProtonPassOfflineCacheSnapshot? {
+        if fileURL == nil, let defaultURL = defaultFileURL {
+            LegacyStorageMigration.migrateFileIfNeeded(to: defaultURL)
+        }
         guard let url = fileURL ?? defaultFileURL,
               let data = try? Data(contentsOf: url),
               let snapshot = try? makeDecoder().decode(ProtonPassOfflineCacheSnapshot.self, from: data),
@@ -2339,6 +2344,9 @@ enum ProtonPassOfflineCacheStore {
     static func delete(at fileURL: URL? = nil) {
         guard let url = fileURL ?? defaultFileURL else { return }
         try? FileManager.default.removeItem(at: url)
+        if fileURL == nil {
+            LegacyStorageMigration.removeLegacyFile(named: fileName)
+        }
     }
 
     static func loadAsync(from fileURL: URL? = nil) async -> ProtonPassOfflineCacheSnapshot? {
