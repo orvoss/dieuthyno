@@ -219,7 +219,7 @@ public struct BatteryLimitSettingsView: View {
                         .controlSize(.small)
                     }
 
-                    Text("Installs a root-owned helper at /usr/local/libexec/orvios-smc with a restricted sudoers rule limited solely to pausing and resuming battery charging.")
+                    Text("Installs a root-owned helper at /Library/PrivilegedHelperTools/com.orvoss.orvios-smc with a restricted sudoers rule limited solely to pausing and resuming battery charging.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -239,7 +239,7 @@ public struct BatteryLimitSettingsView: View {
             if utility.helperNeedsUpdate {
                 return "Installed (update required)"
             }
-            return "Installed at /usr/local/libexec/orvios-smc"
+            return "Installed at /Library/PrivilegedHelperTools/com.orvoss.orvios-smc"
         }
         return "Not installed — required for SMC charge control"
     }

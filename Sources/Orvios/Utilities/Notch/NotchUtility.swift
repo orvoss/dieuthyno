@@ -91,7 +91,6 @@ public final class NotchUtility: OrviosUtility {
 
 private struct NotchUtilityPopoverView: View {
     @Bindable var utility: NotchUtility
-    @Environment(AppPreferences.self) private var preferences
     let openSettings: () -> Void
 
     private let columns = [
@@ -165,17 +164,6 @@ private struct NotchUtilityPopoverView: View {
             }
 
             Divider()
-
-            Toggle(
-                "Show in Menu Bar",
-                isOn: Binding(
-                    get: { preferences.isUtilityEffectivelyPinned(utility.id) },
-                    set: { preferences.setUtilityPinned($0, id: utility.id) }
-                )
-            )
-            .font(.system(size: 11.5))
-            .toggleStyle(.switch)
-            .controlSize(.mini)
 
             HStack {
                 Button("Onboarding…") {

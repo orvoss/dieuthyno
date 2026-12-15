@@ -628,18 +628,67 @@ public final class HIDKeyRemapDriver: @unchecked Sendable {
         process.standardOutput = stdoutPipe
         // Discard stderr directly to /dev/null to avoid any stdout/stderr pipe buffer deadlock.
         process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+
+        // Install the termination handler before launching so a fast exit can't be missed.
+        let exitSemaphore = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in
+            exitSemaphore.signal()
+        }
 
         do {
             try process.run()
         } catch {
+            process.terminationHandler = nil
             return ("", -1)
         }
 
-        let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        let outputBox = HidutilOutputBox()
+        let readGroup = DispatchGroup()
+        readGroup.enter()
+        let readHandle = stdoutPipe.fileHandleForReading
+        DispatchQueue.global(qos: .userInitiated).async {
+            outputBox.set(readHandle.readDataToEndOfFile())
+            readGroup.leave()
+        }
 
-        let output = String(data: outData, encoding: .utf8) ?? ""
+        // Bounded wait: a stuck hidutil must never wedge the driver lock / worker queue.
+        let exited = exitSemaphore.wait(timeout: .now() + Self.hidutilTimeoutSeconds) == .success
+        if !exited {
+            if process.isRunning {
+                process.terminate()
+            }
+            if exitSemaphore.wait(timeout: .now() + 1.0) == .timedOut, process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+                _ = exitSemaphore.wait(timeout: .now() + 0.5)
+            }
+        }
+        _ = readGroup.wait(timeout: .now() + 1.0)
+
+        guard exited, !process.isRunning else {
+            return ("", -1)
+        }
+        let output = String(data: outputBox.get(), encoding: .utf8) ?? ""
         return (output, process.terminationStatus)
+    }
+
+    private static let hidutilTimeoutSeconds: TimeInterval = 5.0
+
+    private final class HidutilOutputBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+
+        func set(_ newData: Data) {
+            lock.lock()
+            data = newData
+            lock.unlock()
+        }
+
+        func get() -> Data {
+            lock.lock()
+            defer { lock.unlock() }
+            return data
+        }
     }
 
     private func saveActiveAppliedMarker(_ mappings: [HIDKeyMappingPair]) {

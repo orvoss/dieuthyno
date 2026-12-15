@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import Defaults
 import KeyboardShortcuts
+import OrviosCore
 import SwiftUI
 
 /// High-level tab identifiers for controlling the Notch programmatically from orvios.
@@ -74,6 +75,18 @@ public final class NotchController: NSObject, ObservableObject {
     private var windowScreenDidChangeObservers: [ObjectIdentifier: Any] = [:]
     private var dragDetectors: [String: DragDetector] = [:] // UUID -> DragDetector
     private var shortcutsRegistered: Bool = false
+    private var isShortcutRecordingSuspended: Bool = false
+    private var shortcutSuspensionObserver: NSObjectProtocol?
+
+    /// Every global shortcut handler registered by `registerKeyboardShortcutsIfNeeded()`.
+    private static let managedShortcutNames: [KeyboardShortcuts.Name] = [
+        .toggleSneakPeek,
+        .toggleNotchOpen,
+        .openOmniaNotch,
+        .clipboardHistoryPanel,
+        .openProtonPass,
+        .openAIUsage
+    ]
 
     public var isNotchOpen: Bool {
         if Defaults[.showOnAllDisplays] {
@@ -98,6 +111,18 @@ public final class NotchController: NSObject, ObservableObject {
 
     private override init() {
         super.init()
+        // Permanent observer (the controller is a singleton): suspension state must stay
+        // current even while the notch is stopped so `start()` never re-enables hotkeys mid-recording.
+        shortcutSuspensionObserver = NotificationCenter.default.addObserver(
+            forName: .orviosShortcutRecordingSuspensionDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let suspended = notification.userInfo?[OrviosShortcutNotificationKey.isSuspended] as? Bool ?? false
+            MainActor.assumeIsolated {
+                self?.setShortcutRecordingSuspended(suspended)
+            }
+        }
     }
 
     // MARK: - Lifecycle
@@ -113,6 +138,7 @@ public final class NotchController: NSObject, ObservableObject {
 
         installObservers()
         registerKeyboardShortcutsIfNeeded()
+        applyShortcutEnablement()
 
         OmniaManager.shared.startIfEnabled()
         OrviosManager.shared.startIfEnabled()
@@ -158,6 +184,7 @@ public final class NotchController: NSObject, ObservableObject {
     public func stop() {
         guard isRunning else { return }
         isRunning = false
+        applyShortcutEnablement()
 
         closeNotchTask?.cancel()
         closeNotchTask = nil
@@ -385,6 +412,22 @@ public final class NotchController: NSObject, ObservableObject {
     }
 
     // MARK: - Keyboard Shortcuts
+
+    private func setShortcutRecordingSuspended(_ suspended: Bool) {
+        guard suspended != isShortcutRecordingSuspended else { return }
+        isShortcutRecordingSuspended = suspended
+        applyShortcutEnablement()
+    }
+
+    /// Notch global hotkeys are active only while the notch runs and no shortcut is being recorded.
+    private func applyShortcutEnablement() {
+        guard shortcutsRegistered else { return }
+        if isRunning && !isShortcutRecordingSuspended {
+            KeyboardShortcuts.enable(Self.managedShortcutNames)
+        } else {
+            KeyboardShortcuts.disable(Self.managedShortcutNames)
+        }
+    }
 
     private func registerKeyboardShortcutsIfNeeded() {
         guard !shortcutsRegistered else { return }

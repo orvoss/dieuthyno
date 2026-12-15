@@ -305,7 +305,7 @@ extension Defaults.Keys {
 
     // MARK: CLIProxy
     static let enableCLIProxy = Key<Bool>("enableCLIProxy", default: true)
-    static let cliProxyBaseURL = Key<String>("cliProxyBaseURL", default: "https://cliproxy.tail20ea33.ts.net")
+    static let cliProxyBaseURL = Key<String>("cliProxyBaseURL", default: "")
     static let cliProxyManagementKey = Key<String>("cliProxyManagementKey", default: "")
 
     // MARK: Proton Pass

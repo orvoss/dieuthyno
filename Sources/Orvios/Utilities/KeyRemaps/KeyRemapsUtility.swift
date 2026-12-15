@@ -54,6 +54,18 @@ public final class KeyRemapsUtility: OrviosUtility {
     private var isStarted: Bool = false
     @ObservationIgnored
     private var isReconcilingRuntime: Bool = false
+    /// Serial worker for all `HIDKeyRemapDriver` calls (`hidutil` may block on `waitUntilExit()`),
+    /// so the main actor is never blocked by hardware remap work.
+    @ObservationIgnored
+    private let driverQueue = DispatchQueue(
+        label: "com.orvoss.orvios.keyRemaps.driver",
+        qos: .userInitiated
+    )
+    /// Bumped on every hardware apply/restore request; results from older requests are dropped.
+    @ObservationIgnored
+    private var hardwareOpGeneration: UInt64 = 0
+    @ObservationIgnored
+    private var pendingHardwareWorkItem: DispatchWorkItem?
     @ObservationIgnored
     private nonisolated(unsafe) var workspaceObservers: [NSObjectProtocol] = []
     @ObservationIgnored
@@ -204,7 +216,7 @@ public final class KeyRemapsUtility: OrviosUtility {
         hotkeyManager.unregister()
         hyperEventTap.stop()
         isHyperTapRunning = false
-        let result = driver.restoreAll()
+        let result = restoreHardwareForStop()
         activeBackend = result.backend
         detectedKeyboards = result.detectedKeyboards
         compiledMappings = []
@@ -217,7 +229,7 @@ public final class KeyRemapsUtility: OrviosUtility {
         if isStarted {
             reconcileRuntime()
         } else {
-            detectedKeyboards = driver.detectKeyboards()
+            refreshDetectedKeyboardsAsync()
         }
         onStateChange?()
     }
@@ -241,7 +253,7 @@ public final class KeyRemapsUtility: OrviosUtility {
         if isStarted {
             reconcileRuntime()
         } else {
-            detectedKeyboards = driver.detectKeyboards()
+            refreshDetectedKeyboardsAsync()
         }
         onStateChange?()
     }
@@ -381,11 +393,11 @@ public final class KeyRemapsUtility: OrviosUtility {
             hyperEventTap.stop()
             isHyperTapRunning = false
             compiledMappings = []
-            let restoreResult = driver.restoreAll()
-            activeBackend = restoreResult.backend
-            detectedKeyboards = restoreResult.detectedKeyboards
-            matchedKeyboardCount = 0
-            lastApplyError = restoreResult.errorMessage
+            submitHardwareOperation(
+                mappings: [],
+                scope: configuration.keyboardScope,
+                resetsMatchedCount: true
+            )
             return
         }
 
@@ -418,21 +430,90 @@ public final class KeyRemapsUtility: OrviosUtility {
             includeHyperHardwareMapping: includeHyperHardwareMapping
         )
         compiledMappings = mappings
+        submitHardwareOperation(
+            mappings: mappings,
+            scope: configuration.keyboardScope,
+            resetsMatchedCount: false
+        )
+    }
 
-        let applyResult: HIDKeyRemapApplyResult
-        if mappings.isEmpty {
-            applyResult = driver.restoreAll()
-        } else {
-            applyResult = driver.apply(
-                mappings: mappings,
-                scope: configuration.keyboardScope
-            )
+    // MARK: - Off-Main Hardware Worker
+
+    /// Queues an apply (or restore, when `mappings` is empty) on the serial driver queue.
+    /// The result is published on the main actor only if no newer request superseded it.
+    private func submitHardwareOperation(
+        mappings: [HIDKeyMappingPair],
+        scope: KeyboardTargetScope,
+        resetsMatchedCount: Bool
+    ) {
+        // Each request describes the full desired state, so a not-yet-started older one is obsolete.
+        pendingHardwareWorkItem?.cancel()
+        hardwareOpGeneration &+= 1
+        let generation = hardwareOpGeneration
+        let driver = self.driver
+
+        let item = DispatchWorkItem { [weak self] in
+            let result: HIDKeyRemapApplyResult
+            if mappings.isEmpty {
+                result = driver.restoreAll()
+            } else {
+                result = driver.apply(mappings: mappings, scope: scope)
+            }
+            Task { @MainActor [weak self] in
+                guard let self, self.hardwareOpGeneration == generation else { return }
+                self.pendingHardwareWorkItem = nil
+                self.activeBackend = result.backend
+                self.detectedKeyboards = result.detectedKeyboards
+                self.matchedKeyboardCount = resetsMatchedCount ? 0 : result.matchedKeyboardCount
+                self.lastApplyError = result.errorMessage
+                self.onStateChange?()
+            }
+        }
+        pendingHardwareWorkItem = item
+        driverQueue.async(execute: item)
+    }
+
+    private func refreshDetectedKeyboardsAsync() {
+        let generation = hardwareOpGeneration
+        let driver = self.driver
+        driverQueue.async { [weak self] in
+            let keyboards = driver.detectKeyboards()
+            Task { @MainActor [weak self] in
+                guard let self, self.hardwareOpGeneration == generation else { return }
+                self.detectedKeyboards = keyboards
+                self.onStateChange?()
+            }
+        }
+    }
+
+    /// Restores original mappings during `stop()` (often app termination), so it must finish before
+    /// returning. Runs on the driver queue (behind any in-flight work) with a bounded wait: IOKit
+    /// restores are in-process and quick, `hidutil` ones get a short cap so quit can't hang.
+    private func restoreHardwareForStop() -> HIDKeyRemapApplyResult {
+        pendingHardwareWorkItem?.cancel()
+        pendingHardwareWorkItem = nil
+        hardwareOpGeneration &+= 1
+
+        let driver = self.driver
+        let backend = driver.preferredBackend
+        let box = HardwareResultBox()
+        let finished = DispatchSemaphore(value: 0)
+        driverQueue.async {
+            box.set(driver.restoreAll())
+            finished.signal()
         }
 
-        activeBackend = applyResult.backend
-        detectedKeyboards = applyResult.detectedKeyboards
-        matchedKeyboardCount = applyResult.matchedKeyboardCount
-        lastApplyError = applyResult.errorMessage
+        let timeout: TimeInterval = (backend == .iokit) ? 5.0 : 2.0
+        if finished.wait(timeout: .now() + timeout) == .success, let result = box.get() {
+            return result
+        }
+        return HIDKeyRemapApplyResult(
+            backend: backend,
+            matchedKeyboardCount: 0,
+            appliedKeyboardCount: 0,
+            detectedKeyboards: [],
+            errorMessage: nil
+        )
     }
 
     private func reconcileHotplugMonitor() {
@@ -525,6 +606,24 @@ public final class KeyRemapsUtility: OrviosUtility {
             return KeyRemapsConfiguration()
         }
         return decoded
+    }
+}
+
+/// Thread-safe single-value hand-off from the driver queue to a bounded waiter.
+private final class HardwareResultBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var result: HIDKeyRemapApplyResult?
+
+    func set(_ newResult: HIDKeyRemapApplyResult) {
+        lock.lock()
+        result = newResult
+        lock.unlock()
+    }
+
+    func get() -> HIDKeyRemapApplyResult? {
+        lock.lock()
+        defer { lock.unlock() }
+        return result
     }
 }
 

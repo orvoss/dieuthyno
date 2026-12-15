@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import Observation
 import OrviosCore
+import Security
 
 @MainActor
 @Observable
@@ -433,6 +434,10 @@ public final class AppUpdateManager {
                         }
                     }
 
+                    // Reject tampered/unsigned bundles and bundles signed by a different identity
+                    // than the running app before anything else touches the extracted app.
+                    try Self.verifyCodeSignature(of: appURL)
+
                     // Best-effort clear quarantine attribute on extracted bundle.
                     _ = try? Self.runProcess("/usr/bin/xattr", arguments: ["-dr", "com.apple.quarantine", appURL.path])
                     return appURL
@@ -658,6 +663,74 @@ public final class AppUpdateManager {
         return stderrText
     }
 
+    /// Verifies the extracted bundle's code signature is intact and was produced by the same
+    /// signing identity as the running app.
+    ///
+    /// - Running app has a Team ID: the candidate must carry the same Team ID.
+    /// - Otherwise, running app has a signing certificate (e.g. a self-signed CI identity): the
+    ///   candidate's leaf certificate must have the same SHA-256.
+    /// - Otherwise (ad-hoc local build): the signature-validity check alone applies.
+    private nonisolated static func verifyCodeSignature(of extractedAppURL: URL) throws {
+        var candidateRef: SecStaticCode?
+        var status = SecStaticCodeCreateWithPath(extractedAppURL as CFURL, SecCSFlags(), &candidateRef)
+        guard status == errSecSuccess, let candidateCode = candidateRef else {
+            throw AppUpdateError.codeSignatureInvalid("Could not read the update's code signature (\(status)).")
+        }
+
+        // Full validation, including bundle resources.
+        status = SecStaticCodeCheckValidity(candidateCode, SecCSFlags(), nil)
+        guard status == errSecSuccess else {
+            throw AppUpdateError.codeSignatureInvalid("The update's code signature is invalid or unsigned (\(status)).")
+        }
+
+        var selfRef: SecCode?
+        status = SecCodeCopySelf(SecCSFlags(), &selfRef)
+        guard status == errSecSuccess, let selfCode = selfRef else {
+            throw AppUpdateError.codeSignatureInvalid("Could not inspect the running app's code signature (\(status)).")
+        }
+        var selfStaticRef: SecStaticCode?
+        status = SecCodeCopyStaticCode(selfCode, SecCSFlags(), &selfStaticRef)
+        guard status == errSecSuccess, let selfStatic = selfStaticRef else {
+            throw AppUpdateError.codeSignatureInvalid("Could not inspect the running app's code signature (\(status)).")
+        }
+
+        let selfIdentity = try signingIdentity(of: selfStatic)
+        let candidateIdentity = try signingIdentity(of: candidateCode)
+
+        if let selfTeamID = selfIdentity.teamID, !selfTeamID.isEmpty {
+            guard candidateIdentity.teamID == selfTeamID else {
+                throw AppUpdateError.codeSignatureInvalid(
+                    "The update is signed by a different team (expected \(selfTeamID), got \(candidateIdentity.teamID ?? "none"))."
+                )
+            }
+        } else if let selfLeafHash = selfIdentity.leafCertificateSHA256 {
+            guard candidateIdentity.leafCertificateSHA256 == selfLeafHash else {
+                throw AppUpdateError.codeSignatureInvalid(
+                    "The update is signed with a different certificate than the running app."
+                )
+            }
+        }
+        // Neither: ad-hoc signed running app; SecStaticCodeCheckValidity above is the only check available.
+    }
+
+    private nonisolated static func signingIdentity(of code: SecStaticCode) throws -> CodeSigningIdentity {
+        var infoRef: CFDictionary?
+        let status = SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &infoRef)
+        guard status == errSecSuccess, let info = infoRef as? [String: Any] else {
+            throw AppUpdateError.codeSignatureInvalid("Could not read signing information (\(status)).")
+        }
+
+        let teamID = info[kSecCodeInfoTeamIdentifier as String] as? String
+
+        var leafHash: String?
+        if let certificates = info[kSecCodeInfoCertificates as String] as? [SecCertificate],
+           let leaf = certificates.first {
+            let digest = SHA256.hash(data: SecCertificateCopyData(leaf) as Data)
+            leafHash = digest.map { String(format: "%02x", $0) }.joined()
+        }
+        return CodeSigningIdentity(teamID: teamID, leafCertificateSHA256: leafHash)
+    }
+
     private nonisolated static func launchSwapHelper(
         newAppPath: String,
         targetAppPath: String,
@@ -761,6 +834,11 @@ private final class LockedDataBuffer: @unchecked Sendable {
     }
 }
 
+private struct CodeSigningIdentity: Sendable {
+    let teamID: String?
+    let leafCertificateSHA256: String?
+}
+
 private enum AppUpdateError: LocalizedError {
     case invalidURL
     case networkError(String)
@@ -771,6 +849,7 @@ private enum AppUpdateError: LocalizedError {
     case invalidAppBundle
     case bundleIdentifierMismatch(expected: String, actual: String)
     case processFailed(command: String, status: Int32, stderr: String)
+    case codeSignatureInvalid(String)
 
     var errorDescription: String? {
         switch self {
@@ -792,6 +871,8 @@ private enum AppUpdateError: LocalizedError {
             return "Bundle ID mismatch (expected \(expected), got \(actual))."
         case .processFailed(let command, let status, let stderr):
             return stderr.isEmpty ? "\(command) exited with status \(status)." : "\(command): \(stderr)"
+        case .codeSignatureInvalid(let detail):
+            return "Update code signature check failed: \(detail)"
         }
     }
 }

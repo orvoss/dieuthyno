@@ -44,6 +44,8 @@ public final class GlobalHotkeyManager {
 
     /// Temporarily suspends all registered Carbon hotkeys while the user records a new shortcut
     /// so existing shortcuts do not intercept keystrokes meant for `HotkeyRecorderControl`.
+    public static var isRecordingSuspended: Bool { suspensionCount > 0 }
+
     public static func beginRecordingSuspension() {
         suspensionCount += 1
         guard suspensionCount == 1 else { return }
@@ -51,6 +53,7 @@ public final class GlobalHotkeyManager {
         for box in registeredManagers.values {
             box.value?.unregisterCarbonHandleOnly()
         }
+        postSuspensionChange(isSuspended: true)
     }
 
     public static func endRecordingSuspension() {
@@ -61,6 +64,15 @@ public final class GlobalHotkeyManager {
         for box in registeredManagers.values {
             box.value?.reregisterStoredHotkeyIfNeeded()
         }
+        postSuspensionChange(isSuspended: false)
+    }
+
+    private static func postSuspensionChange(isSuspended: Bool) {
+        NotificationCenter.default.post(
+            name: .orviosShortcutRecordingSuspensionDidChange,
+            object: nil,
+            userInfo: [OrviosShortcutNotificationKey.isSuspended: isSuspended]
+        )
     }
 
     @discardableResult

@@ -1,5 +1,18 @@
 import Foundation
 
+public extension Notification.Name {
+    /// Posted when global shortcut recording suspension begins or ends. The `userInfo` carries
+    /// `OrviosShortcutNotificationKey.isSuspended` (`Bool`). Lets modules that cannot depend on
+    /// each other (Orvios, OrviosNotch) pause their global hotkeys while the user records a shortcut.
+    static let orviosShortcutRecordingSuspensionDidChange = Notification.Name(
+        "com.orvoss.orvios.shortcutRecordingSuspensionDidChange"
+    )
+}
+
+public enum OrviosShortcutNotificationKey {
+    public static let isSuspended = "isSuspended"
+}
+
 /// Platform-independent representation of a macOS global keyboard shortcut.
 public struct GlobalHotkey: Equatable, Hashable, Codable, Sendable {
     public struct Modifiers: OptionSet, Hashable, Codable, Sendable {

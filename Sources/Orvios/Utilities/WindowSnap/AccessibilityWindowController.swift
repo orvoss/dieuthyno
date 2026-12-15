@@ -9,9 +9,11 @@ import OrviosCore
 /// and repositioning application windows across single and multi-display setups.
 @MainActor
 public final class AccessibilityWindowController {
-    private static let enhancedUIAttribute: CFString = "AXEnhancedUserInterface" as CFString
-    private static let fullScreenAttribute: CFString = "AXFullScreen" as CFString
-    private static let axMessagingTimeout: Float = 0.2
+    private nonisolated(unsafe) static let enhancedUIAttribute: CFString = "AXEnhancedUserInterface" as CFString
+    private nonisolated(unsafe) static let fullScreenAttribute: CFString = "AXFullScreen" as CFString
+    /// Short per-element AX IPC timeout (120 ms) so a hung target app can never stall a caller
+    /// (notably the `CGEventTap` callback) for macOS's default 6-second AX timeout.
+    private nonisolated static let axMessagingTimeout: Float = 0.12
 
     private typealias AXUIElementGetWindowFunc = @convention(c) (
         UnsafeRawPointer,
@@ -66,9 +68,9 @@ public final class AccessibilityWindowController {
     }
 
     /// Returns the focused (or main) window of `pid` if accessible.
-    public func focusedWindow(for pid: pid_t) -> AXUIElement? {
+    public nonisolated func focusedWindow(for pid: pid_t) -> AXUIElement? {
         let appElement = AXUIElementCreateApplication(pid)
-        configureTimeout(appElement)
+        applyShortMessagingTimeout(appElement)
         if let focused = copyElementAttribute(kAXFocusedWindowAttribute as CFString, from: appElement) {
             return focused
         }
@@ -79,9 +81,9 @@ public final class AccessibilityWindowController {
     }
 
     /// Locates the window containing a Quartz/AX top-left screen point.
-    public func windowUnderCursor(at quartzPoint: CGPoint) -> (window: AXUIElement, pid: pid_t, bundleID: String?)? {
+    public nonisolated func windowUnderCursor(at quartzPoint: CGPoint) -> (window: AXUIElement, pid: pid_t, bundleID: String?)? {
         let systemWide = AXUIElementCreateSystemWide()
-        configureTimeout(systemWide)
+        applyShortMessagingTimeout(systemWide)
         var hitElement: AXUIElement?
         let status = AXUIElementCopyElementAtPosition(
             systemWide,
@@ -92,7 +94,7 @@ public final class AccessibilityWindowController {
         guard status == .success, let element = hitElement else {
             return nil
         }
-        configureTimeout(element)
+        applyShortMessagingTimeout(element)
 
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
@@ -100,21 +102,21 @@ public final class AccessibilityWindowController {
 
         let window = resolveWindowElement(from: element) ?? focusedWindow(for: pid)
         guard let window else { return nil }
-        configureTimeout(window)
+        applyShortMessagingTimeout(window)
 
         let app = NSRunningApplication(processIdentifier: pid)
         return (window: window, pid: pid, bundleID: app?.bundleIdentifier)
     }
 
     /// Returns `true` when `window` is currently in native macOS full-screen mode.
-    public func isFullScreen(_ window: AXUIElement) -> Bool {
-        configureTimeout(window)
+    public nonisolated func isFullScreen(_ window: AXUIElement) -> Bool {
+        applyShortMessagingTimeout(window)
         return copyBoolAttribute(Self.fullScreenAttribute, from: window) == true
     }
 
     /// Reads the current Quartz/AX frame of a window.
-    public func frame(of window: AXUIElement) -> WindowRect? {
-        configureTimeout(window)
+    public nonisolated func frame(of window: AXUIElement) -> WindowRect? {
+        applyShortMessagingTimeout(window)
         guard let origin = copyPointAttribute(kAXPositionAttribute as CFString, from: window),
               let size = copySizeAttribute(kAXSizeAttribute as CFString, from: window)
         else {
@@ -130,13 +132,13 @@ public final class AccessibilityWindowController {
 
     /// Temporarily disables `AXEnhancedUserInterface` on the application owning `window`.
     /// Returns the application `AXUIElement` if it was previously enabled and should be restored.
-    public func disableEnhancedUIIfNeeded(for window: AXUIElement) -> AXUIElement? {
-        configureTimeout(window)
+    public nonisolated func disableEnhancedUIIfNeeded(for window: AXUIElement) -> AXUIElement? {
+        applyShortMessagingTimeout(window)
         var pid: pid_t = 0
         AXUIElementGetPid(window, &pid)
         guard pid != 0 else { return nil }
         let app = AXUIElementCreateApplication(pid)
-        configureTimeout(app)
+        applyShortMessagingTimeout(app)
         if copyBoolAttribute(Self.enhancedUIAttribute, from: app) == true {
             AXUIElementSetAttributeValue(app, Self.enhancedUIAttribute, kCFBooleanFalse)
             return app
@@ -145,16 +147,16 @@ public final class AccessibilityWindowController {
     }
 
     /// Restores `AXEnhancedUserInterface` on `appElement` previously returned by `disableEnhancedUIIfNeeded(for:)`.
-    public func restoreEnhancedUI(on appElement: AXUIElement) {
-        configureTimeout(appElement)
+    public nonisolated func restoreEnhancedUI(on appElement: AXUIElement) {
+        applyShortMessagingTimeout(appElement)
         AXUIElementSetAttributeValue(appElement, Self.enhancedUIAttribute, kCFBooleanTrue)
     }
 
     /// Applies `rect` to `window`, optionally disabling `AXEnhancedUserInterface` so Chromium/Electron
     /// windows resize reliably without animation fighting.
     @discardableResult
-    public func setFrame(_ rect: WindowRect, on window: AXUIElement, manageEnhancedUI: Bool = true) -> Bool {
-        configureTimeout(window)
+    public nonisolated func setFrame(_ rect: WindowRect, on window: AXUIElement, manageEnhancedUI: Bool = true) -> Bool {
+        applyShortMessagingTimeout(window)
         let appToRestore: AXUIElement? = manageEnhancedUI ? disableEnhancedUIIfNeeded(for: window) : nil
         defer {
             if let appToRestore {
@@ -174,14 +176,14 @@ public final class AccessibilityWindowController {
 
     /// Sets only the origin of a window (faster during live modifier dragging).
     @discardableResult
-    public func setOrigin(_ origin: WindowPoint, on window: AXUIElement) -> Bool {
-        configureTimeout(window)
+    public nonisolated func setOrigin(_ origin: WindowPoint, on window: AXUIElement) -> Bool {
+        applyShortMessagingTimeout(window)
         return setPointAttribute(CGPoint(x: origin.x, y: origin.y), on: window)
     }
 
     /// Stable identifier for restore-frame tracking.
-    public func windowKey(for window: AXUIElement, pid: pid_t) -> String {
-        configureTimeout(window)
+    public nonisolated func windowKey(for window: AXUIElement, pid: pid_t) -> String {
+        applyShortMessagingTimeout(window)
         if let wid = Self.windowID(for: window) {
             return "wid:\(wid)"
         }
@@ -191,11 +193,12 @@ public final class AccessibilityWindowController {
 
     // MARK: - Private AX Helpers
 
-    private func configureTimeout(_ element: AXUIElement) {
+    /// Applies the short AX messaging timeout (120 ms) to `element` (app, window or child element).
+    nonisolated func applyShortMessagingTimeout(_ element: AXUIElement) {
         AXUIElementSetMessagingTimeout(element, Self.axMessagingTimeout)
     }
 
-    private static func windowID(for element: AXUIElement) -> CGWindowID? {
+    private nonisolated static func windowID(for element: AXUIElement) -> CGWindowID? {
         guard let fn = axUIElementGetWindow else { return nil }
         var wid: CGWindowID = 0
         let status: Int32 = withExtendedLifetime(element) {
@@ -208,7 +211,7 @@ public final class AccessibilityWindowController {
         return wid
     }
 
-    private func resolveWindowElement(from element: AXUIElement) -> AXUIElement? {
+    private nonisolated func resolveWindowElement(from element: AXUIElement) -> AXUIElement? {
         if copyStringAttribute(kAXRoleAttribute as CFString, from: element) == (kAXWindowRole as String) {
             return element
         }
@@ -227,32 +230,32 @@ public final class AccessibilityWindowController {
         return nil
     }
 
-    private func copyElementAttribute(_ attribute: CFString, from element: AXUIElement) -> AXUIElement? {
+    private nonisolated func copyElementAttribute(_ attribute: CFString, from element: AXUIElement) -> AXUIElement? {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, attribute, &value)
         guard status == .success, let raw = value, CFGetTypeID(raw) == AXUIElementGetTypeID() else {
             return nil
         }
         let resolved = raw as! AXUIElement
-        configureTimeout(resolved)
+        applyShortMessagingTimeout(resolved)
         return resolved
     }
 
-    private func copyStringAttribute(_ attribute: CFString, from element: AXUIElement) -> String? {
+    private nonisolated func copyStringAttribute(_ attribute: CFString, from element: AXUIElement) -> String? {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, attribute, &value)
         guard status == .success else { return nil }
         return value as? String
     }
 
-    private func copyBoolAttribute(_ attribute: CFString, from element: AXUIElement) -> Bool? {
+    private nonisolated func copyBoolAttribute(_ attribute: CFString, from element: AXUIElement) -> Bool? {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, attribute, &value)
         guard status == .success else { return nil }
         return value as? Bool
     }
 
-    private func copyPointAttribute(_ attribute: CFString, from element: AXUIElement) -> CGPoint? {
+    private nonisolated func copyPointAttribute(_ attribute: CFString, from element: AXUIElement) -> CGPoint? {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, attribute, &value)
         guard status == .success, let raw = value, CFGetTypeID(raw) == AXValueGetTypeID() else {
@@ -264,7 +267,7 @@ public final class AccessibilityWindowController {
         return point
     }
 
-    private func copySizeAttribute(_ attribute: CFString, from element: AXUIElement) -> CGSize? {
+    private nonisolated func copySizeAttribute(_ attribute: CFString, from element: AXUIElement) -> CGSize? {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, attribute, &value)
         guard status == .success, let raw = value, CFGetTypeID(raw) == AXValueGetTypeID() else {
@@ -276,13 +279,13 @@ public final class AccessibilityWindowController {
         return size
     }
 
-    private func setPointAttribute(_ point: CGPoint, on element: AXUIElement) -> Bool {
+    private nonisolated func setPointAttribute(_ point: CGPoint, on element: AXUIElement) -> Bool {
         var mutablePoint = point
         guard let axValue = AXValueCreate(.cgPoint, &mutablePoint) else { return false }
         return AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, axValue) == .success
     }
 
-    private func setSizeAttribute(_ size: CGSize, on element: AXUIElement) -> Bool {
+    private nonisolated func setSizeAttribute(_ size: CGSize, on element: AXUIElement) -> Bool {
         var mutableSize = size
         guard let axValue = AXValueCreate(.cgSize, &mutableSize) else { return false }
         return AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, axValue) == .success

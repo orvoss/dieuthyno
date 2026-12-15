@@ -4,6 +4,56 @@ import CoreGraphics
 import Foundation
 import OrviosCore
 
+/// `AXUIElement` is a thread-safe CF object but is not annotated `Sendable`; this carrier lets
+/// elements cross into the background AX worker.
+private struct AXElementBox: @unchecked Sendable {
+    let element: AXUIElement
+}
+
+/// Serial background worker that keeps synchronous Accessibility IPC out of the event-tap callback.
+/// `submitLatest` coalesces: only the newest pending job runs, so rapid mouse moves never pile up.
+/// `submitBarrier` jobs always run, in order, after everything already submitted.
+private final class AXUpdateWorker: @unchecked Sendable {
+    typealias Job = @Sendable () -> Void
+
+    private let queue = DispatchQueue(label: "com.orvoss.orvios.windowSnap.ax", qos: .userInteractive)
+    private let lock = NSLock()
+    private var pending: Job?
+    private var drainScheduled = false
+
+    func submitLatest(_ job: @escaping Job) {
+        lock.lock()
+        pending = job
+        let shouldSchedule = !drainScheduled
+        drainScheduled = true
+        lock.unlock()
+        if shouldSchedule {
+            queue.async { [self] in drain() }
+        }
+    }
+
+    func submitBarrier(_ job: @escaping Job) {
+        queue.async { [self] in
+            drain()
+            job()
+        }
+    }
+
+    private func drain() {
+        while true {
+            lock.lock()
+            guard let job = pending else {
+                drainScheduled = false
+                lock.unlock()
+                return
+            }
+            pending = nil
+            lock.unlock()
+            job()
+        }
+    }
+}
+
 /// Self-healing `CGEventTap` powering EasyMove+Resize modifier window dragging/resizing
 /// and optional drag-to-edge snapping. Listens ONLY to mouse button/drag events (never `mouseMoved`).
 @MainActor
@@ -62,6 +112,12 @@ public final class WindowSnapEventTap {
     private var activeGesture: ActiveGesture?
     private var lastEdgeCheckUptime: Double = 0
     private var lastResizeUpdateUptime: Double = 0
+    private let axWorker = AXUpdateWorker()
+    /// Bumped whenever a gesture ends/cancels/starts so late async AX results can be discarded.
+    private var gestureGeneration: UInt64 = 0
+    private var resolveInFlightGeneration: UInt64?
+    private var pollInFlightGeneration: UInt64?
+    private var latestDragPointer = WindowPoint(x: 0, y: 0)
 
     public init(configuration: WindowSnapConfiguration, windowController: AccessibilityWindowController) {
         self.configuration = configuration
@@ -199,7 +255,7 @@ public final class WindowSnapEventTap {
             case .modifierMove(let window, let initialPointer, let initialFrame):
                 let dx = pointer.x - initialPointer.x
                 let dy = pointer.y - initialPointer.y
-                _ = windowController.setOrigin(
+                enqueueOrigin(
                     WindowPoint(x: initialFrame.x + dx, y: initialFrame.y + dy),
                     on: window
                 )
@@ -250,7 +306,7 @@ public final class WindowSnapEventTap {
         case .leftMouseUp:
             switch activeGesture {
             case .modifierMove:
-                activeGesture = nil
+                endGesture()
                 return nil
 
             case .modifierResize(let window, .left, let anchor, let initialPointer, let initialFrame, let enhancedUIApp):
@@ -263,23 +319,27 @@ public final class WindowSnapEventTap {
                     force: true
                 )
                 if let enhancedUIApp {
-                    windowController.restoreEnhancedUI(on: enhancedUIApp)
+                    enqueueRestoreEnhancedUI(on: enhancedUIApp)
                 }
-                activeGesture = nil
+                endGesture()
                 return nil
 
             case .modifierResize(_, .right, _, _, _, _):
                 return Unmanaged.passUnretained(event)
 
             case .pendingWindowDrag:
-                activeGesture = nil
+                endGesture()
                 return Unmanaged.passUnretained(event)
 
             case .watchingWindowDrag(let window, let pid, _, let initialFrame, let didMove, _, let zone, let targetRect):
-                activeGesture = nil
+                endGesture()
                 onEdgePreviewChanged?(nil, windowController.primaryScreenHeight())
                 if didMove, let zone, let targetRect {
-                    onEdgeSnapCommitted?(window, pid, zone, initialFrame, targetRect)
+                    // The commit performs several AX calls; run it after the tap callback returns.
+                    let windowBox = AXElementBox(element: window)
+                    Task { @MainActor [weak self] in
+                        self?.onEdgeSnapCommitted?(windowBox.element, pid, zone, initialFrame, targetRect)
+                    }
                 }
                 return Unmanaged.passUnretained(event)
 
@@ -298,9 +358,9 @@ public final class WindowSnapEventTap {
                     force: true
                 )
                 if let enhancedUIApp {
-                    windowController.restoreEnhancedUI(on: enhancedUIApp)
+                    enqueueRestoreEnhancedUI(on: enhancedUIApp)
                 }
-                activeGesture = nil
+                endGesture()
                 return nil
             }
             return Unmanaged.passUnretained(event)
@@ -370,27 +430,102 @@ public final class WindowSnapEventTap {
             deltaX: dx,
             deltaY: dy
         )
-        _ = windowController.setFrame(nextFrame, on: window, manageEnhancedUI: false)
+        let windowBox = AXElementBox(element: window)
+        let controller = windowController
+        if force {
+            // Final frame must always land, after any coalesced intermediate frames.
+            axWorker.submitBarrier {
+                _ = controller.setFrame(nextFrame, on: windowBox.element, manageEnhancedUI: false)
+            }
+        } else {
+            axWorker.submitLatest {
+                _ = controller.setFrame(nextFrame, on: windowBox.element, manageEnhancedUI: false)
+            }
+        }
     }
 
+    /// Coalesced, off-tap origin update for live modifier dragging.
+    private func enqueueOrigin(_ origin: WindowPoint, on window: AXUIElement) {
+        let windowBox = AXElementBox(element: window)
+        let controller = windowController
+        axWorker.submitLatest {
+            _ = controller.setOrigin(origin, on: windowBox.element)
+        }
+    }
+
+    /// Restores `AXEnhancedUserInterface` after any queued frame updates have been applied.
+    private func enqueueRestoreEnhancedUI(on appElement: AXUIElement) {
+        let appBox = AXElementBox(element: appElement)
+        let controller = windowController
+        axWorker.submitBarrier {
+            controller.restoreEnhancedUI(on: appBox.element)
+        }
+    }
+
+    private func endGesture() {
+        gestureGeneration &+= 1
+        activeGesture = nil
+    }
+
+    /// Resolves the dragged window off the event-tap callback (AX IPC can stall on hung apps).
     private func resolveWindowForDrag() {
+        let generation = gestureGeneration
+        guard resolveInFlightGeneration != generation else { return }
+
         guard let frontApp = NSWorkspace.shared.frontmostApplication,
               !frontApp.isTerminated,
               frontApp.bundleIdentifier != Bundle.main.bundleIdentifier,
-              !configuration.isExcluded(bundleIdentifier: frontApp.bundleIdentifier),
-              let window = windowController.focusedWindow(for: frontApp.processIdentifier),
-              !windowController.isFullScreen(window),
-              let initialFrame = windowController.frame(of: window)
+              !configuration.isExcluded(bundleIdentifier: frontApp.bundleIdentifier)
         else {
-            activeGesture = nil
+            endGesture()
+            return
+        }
+
+        resolveInFlightGeneration = generation
+        let pid = frontApp.processIdentifier
+        let bundleID = frontApp.bundleIdentifier
+        let controller = windowController
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var windowBox: AXElementBox?
+            var frame: WindowRect?
+            if let window = controller.focusedWindow(for: pid),
+               !controller.isFullScreen(window),
+               let windowFrame = controller.frame(of: window) {
+                windowBox = AXElementBox(element: window)
+                frame = windowFrame
+            }
+            await self?.finishResolveWindowForDrag(
+                generation: generation,
+                pid: pid,
+                bundleID: bundleID,
+                window: windowBox,
+                initialFrame: frame
+            )
+        }
+    }
+
+    private func finishResolveWindowForDrag(
+        generation: UInt64,
+        pid: pid_t,
+        bundleID: String?,
+        window: AXElementBox?,
+        initialFrame: WindowRect?
+    ) {
+        guard generation == gestureGeneration else { return }
+        resolveInFlightGeneration = nil
+        guard case .pendingWindowDrag = activeGesture,
+              let window,
+              let initialFrame
+        else {
+            endGesture()
             return
         }
 
         lastEdgeCheckUptime = ProcessInfo.processInfo.systemUptime
         activeGesture = .watchingWindowDrag(
-            window: window,
-            pid: frontApp.processIdentifier,
-            bundleID: frontApp.bundleIdentifier,
+            window: window.element,
+            pid: pid,
+            bundleID: bundleID,
             initialFrame: initialFrame,
             didMoveWindow: false,
             stationaryChecks: 0,
@@ -399,10 +534,33 @@ public final class WindowSnapEventTap {
         )
     }
 
+    /// Throttled, coalesced edge-snap polling: the AX frame read happens on a background task and
+    /// the event-tap callback returns immediately.
     private func updateWindowDragEdgeSnap(pointer: WindowPoint) {
+        latestDragPointer = pointer
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastEdgeCheckUptime >= 0.025 else { return }
+
+        let generation = gestureGeneration
+        guard pollInFlightGeneration != generation else { return }
+        guard case .watchingWindowDrag(let window, _, _, _, _, _, _, _) = activeGesture else {
+            return
+        }
         lastEdgeCheckUptime = now
+        pollInFlightGeneration = generation
+
+        let windowBox = AXElementBox(element: window)
+        let controller = windowController
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let liveFrame = controller.frame(of: windowBox.element)
+            await self?.finishWindowDragPoll(generation: generation, liveFrame: liveFrame)
+        }
+    }
+
+    private func finishWindowDragPoll(generation: UInt64, liveFrame: WindowRect?) {
+        guard generation == gestureGeneration else { return }
+        pollInFlightGeneration = nil
+        let pointer = latestDragPointer
 
         guard case .watchingWindowDrag(
             let window,
@@ -417,7 +575,7 @@ public final class WindowSnapEventTap {
             return
         }
 
-        guard let liveFrame = windowController.frame(of: window) else {
+        guard let liveFrame else {
             cancelActiveGesture()
             return
         }
@@ -430,7 +588,7 @@ public final class WindowSnapEventTap {
 
             if resizedW >= 2 || resizedH >= 2 {
                 // User is manually resizing a window border; stop polling for the rest of this drag.
-                activeGesture = nil
+                endGesture()
                 return
             }
 
@@ -441,7 +599,7 @@ public final class WindowSnapEventTap {
                 stationaryChecks += 1
                 if stationaryChecks >= 3 {
                     // Window hasn't moved across multiple drag checks (likely text selection or canvas drag).
-                    activeGesture = nil
+                    endGesture()
                     return
                 }
                 activeGesture = .watchingWindowDrag(
@@ -500,12 +658,12 @@ public final class WindowSnapEventTap {
 
     private func cancelActiveGesture() {
         let previous = activeGesture
-        activeGesture = nil
+        endGesture()
 
         switch previous {
         case .modifierResize(_, _, _, _, _, let enhancedUIApp):
             if let enhancedUIApp {
-                windowController.restoreEnhancedUI(on: enhancedUIApp)
+                enqueueRestoreEnhancedUI(on: enhancedUIApp)
             }
         case .watchingWindowDrag(_, _, _, _, _, _, let zone, _) where zone != nil:
             onEdgePreviewChanged?(nil, windowController.primaryScreenHeight())

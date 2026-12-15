@@ -277,9 +277,16 @@ final class TailscaleBridge: Sendable {
         process.standardError = stderrPipe
         process.standardInput = FileHandle.nullDevice
 
+        // Install the termination handler before launching so a fast exit can't be missed.
+        let exitSemaphore = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in
+            exitSemaphore.signal()
+        }
+
         do {
             try process.run()
         } catch {
+            process.terminationHandler = nil
             return TailscaleCommandResult(
                 exitCode: -1,
                 stdout: Data(),
@@ -289,27 +296,41 @@ final class TailscaleBridge: Sendable {
         }
 
         final class PipeCollector: @unchecked Sendable {
-            var stdoutData = Data()
-            var stderrData = Data()
+            private let lock = NSLock()
+            private var stdoutData = Data()
+            private var stderrData = Data()
+
+            func setStdout(_ data: Data) {
+                lock.lock()
+                stdoutData = data
+                lock.unlock()
+            }
+
+            func setStderr(_ data: Data) {
+                lock.lock()
+                stderrData = data
+                lock.unlock()
+            }
+
+            func snapshot() -> (Data, Data) {
+                lock.lock()
+                defer { lock.unlock() }
+                return (stdoutData, stderrData)
+            }
         }
         let collector = PipeCollector()
         let readGroup = DispatchGroup()
 
         readGroup.enter()
         DispatchQueue.global(qos: .utility).async {
-            collector.stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            collector.setStdout(stdoutPipe.fileHandleForReading.readDataToEndOfFile())
             readGroup.leave()
         }
 
         readGroup.enter()
         DispatchQueue.global(qos: .utility).async {
-            collector.stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            collector.setStderr(stderrPipe.fileHandleForReading.readDataToEndOfFile())
             readGroup.leave()
-        }
-
-        let exitSemaphore = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in
-            exitSemaphore.signal()
         }
 
         let waitResult = exitSemaphore.wait(timeout: .now() + timeoutSeconds)
@@ -320,11 +341,12 @@ final class TailscaleBridge: Sendable {
         }
 
         _ = readGroup.wait(timeout: .now() + 2.0)
-        let stderrText = String(data: collector.stderrData, encoding: .utf8) ?? ""
+        let (stdoutData, stderrData) = collector.snapshot()
+        let stderrText = String(data: stderrData, encoding: .utf8) ?? ""
 
         return TailscaleCommandResult(
             exitCode: timedOut ? -1 : process.terminationStatus,
-            stdout: collector.stdoutData,
+            stdout: stdoutData,
             stderr: stderrText,
             timedOut: timedOut
         )

@@ -9,50 +9,43 @@ import AppKit
 import ApplicationServices
 import Defaults
 import AVFoundation
+import OrviosCore
 
-private let kSystemDefinedEventType = CGEventType(rawValue: 14)!
+private typealias NXKeyType = SystemMediaKeyEvent.KeyType
 
+@MainActor
 final class MediaKeyInterceptor {
     static let shared = MediaKeyInterceptor()
-    
-    private enum NXKeyType: Int {
-        case soundUp = 0
-        case soundDown = 1
-        case brightnessUp = 2
-        case brightnessDown = 3
-        case mute = 7
-        case keyboardBrightnessUp = 21
-        case keyboardBrightnessDown = 22
-    }
-    
-    private var eventTap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
+
+    private static let handlerID = "orvios.notch.mediaKeyInterceptor"
+
+    private var isRegistered = false
     private let step: Float = 1.0 / 16.0
     private var audioPlayer: AVAudioPlayer?
-    
+
     private init() {}
-    
+
     // MARK: - Accessibility (via XPC)
-    
+
     func requestAccessibilityAuthorization() {
         XPCHelperClient.shared.requestAccessibilityAuthorization()
     }
-    
+
     func ensureAccessibilityAuthorization(promptIfNeeded: Bool = false) async -> Bool {
         await XPCHelperClient.shared.ensureAccessibilityAuthorization(promptIfNeeded: promptIfNeeded)
     }
-    
-    // MARK: - Event Tap
-    
+
+    // MARK: - Media Key Registration
+
     func start(promptIfNeeded: Bool = false) async {
-        guard eventTap == nil else { return }
-        
+        guard !isRegistered else { return }
+
         // Ensure HUD replacement is enabled
         guard Defaults[.hudReplacement] else {
             stop()
             return
         }
-        
+
         // Check accessibility authorization
         let authorized = await XPCHelperClient.shared.isAccessibilityAuthorized()
         if !authorized {
@@ -63,90 +56,54 @@ final class MediaKeyInterceptor {
                 return
             }
         }
-        
-        let mask = CGEventMask(1 << kSystemDefinedEventType.rawValue)
-        eventTap = CGEvent.tapCreate(
-            tap: .cghidEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: { _, type, cgEvent, userInfo in
-                guard let userInfo else { return Unmanaged.passUnretained(cgEvent) }
-                let interceptor = Unmanaged<MediaKeyInterceptor>.fromOpaque(userInfo).takeUnretainedValue()
 
-                // The system disables taps that are too slow or when user input is being
-                // intercepted; re-enable so media keys keep working.
-                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                    if let tap = interceptor.eventTap {
-                        CGEvent.tapEnable(tap: tap, enable: true)
-                    }
-                    return Unmanaged.passUnretained(cgEvent)
-                }
-                return interceptor.handleEvent(cgEvent)
-            },
-            userInfo: UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
-        )
-        
-        if let eventTap {
-            runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
-            if let runLoopSource {
-                CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-            }
-            CGEvent.tapEnable(tap: eventTap, enable: true)
+        // Re-check after the suspension points above: another caller may have registered, or
+        // HUD replacement may have been switched off while we were waiting.
+        guard !isRegistered, Defaults[.hudReplacement] else { return }
+
+        let running = MediaKeyCoordinator.shared.registerHandler(
+            id: Self.handlerID,
+            priority: .notchHUD,
+            prefersHIDTap: true
+        ) { [weak self] event in
+            self?.handle(event) ?? false
+        }
+        if running {
+            isRegistered = true
+        } else {
+            // Leave nothing registered so a later start() (e.g. after permissions change) retries.
+            MediaKeyCoordinator.shared.unregisterHandler(id: Self.handlerID)
+            print("⚠️ [MediaKeyInterceptor] Media key event tap could not be started")
         }
     }
-    
+
     func stop() {
-        if let eventTap {
-            CGEvent.tapEnable(tap: eventTap, enable: false)
-        }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
-        runLoopSource = nil
-        eventTap = nil
+        MediaKeyCoordinator.shared.unregisterHandler(id: Self.handlerID)
+        isRegistered = false
     }
-    
+
     // MARK: - Event Handling
-    
-    private func handleEvent(_ cgEvent: CGEvent) -> Unmanaged<CGEvent>? {
-        // Ensure the CGEvent has a valid type before converting to NSEvent
-        guard cgEvent.type != .null else {
-            return Unmanaged.passUnretained(cgEvent)
-        }
-        guard let nsEvent = NSEvent(cgEvent: cgEvent),
-              nsEvent.type == .systemDefined,
-              nsEvent.subtype.rawValue == 8 else {
-            return Unmanaged.passUnretained(cgEvent)
-        }
-        
-        let data1 = nsEvent.data1
-        let keyCode = (data1 & 0xFFFF_0000) >> 16
-        let stateByte = ((data1 & 0xFF00) >> 8)
-        
-        // 0xA = key down, 0xB = key up. Only handle key down.
-        guard stateByte == 0xA,
-              let keyType = NXKeyType(rawValue: keyCode) else {
-            return Unmanaged.passUnretained(cgEvent)
-        }
-        
-        let flags = nsEvent.modifierFlags
-        let option = flags.contains(.option)
-        let shift = flags.contains(.shift)
-        let command = flags.contains(.command)
-        
+
+    private func handle(_ event: SystemMediaKeyEvent) -> Bool {
+        guard event.isKeyDown else { return false }
+
+        let keyType = event.keyType
+        let option = event.option
+        let shift = event.shift
+        let command = event.command
+
         // Handle option key action (without shift)
         if option && !shift {
             if handleOptionAction(for: keyType, command: command) {
-                return nil
+                return true
             }
         }
-        
+
         // Handle normal key press
         handleKeyPress(keyType: keyType, option: option, shift: shift, command: command)
-        return nil
+        return true
     }
-    
+
     private func handleOptionAction(for keyType: NXKeyType, command: Bool) -> Bool {
         let action = Defaults[.optionKeyAction]
         

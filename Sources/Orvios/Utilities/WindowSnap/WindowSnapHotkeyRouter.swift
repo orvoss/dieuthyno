@@ -15,12 +15,29 @@ public final class WindowSnapHotkeyRouter {
     private nonisolated(unsafe) var registeredRefs: [UInt32: EventHotKeyRef] = [:]
     private var idToAction: [UInt32: WindowSnapAction] = [:]
     private var nextID: UInt32 = 1
+    private var activeShortcuts: [WindowSnapAction: GlobalHotkey] = [:]
+    private var isSuspended: Bool = false
+    private nonisolated(unsafe) var suspensionObserver: NSObjectProtocol?
 
     public init() {
         installEventHandler()
+        isSuspended = GlobalHotkeyManager.isRecordingSuspended
+        suspensionObserver = NotificationCenter.default.addObserver(
+            forName: .orviosShortcutRecordingSuspensionDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let suspended = notification.userInfo?[OrviosShortcutNotificationKey.isSuspended] as? Bool ?? false
+            MainActor.assumeIsolated {
+                self?.setSuspended(suspended)
+            }
+        }
     }
 
     deinit {
+        if let suspensionObserver {
+            NotificationCenter.default.removeObserver(suspensionObserver)
+        }
         for (_, ref) in registeredRefs {
             UnregisterEventHotKey(ref)
         }
@@ -31,11 +48,31 @@ public final class WindowSnapHotkeyRouter {
     }
 
     public func register(shortcuts: [WindowSnapAction: GlobalHotkey]) {
-        unregisterAll()
+        activeShortcuts = shortcuts
+        unregisterCarbonHotKeys()
+        guard !isSuspended else { return }
+        registerCarbonHotKeys()
+    }
+
+    public func unregisterAll() {
+        activeShortcuts.removeAll()
+        unregisterCarbonHotKeys()
+    }
+
+    private func setSuspended(_ suspended: Bool) {
+        guard suspended != isSuspended else { return }
+        isSuspended = suspended
+        unregisterCarbonHotKeys()
+        if !suspended {
+            registerCarbonHotKeys()
+        }
+    }
+
+    private func registerCarbonHotKeys() {
         var failed: Set<WindowSnapAction> = []
 
         for action in WindowSnapAction.allCases {
-            guard let hotkey = shortcuts[action], hotkey.isValidGlobalShortcut else {
+            guard let hotkey = activeShortcuts[action], hotkey.isValidGlobalShortcut else {
                 continue
             }
 
@@ -65,7 +102,7 @@ public final class WindowSnapHotkeyRouter {
         failedActions = failed
     }
 
-    public func unregisterAll() {
+    private func unregisterCarbonHotKeys() {
         for (_, ref) in registeredRefs {
             UnregisterEventHotKey(ref)
         }

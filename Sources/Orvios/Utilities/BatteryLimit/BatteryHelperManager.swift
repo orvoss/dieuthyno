@@ -38,12 +38,15 @@ public enum BatteryHelperError: LocalizedError, Sendable {
 
 /// Manages installation, removal, and privileged invocation of the root-owned `orvios-smc` helper.
 ///
-/// The helper binary is installed owned by `root:wheel` (`0755`) at `/usr/local/libexec/orvios-smc`
-/// alongside a narrow `visudo`-validated `/etc/sudoers.d/orvios-smc` rule that permits only the
-/// whitelisted battery charge-control flags without repeated password prompts.
+/// The helper binary is installed owned by `root:wheel` (`0755`) at
+/// `/Library/PrivilegedHelperTools/com.orvoss.orvios-smc` alongside a narrow `visudo`-validated
+/// `/etc/sudoers.d/orvios-smc` rule that permits only the whitelisted battery charge-control flags
+/// without repeated password prompts.
 public final class BatteryHelperManager: Sendable {
     public static let expectedHelperVersion = 2
-    public static let installedHelperPath = "/usr/local/libexec/orvios-smc"
+    public static let installedHelperPath = "/Library/PrivilegedHelperTools/com.orvoss.orvios-smc"
+    /// Previous install location, removed on install/uninstall.
+    public static let legacyInstalledHelperPath = "/usr/local/libexec/orvios-smc"
     public static let sudoersPath = "/etc/sudoers.d/orvios-smc"
 
     private struct FileFingerprint: Equatable, Sendable {
@@ -286,6 +289,10 @@ public final class BatteryHelperManager: Sendable {
         let sourcePath = Self.shellSingleQuoted(bundledURL.path)
         let helperDest = Self.shellSingleQuoted(Self.installedHelperPath)
         let sudoersDest = Self.shellSingleQuoted(Self.sudoersPath)
+        let legacyDest = Self.shellSingleQuoted(Self.legacyInstalledHelperPath)
+        let helperDir = Self.shellSingleQuoted(
+            (Self.installedHelperPath as NSString).deletingLastPathComponent
+        )
 
         let sudoersRule =
             "%admin ALL=(root) NOPASSWD: " +
@@ -300,13 +307,17 @@ public final class BatteryHelperManager: Sendable {
 
         let scriptLines = [
             "set -e",
-            "/bin/mkdir -p /usr/local/libexec /etc/sudoers.d",
+            // The parent of the helper directory must already be root-owned and not group/other writable.
+            "[ \"$(/usr/bin/stat -f '%u' /Library)\" = '0' ]",
+            "/bin/mkdir -p \(helperDir) /etc/sudoers.d",
+            "/usr/sbin/chown root:wheel \(helperDir)",
+            "/bin/chmod 755 \(helperDir)",
             "umask 077",
             "helper_tmp=''",
             "sudoers_tmp=''",
             "cleanup() { if [ -n \"$helper_tmp\" ]; then /bin/rm -f \"$helper_tmp\"; fi; if [ -n \"$sudoers_tmp\" ]; then /bin/rm -f \"$sudoers_tmp\"; fi; }",
             "trap cleanup EXIT",
-            "helper_tmp=$(/usr/bin/mktemp /usr/local/libexec/.orvios-smc.XXXXXX)",
+            "helper_tmp=$(/usr/bin/mktemp \(helperDir)/.orvios-smc.XXXXXX)",
             "sudoers_tmp=$(/usr/bin/mktemp /etc/sudoers.d/.orvios-smc.XXXXXX)",
             "/bin/cp \(sourcePath) \"$helper_tmp\"",
             "/usr/sbin/chown root:wheel \"$helper_tmp\"",
@@ -318,7 +329,8 @@ public final class BatteryHelperManager: Sendable {
             "/bin/mv -f \"$helper_tmp\" \(helperDest)",
             "helper_tmp=''",
             "/bin/mv -f \"$sudoers_tmp\" \(sudoersDest)",
-            "sudoers_tmp=''"
+            "sudoers_tmp=''",
+            "/bin/rm -f \(legacyDest)"
         ]
         let script = scriptLines.joined(separator: "\n")
 
@@ -330,9 +342,11 @@ public final class BatteryHelperManager: Sendable {
     @MainActor
     public func uninstallHelper() async throws {
         let helperDest = Self.shellSingleQuoted(Self.installedHelperPath)
+        let legacyDest = Self.shellSingleQuoted(Self.legacyInstalledHelperPath)
         let sudoersDest = Self.shellSingleQuoted(Self.sudoersPath)
 
-        let script = "( [ ! -x \(helperDest) ] || \(helperDest) --allow >/dev/null 2>&1 || true ) && /bin/rm -f \(sudoersDest) \(helperDest)"
+        let script = "( [ ! -x \(helperDest) ] || \(helperDest) --allow >/dev/null 2>&1 || true ) && " +
+            "/bin/rm -f \(sudoersDest) \(helperDest) \(legacyDest)"
 
         try await runPrivilegedShellScript(script)
         versionCache.invalidate()
@@ -409,14 +423,72 @@ public final class BatteryHelperManager: Sendable {
         process.standardError = stderrPipe
         process.standardInput = FileHandle.nullDevice
 
-        try process.run()
-        let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        // Set before `run()` so a fast exit can never be missed.
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in
+            exited.signal()
+        }
 
+        try process.run()
+
+        // Drain both pipes concurrently so neither can fill and block the child.
+        let collector = PipeOutputCollector()
+        let readGroup = DispatchGroup()
+        let stdoutHandle = stdoutPipe.fileHandleForReading
+        let stderrHandle = stderrPipe.fileHandleForReading
+
+        readGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            let data = stdoutHandle.readDataToEndOfFile()
+            collector.setStdout(data)
+            readGroup.leave()
+        }
+        readGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            let data = stderrHandle.readDataToEndOfFile()
+            collector.setStderr(data)
+            readGroup.leave()
+        }
+
+        if exited.wait(timeout: .now() + .seconds(10)) == .timedOut {
+            if process.isRunning {
+                process.terminate()
+            }
+            throw BatteryHelperError.commandFailed("Battery helper timed out.", code: nil)
+        }
+
+        // Pipes reach EOF once the child exits; bound the wait in case a grandchild holds them open.
+        _ = readGroup.wait(timeout: .now() + .seconds(2))
+
+        let (stdoutData, stderrData) = collector.snapshot()
         let stdout = String(data: stdoutData, encoding: .utf8) ?? ""
         let stderr = String(data: stderrData, encoding: .utf8) ?? ""
         return (process.terminationStatus, stdout, stderr)
+    }
+
+    /// Lock-protected storage for the concurrently drained stdout/stderr of a child process.
+    private final class PipeOutputCollector: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stdout = Data()
+        private var stderr = Data()
+
+        func setStdout(_ data: Data) {
+            lock.lock()
+            defer { lock.unlock() }
+            stdout = data
+        }
+
+        func setStderr(_ data: Data) {
+            lock.lock()
+            defer { lock.unlock() }
+            stderr = data
+        }
+
+        func snapshot() -> (Data, Data) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (stdout, stderr)
+        }
     }
 
     private static func shellSingleQuoted(_ string: String) -> String {
