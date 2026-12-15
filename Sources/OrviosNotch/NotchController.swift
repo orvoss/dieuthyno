@@ -166,10 +166,10 @@ public final class NotchController: NSObject, ObservableObject {
         }
 
         if coordinator.firstLaunch {
-            DispatchQueue.main.async { [weak self] in
-                self?.showOnboardingWindow()
-            }
-            playWelcomeSound()
+            // orvios owns first-launch onboarding (Utility Bar), so the legacy boring.notch
+            // welcome window and sound are skipped. Mark the notch as launched quietly.
+            coordinator.firstLaunch = false
+            coordinator.helloAnimationRunning = false
         } else if MusicManager.shared.isNowPlayingDeprecated
             && Defaults[.mediaController] == .nowPlaying
         {
@@ -914,11 +914,6 @@ public final class NotchController: NSObject, ObservableObject {
                 ?? activeWindows.first
             target?.makeKey()
         }
-    }
-
-    private func playWelcomeSound() {
-        let audioPlayer = AudioPlayer()
-        audioPlayer.play(fileName: "boring", fileExtension: "m4a")
     }
 
     private func showOnboardingWindow(step: OnboardingStep = .welcome) {

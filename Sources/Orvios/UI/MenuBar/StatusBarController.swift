@@ -627,16 +627,31 @@ public final class StatusBarController: NSObject {
         menu.addItem(header)
         menu.addItem(.separator())
 
-        for utility in registry.utilities {
-            let item = NSMenuItem(
-                title: utility.descriptor.name,
-                action: #selector(handleQuickToggleMenuItem(_:)),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = utility.id
-            item.state = utility.isEnabled ? .on : .off
-            menu.addItem(item)
+        let orderedUtilities = preferences
+            .orderedHubEntries(from: registry.entries, includeHidden: true)
+            .map(\.utility)
+        let enabledUtilities = orderedUtilities.filter {
+            $0.isEnabled && !preferences.isUtilityHiddenInHub($0.id)
+        }
+        let disabledUtilities = orderedUtilities.filter {
+            !$0.isEnabled || preferences.isUtilityHiddenInHub($0.id)
+        }
+
+        for utility in enabledUtilities {
+            menu.addItem(makeQuickToggleMenuItem(for: utility))
+        }
+
+        if !disabledUtilities.isEmpty {
+            if !enabledUtilities.isEmpty {
+                menu.addItem(.separator())
+            }
+            let disabledParent = NSMenuItem(title: "Disabled Utilities", action: nil, keyEquivalent: "")
+            let disabledMenu = NSMenu(title: "Disabled Utilities")
+            for utility in disabledUtilities {
+                disabledMenu.addItem(makeQuickToggleMenuItem(for: utility))
+            }
+            disabledParent.submenu = disabledMenu
+            menu.addItem(disabledParent)
         }
 
         menu.addItem(.separator())
@@ -674,6 +689,18 @@ public final class StatusBarController: NSObject {
             at: NSPoint(x: 0, y: button.bounds.height + 4),
             in: button
         )
+    }
+
+    private func makeQuickToggleMenuItem(for utility: any OrviosUtility) -> NSMenuItem {
+        let item = NSMenuItem(
+            title: utility.descriptor.name,
+            action: #selector(handleQuickToggleMenuItem(_:)),
+            keyEquivalent: ""
+        )
+        item.target = self
+        item.representedObject = utility.id
+        item.state = utility.isEnabled ? .on : .off
+        return item
     }
 
     private func makeUpdateMenuItem() -> NSMenuItem {
@@ -841,6 +868,10 @@ public final class StatusBarController: NSObject {
         let margin: CGFloat = 8
         let gapBelowMenuBar: CGFloat = 6
 
+        // Never let a panel grow tall enough to push up over the menu bar.
+        let maxHeight = max(0, visibleFrame.height - margin * 2 - gapBelowMenuBar)
+        let fitted = CGSize(width: size.width, height: min(size.height, maxHeight))
+
         let topY: CGFloat
         let desiredMidX: CGFloat
         if let anchorRect {
@@ -848,20 +879,20 @@ public final class StatusBarController: NSObject {
             desiredMidX = anchorRect.midX
         } else {
             topY = visibleFrame.maxY - gapBelowMenuBar
-            desiredMidX = visibleFrame.maxX - size.width / 2 - margin
+            desiredMidX = visibleFrame.maxX - fitted.width / 2 - margin
         }
 
-        var originX = desiredMidX - size.width / 2
+        var originX = desiredMidX - fitted.width / 2
         let minX = visibleFrame.minX + margin
-        let maxX = max(minX, visibleFrame.maxX - size.width - margin)
+        let maxX = max(minX, visibleFrame.maxX - fitted.width - margin)
         originX = min(max(originX, minX), maxX)
 
-        var originY = topY - size.height
+        var originY = topY - fitted.height
         if originY < visibleFrame.minY + margin {
             originY = visibleFrame.minY + margin
         }
 
-        let frame = NSRect(x: round(originX), y: round(originY), width: size.width, height: size.height)
+        let frame = NSRect(x: round(originX), y: round(originY), width: fitted.width, height: fitted.height)
         panel.setFrame(frame, display: true)
     }
 

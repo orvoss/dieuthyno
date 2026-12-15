@@ -8,6 +8,7 @@ public struct GeneralSettingsView: View {
     @Bindable var updateManager: AppUpdateManager
     @Bindable var boringNotchBridge: BoringNotchBridge
     let onSelectUtility: (String) -> Void
+    let onOpenUtilitiesOverview: () -> Void
     let onQuit: () -> Void
 
     public init(
@@ -17,6 +18,7 @@ public struct GeneralSettingsView: View {
         updateManager: AppUpdateManager,
         boringNotchBridge: BoringNotchBridge,
         onSelectUtility: @escaping (String) -> Void,
+        onOpenUtilitiesOverview: @escaping () -> Void = {},
         onQuit: @escaping () -> Void
     ) {
         self.preferences = preferences
@@ -25,6 +27,7 @@ public struct GeneralSettingsView: View {
         self.updateManager = updateManager
         self.boringNotchBridge = boringNotchBridge
         self.onSelectUtility = onSelectUtility
+        self.onOpenUtilitiesOverview = onOpenUtilitiesOverview
         self.onQuit = onQuit
     }
 
@@ -121,60 +124,27 @@ public struct GeneralSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Installed Utilities") {
-                ForEach(registry.entries) { entry in
-                    let utility = entry.utility
-                    HStack(spacing: 10) {
-                        Image(systemName: utility.descriptor.symbolName)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(utility.healthState.isHealthyActive ? Color.accentColor : .secondary)
-                            .frame(width: 24, height: 24)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color.primary.opacity(0.06))
-                            )
+            Section("Utilities") {
+                let utilities = registry.utilities
+                let activeCount = utilities.filter { $0.healthState.isHealthyActive }.count
+                let pinnedCount = utilities.filter { preferences.isUtilityEffectivelyPinned($0.id) }.count
 
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(utility.descriptor.name)
-                            Text(utility.descriptor.subtitle)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-
-                        let isPinned = preferences.isUtilityEffectivelyPinned(utility.id)
-                        Button {
-                            preferences.toggleUtilityPinned(utility.id)
-                        } label: {
-                            Image(systemName: isPinned ? "pin.fill" : "pin")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(isPinned ? Color.accentColor : .secondary)
-                                .frame(width: 22, height: 22)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                        .fill(isPinned ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .help(isPinned ? "Hide from Menu Bar" : "Show in Menu Bar")
-
-                        Button("Configure") {
-                            onSelectUtility(utility.id)
-                        }
-                        .controlSize(.small)
-
-                        Toggle(
-                            "",
-                            isOn: Binding(
-                                get: { utility.isEnabled },
-                                set: { utility.isEnabled = $0 }
-                            )
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(activeCount) of \(utilities.count) active")
+                        Text(
+                            pinnedCount == 0
+                                ? "None pinned to the menu bar"
+                                : "\(pinnedCount) pinned to the menu bar"
                         )
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    Button("Manage Utilities…") {
+                        onOpenUtilitiesOverview()
+                    }
+                    .controlSize(.small)
                 }
             }
 

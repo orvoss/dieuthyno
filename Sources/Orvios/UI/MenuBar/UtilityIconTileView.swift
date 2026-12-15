@@ -7,10 +7,14 @@ public struct UtilityIconTileView: View {
     let isSelected: Bool
     let clickBehavior: UtilityTileClickBehavior
     let isPinned: Bool
+    var isFavorite: Bool = false
+    var isHiddenInHub: Bool = false
     let onPrimaryAction: (_ optionPressed: Bool) -> Void
     let onToggleEnabled: () -> Void
     let onInspect: () -> Void
     let onTogglePin: () -> Void
+    var onToggleFavorite: () -> Void = {}
+    var onToggleHiddenInHub: () -> Void = {}
     let onOpenSettings: () -> Void
 
     @State private var isHovering: Bool = false
@@ -50,14 +54,42 @@ public struct UtilityIconTileView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                             .offset(x: -2, y: 2)
                     }
+
+                    if utility.prefersDirectTileAction {
+                        Image(systemName: "arrow.up.forward")
+                            .font(.system(size: 7, weight: .bold))
+                            .foregroundStyle(badgeForeground)
+                            .frame(width: 12, height: 12)
+                            .background(
+                                Circle()
+                                    .fill(.ultraThinMaterial)
+                                    .overlay(Circle().fill(Color.black.opacity(0.18)))
+                            )
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5)
+                            )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                            .offset(x: 2, y: 2)
+                            .accessibilityHidden(true)
+                    }
                 }
                 .frame(width: 36, height: 36)
 
-                Text(utility.descriptor.shortName)
-                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
-                    .lineLimit(1)
+                HStack(spacing: 2) {
+                    if isFavorite {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 7.5, weight: .bold))
+                            .foregroundStyle(Color.yellow)
+                            .accessibilityLabel("Favorite")
+                    }
+                    Text(utility.descriptor.shortName)
+                        .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .primary : .secondary)
+                        .lineLimit(1)
+                }
             }
+            .opacity(isHiddenInHub ? 0.55 : 1.0)
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
             .frame(minWidth: 64)
@@ -85,6 +117,12 @@ public struct UtilityIconTileView: View {
             }
             Button(isPinned ? "Hide from Menu Bar" : "Show in Menu Bar") {
                 onTogglePin()
+            }
+            Button(isFavorite ? "Remove from Favorites" : "Favorite") {
+                onToggleFavorite()
+            }
+            Button(isHiddenInHub ? "Show in Hub" : "Hide from Hub") {
+                onToggleHiddenInHub()
             }
             Divider()
             Button("Settings…") {

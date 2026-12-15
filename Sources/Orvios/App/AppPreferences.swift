@@ -71,6 +71,9 @@ public final class AppPreferences {
         static let automaticallyCheckForUpdates = "orvios.preferences.automaticallyCheckForUpdates"
         static let menuBarPinningState = "orvios.preferences.menuBarPinningState"
         static let hideMenuBarIconWhenBoringNotchRunning = "orvios.preferences.hideMenuBarIconWhenBoringNotchRunning"
+        static let hiddenHubUtilityIDs = "orvios.preferences.hiddenHubUtilityIDs"
+        static let favoriteHubUtilityIDs = "orvios.preferences.favoriteHubUtilityIDs"
+        static let customHubOrder = "orvios.preferences.customHubOrder"
     }
 
     private let defaults: UserDefaults
@@ -148,6 +151,96 @@ public final class AppPreferences {
         }
     }
 
+    // MARK: - Menu Bar Hub Customization
+
+    /// Utilities the user chose to hide from the Menu Bar Hub tile grid.
+    public var hiddenHubUtilityIDs: Set<String> {
+        didSet {
+            guard hiddenHubUtilityIDs != oldValue else { return }
+            defaults.set(Array(hiddenHubUtilityIDs).sorted(), forKey: Keys.hiddenHubUtilityIDs)
+            onChanged?()
+        }
+    }
+
+    /// Utilities the user starred; shown first in the hub, in this order.
+    public var favoriteHubUtilityIDs: [String] {
+        didSet {
+            guard favoriteHubUtilityIDs != oldValue else { return }
+            defaults.set(favoriteHubUtilityIDs, forKey: Keys.favoriteHubUtilityIDs)
+            onChanged?()
+        }
+    }
+
+    /// Optional user-defined hub order (utilities not listed keep registration order).
+    public var customHubOrder: [String] {
+        didSet {
+            guard customHubOrder != oldValue else { return }
+            defaults.set(customHubOrder, forKey: Keys.customHubOrder)
+            onChanged?()
+        }
+    }
+
+    public func isUtilityHiddenInHub(_ utilityID: String) -> Bool {
+        hiddenHubUtilityIDs.contains(utilityID)
+    }
+
+    public func setUtilityHiddenInHub(_ hidden: Bool, id utilityID: String) {
+        if hidden {
+            hiddenHubUtilityIDs.insert(utilityID)
+        } else {
+            hiddenHubUtilityIDs.remove(utilityID)
+        }
+    }
+
+    public func unhideAllHubUtilities() {
+        hiddenHubUtilityIDs.removeAll()
+    }
+
+    public func isUtilityFavoriteInHub(_ utilityID: String) -> Bool {
+        favoriteHubUtilityIDs.contains(utilityID)
+    }
+
+    public func toggleUtilityFavoriteInHub(_ utilityID: String) {
+        if let index = favoriteHubUtilityIDs.firstIndex(of: utilityID) {
+            favoriteHubUtilityIDs.remove(at: index)
+        } else {
+            favoriteHubUtilityIDs.append(utilityID)
+        }
+    }
+
+    /// Orders hub entries: favorites first (favorite order), then `customHubOrder`,
+    /// then the rest in registration order. Hidden utilities are dropped unless `includeHidden`.
+    public func orderedHubEntries(
+        from entries: [RegisteredUtility],
+        includeHidden: Bool = false
+    ) -> [RegisteredUtility] {
+        let visible = includeHidden
+            ? entries
+            : entries.filter { !hiddenHubUtilityIDs.contains($0.id) }
+
+        var byID: [String: RegisteredUtility] = [:]
+        for entry in visible where byID[entry.id] == nil {
+            byID[entry.id] = entry
+        }
+
+        var result: [RegisteredUtility] = []
+        var placed = Set<String>()
+
+        func place(_ ids: [String]) {
+            for id in ids where !placed.contains(id) {
+                if let entry = byID[id] {
+                    result.append(entry)
+                    placed.insert(id)
+                }
+            }
+        }
+
+        place(favoriteHubUtilityIDs)
+        place(customHubOrder)
+        place(visible.map(\.id))
+        return result
+    }
+
     public var onChanged: (() -> Void)?
     public var onAutoUpdatesChanged: ((Bool) -> Void)?
 
@@ -186,5 +279,9 @@ public final class AppPreferences {
         self.hideMenuBarIconWhenBoringNotchRunning = defaults.bool(
             forKey: Keys.hideMenuBarIconWhenBoringNotchRunning
         )
+
+        self.hiddenHubUtilityIDs = Set(defaults.stringArray(forKey: Keys.hiddenHubUtilityIDs) ?? [])
+        self.favoriteHubUtilityIDs = defaults.stringArray(forKey: Keys.favoriteHubUtilityIDs) ?? []
+        self.customHubOrder = defaults.stringArray(forKey: Keys.customHubOrder) ?? []
     }
 }

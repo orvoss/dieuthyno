@@ -22,23 +22,30 @@ public enum NotchSettingsTab: String, CaseIterable, Hashable, Identifiable, Send
 
     public var id: String { rawValue }
 
+    /// Tabs shown in orvios's Settings sidebar. `.integration` and `.about` stay as cases so existing
+    /// deep links keep compiling, but their controls live in General and Advanced.
+    public static let primaryTabs: [NotchSettingsTab] = [
+        .general, .appearance, .media, .calendar, .hud, .battery, .shelf,
+        .clipboard, .aiUsage, .omnia, .protonPass, .shortcuts, .advanced
+    ]
+
     public var title: String {
         switch self {
-        case .general: return "Notch General"
+        case .general: return "General"
         case .appearance: return "Appearance"
         case .media: return "Media"
         case .calendar: return "Calendar"
         case .hud: return "HUDs"
         case .battery: return "Battery"
         case .shelf: return "Shelf"
-        case .clipboard: return "Maccy (Notch)"
+        case .clipboard: return "Clipboard"
         case .aiUsage: return "AI Usage"
         case .omnia: return "omnia"
         case .protonPass: return "Proton Pass"
         case .integration: return "Notch Hub"
         case .shortcuts: return "Shortcuts"
         case .advanced: return "Advanced"
-        case .about: return "About Notch"
+        case .about: return "About"
         }
     }
 
@@ -87,7 +94,6 @@ public struct NotchSettingsSidebarLabel: View {
 /// Public detail view rendered inside orvios's unified Settings window for any Notch tab.
 public struct NotchSettingsDetailView: View {
     public let tab: NotchSettingsTab
-    @State private var accentColorUpdateTrigger = UUID()
 
     public init(tab: NotchSettingsTab) {
         self.tab = tab
@@ -119,27 +125,22 @@ public struct NotchSettingsDetailView: View {
             case .protonPass:
                 ProtonPassSettings()
             case .integration:
-                OrviosSettings()
+                GeneralSettings()
             case .shortcuts:
                 Shortcuts()
             case .advanced:
                 Advanced()
             case .about:
-                About()
+                Advanced()
             }
         }
         .environmentObject(NotchController.shared.vm)
         .formStyle(.grouped)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .tint(.effectiveAccent)
-        .id(accentColorUpdateTrigger)
-        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("AccentColorChanged"))) { _ in
-            accentColorUpdateTrigger = UUID()
-        }
     }
 }
 
-/// Snapshot of orvios's own AppUpdateManager state surfaced inside the Notch header & About Notch view.
+/// Snapshot of orvios's own AppUpdateManager state surfaced inside the Notch header.
 public struct NotchUpdateSnapshot: Equatable, Sendable {
     public var hasUpdate: Bool
     public var isChecking: Bool

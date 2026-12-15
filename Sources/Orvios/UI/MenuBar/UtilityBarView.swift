@@ -20,6 +20,32 @@ struct VisualEffectBackground: NSViewRepresentable {
     }
 }
 
+/// Tallest a utility popover's scrollable area may grow before it scrolls, based on the main screen
+/// so a panel can never overflow the visible desktop (13"/14" laptops included).
+@MainActor
+private func maxPopoverScrollHeight() -> CGFloat {
+    let screenHeight = NSScreen.main?.visibleFrame.height ?? 900
+    return min(580, max(260, screenHeight - 140))
+}
+
+/// Wraps tall utility popovers in a height-clamped vertical scroll view.
+/// Short popovers hug their intrinsic height; tall ones scroll instead of overflowing.
+private struct ClampedPopoverScroll<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView(.vertical) {
+            content
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxHeight: maxPopoverScrollHeight())
+    }
+}
+
 private struct ContentSizePreferenceKey: PreferenceKey {
     static var defaultValue: CGSize = .zero
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
@@ -39,6 +65,8 @@ public struct UtilityBarView: View {
     let onRequestDismiss: () -> Void
     let onQuit: () -> Void
     let onContentSizeChange: (CGSize) -> Void
+
+    @State private var showHiddenUtilities = false
 
     public init(
         registry: UtilityRegistry,
@@ -65,35 +93,13 @@ public struct UtilityBarView: View {
         let _ = registry.stateRevision
 
         VStack(spacing: 0) {
-            iconDockStrip
-
-            if updateManager.shouldShowMenuBarBanner {
-                Divider()
-                    .opacity(0.75)
-
-                UpdateBarBannerView(updateManager: updateManager)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
             if let selected = registry.selectedUtility {
-                Divider()
-                    .opacity(0.75)
-
-                VStack(spacing: 0) {
-                    selected.makePopoverView(openSettings: {
-                        onOpenSettings(selected.id)
-                    })
-
-                    Divider()
-                        .opacity(0.6)
-
-                    UtilityPopoverPinFooter(
-                        utilityID: selected.id,
-                        preferences: preferences
-                    )
-                }
-                .id(selected.id)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                detailView(for: selected)
+                    .id(selected.id)
+                    .transition(.opacity)
+            } else {
+                hubView
+                    .transition(.opacity)
             }
         }
         .fixedSize()
@@ -115,6 +121,71 @@ public struct UtilityBarView: View {
         }
     }
 
+    // MARK: - Hub (tile grid)
+
+    private var hubView: some View {
+        VStack(spacing: 0) {
+            iconDockStrip
+
+            if hiddenUtilityCount > 0 {
+                Divider()
+                    .opacity(0.5)
+
+                hiddenToggleStrip
+            }
+
+            if updateManager.shouldShowMenuBarBanner {
+                Divider()
+                    .opacity(0.75)
+
+                UpdateBarBannerView(updateManager: updateManager)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    private var hiddenUtilityCount: Int {
+        registry.entries.filter { preferences.isUtilityHiddenInHub($0.id) }.count
+    }
+
+    private var hubEntries: [RegisteredUtility] {
+        preferences.orderedHubEntries(
+            from: registry.entries,
+            includeHidden: showHiddenUtilities
+        )
+    }
+
+    private var hiddenToggleStrip: some View {
+        HStack(spacing: 6) {
+            Button {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                    showHiddenUtilities.toggle()
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: showHiddenUtilities ? "eye.slash" : "eye")
+                        .font(.system(size: 9.5, weight: .semibold))
+                    Text(showHiddenUtilities ? "Hide Hidden" : "Show Hidden (\(hiddenUtilityCount))")
+                        .font(.system(size: 10.5, weight: .medium))
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(Color.primary.opacity(0.06))
+                )
+                .contentShape(Capsule(style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help(showHiddenUtilities ? "Hide utilities you've hidden from the hub" : "Show utilities you've hidden from the hub")
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+    }
+
     private var iconDockStrip: some View {
         HStack(spacing: 6) {
             utilityIconsContainer
@@ -132,10 +203,11 @@ public struct UtilityBarView: View {
 
     @ViewBuilder
     private var utilityIconsContainer: some View {
-        let count = registry.entries.count
+        let entries = hubEntries
+        let count = entries.count
         if count <= 5 {
             HStack(spacing: 4) {
-                ForEach(registry.entries) { entry in
+                ForEach(entries) { entry in
                     tile(for: entry.utility)
                 }
             }
@@ -143,7 +215,7 @@ public struct UtilityBarView: View {
             let columnCount = count == 6 ? 3 : (count <= 8 ? 4 : 5)
             let columns = Array(repeating: GridItem(.fixed(68), spacing: 4), count: columnCount)
             LazyVGrid(columns: columns, spacing: 6) {
-                ForEach(registry.entries) { entry in
+                ForEach(entries) { entry in
                     tile(for: entry.utility)
                 }
             }
@@ -157,6 +229,8 @@ public struct UtilityBarView: View {
             isSelected: isSelected,
             clickBehavior: preferences.tileClickBehavior,
             isPinned: preferences.isUtilityEffectivelyPinned(utility.id),
+            isFavorite: preferences.isUtilityFavoriteInHub(utility.id),
+            isHiddenInHub: preferences.isUtilityHiddenInHub(utility.id),
             onPrimaryAction: { optionPressed in
                 handlePrimaryTileAction(utility: utility, optionPressed: optionPressed)
             },
@@ -169,10 +243,88 @@ public struct UtilityBarView: View {
             onTogglePin: {
                 preferences.toggleUtilityPinned(utility.id)
             },
+            onToggleFavorite: {
+                preferences.toggleUtilityFavoriteInHub(utility.id)
+            },
+            onToggleHiddenInHub: {
+                preferences.setUtilityHiddenInHub(
+                    !preferences.isUtilityHiddenInHub(utility.id),
+                    id: utility.id
+                )
+            },
             onOpenSettings: {
                 onOpenSettings(utility.id)
             }
         )
+    }
+
+    // MARK: - Drill-down detail
+
+    private func detailView(for selected: any OrviosUtility) -> some View {
+        VStack(spacing: 0) {
+            drillDownHeader(for: selected)
+
+            Divider()
+                .opacity(0.75)
+
+            ClampedPopoverScroll {
+                selected.makePopoverView(openSettings: {
+                    onOpenSettings(selected.id)
+                })
+            }
+
+            Divider()
+                .opacity(0.6)
+
+            UtilityPopoverPinFooter(
+                utilityID: selected.id,
+                preferences: preferences
+            )
+        }
+    }
+
+    private func drillDownHeader(for selected: any OrviosUtility) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                    registry.selectedUtilityID = nil
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("All Utilities")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(0.05))
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help("Back to all utilities")
+
+            Spacer(minLength: 8)
+
+            Text(selected.descriptor.shortName)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+
+            HubActionIconButton(
+                symbolName: "gearshape",
+                tooltip: "\(selected.descriptor.name) Settings…"
+            ) {
+                onOpenSettings(selected.id)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(minWidth: 288)
     }
 
     private var hubActionsStack: some View {
@@ -191,6 +343,13 @@ public struct UtilityBarView: View {
 
                 Button("Settings…") {
                     onOpenSettings(nil)
+                }
+
+                if hiddenUtilityCount > 0 {
+                    Button("Unhide All Utilities (\(hiddenUtilityCount))") {
+                        preferences.unhideAllHubUtilities()
+                        showHiddenUtilities = false
+                    }
                 }
 
                 Toggle(
@@ -547,9 +706,11 @@ public struct PinnedUtilityPopoverView: View {
         Group {
             if let utility = registry.utility(withID: utilityID) {
                 VStack(spacing: 0) {
-                    utility.makePopoverView(openSettings: {
-                        onOpenSettings(utility.id)
-                    })
+                    ClampedPopoverScroll {
+                        utility.makePopoverView(openSettings: {
+                            onOpenSettings(utility.id)
+                        })
+                    }
 
                     Divider()
                         .opacity(0.6)
