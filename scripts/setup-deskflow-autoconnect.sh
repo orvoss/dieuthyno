@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Sets up Deskflow Trusted Wi-Fi Auto-Connect in orvios on macOS:
-#   1. Builds and installs /Applications/orvios.app (from this repo or GitHub Releases)
-#   2. Configures orvios Deskflow Auto-Connect (trusted SSIDs, grace period, launch mode)
+# Sets up Deskflow Trusted Wi-Fi Auto-Connect in dieuthyno on macOS:
+#   1. Builds and installs /Applications/dieuthyno.app (from this repo or GitHub Releases)
+#   2. Configures dieuthyno Deskflow Auto-Connect (trusted SSIDs, grace period, launch mode)
 #   3. Configures Deskflow.conf (startCoreWithGui=true, autoHide=true) and disables any
-#      user Deskflow LaunchAgents so orvios controls when Deskflow runs
-#   4. Launches orvios and prints the one-time macOS Location Services finish step
+#      user Deskflow LaunchAgents so dieuthyno controls when Deskflow runs
+#   4. Launches dieuthyno and prints the one-time macOS Location Services finish step
 
-REPO_SLUG="orvoss/orvios"
-BUNDLE_ID="com.orvoss.orvios"
-CONFIG_KEY="orvios.utility.deskflow.configuration"
-APP_DEST="/Applications/orvios.app"
+REPO_SLUG="orvoss/dieuthyno"
+BUNDLE_ID="com.orvoss.dieuthyno"
+CONFIG_KEY="dieuthyno.utility.deskflow.configuration"
+APP_DEST="/Applications/dieuthyno.app"
 
 SCRIPT_SOURCE="${BASH_SOURCE[0]:-}"
 if [[ -n "$SCRIPT_SOURCE" && -f "$SCRIPT_SOURCE" ]]; then
@@ -35,7 +35,7 @@ usage() {
   cat <<'EOF'
 Usage: setup-deskflow-autoconnect.sh [options]
 
-Configures orvios to automatically start Deskflow on trusted Wi-Fi networks
+Configures dieuthyno to automatically start Deskflow on trusted Wi-Fi networks
 and quit Deskflow after being off those networks for a grace period.
 
 Options:
@@ -45,9 +45,9 @@ Options:
   --mode <app|headless>      Deskflow launch mode:
                                app      - launches/quits Deskflow.app (default)
                                headless - runs headless deskflow-core (no extra tray icon)
-  --build                    Build and install /Applications/orvios.app from this checkout
-  --from-release             Download and install latest orvios.app from GitHub Releases
-  --skip-install             Do not build or download orvios.app; only configure and relaunch
+  --build                    Build and install /Applications/dieuthyno.app from this checkout
+  --from-release             Download and install latest dieuthyno.app from GitHub Releases
+  --skip-install             Do not build or download dieuthyno.app; only configure and relaunch
   --arch <ARCH>              Target arch for --build (arm64, x86_64, universal; default: host arch)
   --no-deskflow-config       Skip updating Deskflow.conf and Deskflow LaunchAgents
   --open-location-settings   Open System Settings -> Location Services at the end
@@ -144,7 +144,7 @@ if [[ ${#SSIDS[@]} -eq 0 ]]; then
   SSIDS=("ThinAir")
 fi
 
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/orvios-deskflow-setup.XXXXXX")"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dieuthyno-deskflow-setup.XXXXXX")"
 cleanup() {
   rm -rf "$TMP_DIR"
 }
@@ -192,7 +192,7 @@ install_app_bundle() {
 install_from_local_build() {
   local bundle_script="${REPO_ROOT:+${REPO_ROOT}/scripts/bundle-app.sh}"
   if [[ -z "$bundle_script" || ! -f "$bundle_script" ]]; then
-    echo "Error: scripts/bundle-app.sh not found. Run from an orvios checkout or pass --from-release." >&2
+    echo "Error: scripts/bundle-app.sh not found. Run from a dieuthyno checkout or pass --from-release." >&2
     exit 1
   fi
   if ! command -v swift >/dev/null 2>&1; then
@@ -200,24 +200,24 @@ install_from_local_build() {
     exit 1
   fi
   local arch="${BUILD_ARCH:-$(uname -m)}"
-  echo "==> Building orvios.app locally (ARCH=${arch})..."
-  if [[ -z "${ORVIOS_CODESIGN_IDENTITY:-}" ]]; then
-    echo "    Note: ORVIOS_CODESIGN_IDENTITY is unset (ad-hoc signing)."
-    echo "    Tip: set ORVIOS_CODESIGN_IDENTITY to a local code-signing cert to keep"
+  echo "==> Building dieuthyno.app locally (ARCH=${arch})..."
+  if [[ -z "${DIEUTHYNO_CODESIGN_IDENTITY:-}" ]]; then
+    echo "    Note: DIEUTHYNO_CODESIGN_IDENTITY is unset (ad-hoc signing)."
+    echo "    Tip: set DIEUTHYNO_CODESIGN_IDENTITY to a local code-signing cert to keep"
     echo "    macOS Location & Accessibility permissions across future local rebuilds."
   fi
   ARCH="$arch" bash "$bundle_script"
-  echo "==> Installing ${REPO_ROOT}/build/orvios.app to ${APP_DEST}..."
-  install_app_bundle "${REPO_ROOT}/build/orvios.app"
+  echo "==> Installing ${REPO_ROOT}/build/dieuthyno.app to ${APP_DEST}..."
+  install_app_bundle "${REPO_ROOT}/build/dieuthyno.app"
 }
 
 install_from_github_release() {
   local manifest_url="https://github.com/${REPO_SLUG}/releases/download/latest/release.json"
   local manifest_path="${TMP_DIR}/release.json"
-  local zip_path="${TMP_DIR}/orvios.app.zip"
+  local zip_path="${TMP_DIR}/dieuthyno.app.zip"
   local extract_dir="${TMP_DIR}/extracted"
 
-  echo "==> Fetching latest orvios release manifest..."
+  echo "==> Fetching latest dieuthyno release manifest..."
   curl -fsSL "$manifest_url" -o "$manifest_path"
 
   local parsed
@@ -260,13 +260,13 @@ JXA
 
   mkdir -p "$extract_dir"
   ditto -xk "$zip_path" "$extract_dir"
-  if [[ ! -d "${extract_dir}/orvios.app" ]]; then
-    echo "Error: extracted archive does not contain orvios.app." >&2
+  if [[ ! -d "${extract_dir}/dieuthyno.app" ]]; then
+    echo "Error: extracted archive does not contain dieuthyno.app." >&2
     exit 1
   fi
 
-  echo "==> Installing orvios.app to ${APP_DEST}..."
-  install_app_bundle "${extract_dir}/orvios.app"
+  echo "==> Installing dieuthyno.app to ${APP_DEST}..."
+  install_app_bundle "${extract_dir}/dieuthyno.app"
 }
 
 update_deskflow_conf() {
@@ -386,9 +386,9 @@ if [[ "$INSTALL_MODE" == "auto" ]]; then
   fi
 fi
 
-# 3. Quit running orvios so preferences and app replacement never race
-echo "==> Preparing orvios..."
-stop_process_gracefully "orvios"
+# 3. Quit running dieuthyno so preferences and app replacement never race
+echo "==> Preparing dieuthyno..."
+stop_process_gracefully "dieuthyno"
 
 case "$INSTALL_MODE" in
   build)
@@ -398,7 +398,7 @@ case "$INSTALL_MODE" in
     install_from_github_release
     ;;
   skip)
-    echo "==> Skipping orvios.app install (--skip-install or compatible app already in ${APP_DEST})."
+    echo "==> Skipping dieuthyno.app install (--skip-install or compatible app already in ${APP_DEST})."
     ;;
 esac
 
@@ -412,9 +412,9 @@ elif ! app_has_location_usage_key "$APP_DEST"; then
   APP_SUPPORTS_AUTOCONNECT=0
 fi
 
-# 4. Write DeskflowConfiguration into orvios UserDefaults
-echo "==> Configuring orvios Deskflow Auto-Connect..."
-EXISTING_PLIST="${TMP_DIR}/orvios-defaults.plist"
+# 4. Write DeskflowConfiguration into dieuthyno UserDefaults
+echo "==> Configuring dieuthyno Deskflow Auto-Connect..."
+EXISTING_PLIST="${TMP_DIR}/dieuthyno-defaults.plist"
 defaults export "$BUNDLE_ID" "$EXISTING_PLIST" >/dev/null 2>&1 || true
 
 UPDATED_JSON="$(osascript -l JavaScript - \
@@ -510,7 +510,7 @@ HEX_PAYLOAD="$(printf '%s' "$UPDATED_JSON" | od -An -tx1 | tr -d ' \n')"
 defaults write "$BUNDLE_ID" "$CONFIG_KEY" -data "$HEX_PAYLOAD"
 
 # Verify read-back from cfprefsd
-VERIFY_PLIST="${TMP_DIR}/orvios-defaults-verify.plist"
+VERIFY_PLIST="${TMP_DIR}/dieuthyno-defaults-verify.plist"
 defaults export "$BUNDLE_ID" "$VERIFY_PLIST" >/dev/null 2>&1
 VERIFY_SUMMARY="$(osascript -l JavaScript - "$VERIFY_PLIST" "$CONFIG_KEY" <<'JXA'
 ObjC.import('Foundation');
@@ -577,7 +577,7 @@ if (( CONFIGURE_DESKFLOW == 1 )); then
   fi
 fi
 
-# 6. Launch orvios
+# 6. Launch dieuthyno
 if [[ -d "$APP_DEST" ]]; then
   echo "==> Launching ${APP_DEST}..."
   open -a "$APP_DEST"
@@ -592,20 +592,20 @@ cat <<'EOF'
 ========================================================================
 Setup complete! One-time macOS permissions (cannot be scripted by macOS):
 ========================================================================
-1. Grant Location Services to orvios (required on macOS 14+ to read Wi-Fi SSID):
-     Click the orvios menu bar icon -> Settings -> Deskflow -> Network Auto-Connect
+1. Grant Location Services to dieuthyno (required on macOS 14+ to read Wi-Fi SSID):
+     Click the dieuthyno menu bar icon -> Settings -> Deskflow -> Network Auto-Connect
      -> click "Allow Location Access" and approve the macOS prompt.
-     (orvios never tracks your location; this only unlocks the Wi-Fi name.)
+     (dieuthyno never tracks your location; this only unlocks the Wi-Fi name.)
 
-2. Keep orvios running at login & Deskflow off at login:
-     - In orvios -> Settings -> General: turn ON "Launch at Login".
+2. Keep dieuthyno running at login & Deskflow off at login:
+     - In dieuthyno -> Settings -> General: turn ON "Launch at Login".
      - In System Settings -> General -> Login Items: make sure Deskflow is OFF.
 EOF
 
 if (( APP_SUPPORTS_AUTOCONNECT == 0 )); then
   cat <<'EOF'
 
-NOTE: Your installed /Applications/orvios.app does not appear to have the
+NOTE: Your installed /Applications/dieuthyno.app does not appear to have the
 Network Auto-Connect build yet. Build from this branch (--build) or push and
 re-run with --from-release once GitHub Actions publishes the new build.
 EOF

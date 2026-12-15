@@ -2,20 +2,20 @@
 import PackageDescription
 
 let package = Package(
-    name: "orvios",
+    name: "dieuthyno",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "orvios", targets: ["Orvios"]),
-        .executable(name: "orvios-smc", targets: ["OrviosSMC"]),
+        .executable(name: "dieuthyno", targets: ["Dieuthyno"]),
+        .executable(name: "dieuthyno-smc", targets: ["DieuthynoSMC"]),
         // SwiftPM executable for type-checking only; scripts/bundle-app.sh builds the signed
-        // WidgetKit .appex from WidgetExtension/OrviosFotMobWidgetExtension.xcodeproj using
-        // the same Sources/OrviosFotMobWidget files.
-        .executable(name: "OrviosFotMobWidget", targets: ["OrviosFotMobWidget"]),
-        .library(name: "OrviosCore", targets: ["OrviosCore"]),
-        .library(name: "OrviosNotch", targets: ["OrviosNotch"]),
-        .library(name: "OrviosApp", targets: ["OrviosApp"])
+        // WidgetKit .appex from WidgetExtension/DieuthynoFotMobWidgetExtension.xcodeproj using
+        // the same Sources/DieuthynoFotMobWidget files.
+        .executable(name: "DieuthynoFotMobWidget", targets: ["DieuthynoFotMobWidget"]),
+        .library(name: "DieuthynoCore", targets: ["DieuthynoCore"]),
+        .library(name: "DieuthynoNotch", targets: ["DieuthynoNotch"]),
+        .library(name: "DieuthynoApp", targets: ["DieuthynoApp"])
     ],
     dependencies: [
         .package(url: "https://github.com/sindresorhus/Defaults", from: "9.0.6"),
@@ -27,13 +27,13 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "OrviosCore",
-            path: "Sources/OrviosCore"
+            name: "DieuthynoCore",
+            path: "Sources/DieuthynoCore"
         ),
         .target(
-            name: "OrviosNotch",
+            name: "DieuthynoNotch",
             dependencies: [
-                "OrviosCore",
+                "DieuthynoCore",
                 .product(name: "Defaults", package: "Defaults"),
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
                 .product(name: "Lottie", package: "lottie-spm"),
@@ -41,50 +41,50 @@ let package = Package(
                 .product(name: "SkyLightWindow", package: "SkyLightWindow"),
                 .product(name: "SwiftUIIntrospect", package: "swiftui-introspect")
             ],
-            path: "Sources/OrviosNotch",
+            path: "Sources/DieuthynoNotch",
             linkerSettings: [
                 .linkedLibrary("sqlite3")
             ]
         ),
         .target(
-            name: "OrviosApp",
-            dependencies: ["OrviosCore", "OrviosNotch"],
-            path: "Sources/Orvios"
+            name: "DieuthynoApp",
+            dependencies: ["DieuthynoCore", "DieuthynoNotch"],
+            path: "Sources/Dieuthyno"
         ),
         .executableTarget(
-            name: "Orvios",
-            dependencies: ["OrviosApp"],
-            path: "Sources/OrviosLauncher"
+            name: "Dieuthyno",
+            dependencies: ["DieuthynoApp"],
+            path: "Sources/DieuthynoLauncher"
         ),
         .executableTarget(
-            name: "OrviosSMC",
-            dependencies: ["OrviosCore"],
-            path: "Sources/OrviosSMC"
+            name: "DieuthynoSMC",
+            dependencies: ["DieuthynoCore"],
+            path: "Sources/DieuthynoSMC"
         ),
         .executableTarget(
-            name: "OrviosFotMobWidget",
-            dependencies: ["OrviosCore"],
-            path: "Sources/OrviosFotMobWidget"
+            name: "DieuthynoFotMobWidget",
+            dependencies: ["DieuthynoCore"],
+            path: "Sources/DieuthynoFotMobWidget"
         ),
         .testTarget(
-            name: "OrviosCoreTests",
-            dependencies: ["OrviosCore"],
-            path: "Tests/OrviosCoreTests"
+            name: "DieuthynoCoreTests",
+            dependencies: ["DieuthynoCore"],
+            path: "Tests/DieuthynoCoreTests"
         ),
         .testTarget(
-            name: "OrviosNotchTests",
-            dependencies: ["OrviosNotch", "OrviosCore"],
-            path: "Tests/OrviosNotchTests"
+            name: "DieuthynoNotchTests",
+            dependencies: ["DieuthynoNotch", "DieuthynoCore"],
+            path: "Tests/DieuthynoNotchTests"
         ),
         .testTarget(
-            name: "OrviosAppTests",
+            name: "DieuthynoAppTests",
             dependencies: [
-                "OrviosApp",
-                "OrviosCore",
-                "OrviosNotch",
+                "DieuthynoApp",
+                "DieuthynoCore",
+                "DieuthynoNotch",
                 .product(name: "Defaults", package: "Defaults")
             ],
-            path: "Tests/OrviosAppTests"
+            path: "Tests/DieuthynoAppTests"
         )
     ]
 )

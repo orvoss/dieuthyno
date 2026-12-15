@@ -1,17 +1,17 @@
-# orvios
+# dieuthyno
 
 A lightweight, modular macOS menu bar utility hub.
 
-**orvios** keeps a single icon in your menu bar by default. Click it to reveal a floating utility bar with individual icons for each utility — click a utility icon to open its inline controls, or Option-click / right-click to toggle it on the spot. Every utility also has a **Show in Menu Bar** toggle (in its popover, its Settings page, tile right-click menu, and **Settings → General**) so you can show any individual utility directly in the macOS menu bar on its own.
+**dieuthyno** keeps a single icon in your menu bar by default. Click it to reveal a floating utility bar with individual icons for each utility — click a utility icon to open its inline controls, or Option-click / right-click to toggle it on the spot. Every utility also has a **Show in Menu Bar** toggle (in its popover, its Settings page, tile right-click menu, and **Settings → General**) so you can show any individual utility directly in the macOS menu bar on its own.
 
 ## Included Utilities
 
 ### Notch
-Full dynamic notch experience (formerly `boring.notch`) built natively into `orvios`, with every setting exposed under **Settings → Notch** and live in-process integration with all other `orvios` utilities.
+Full dynamic notch experience (formerly `boring.notch`) built natively into `dieuthyno`, with every setting exposed under **Settings → Notch** and live in-process integration with all other `dieuthyno` utilities.
 
 - **Media & Visualizers:** Now Playing (`MediaRemoteAdapter`), Apple Music, Spotify, and YouTube Music controls, album-art tinting, spectrogram & custom Lottie visualizers, lyrics, sneak peek, and configurable playback buttons.
 - **Notch Tabs:** Built-in **Shelf** (drag-and-drop staging + Quick Look + Quick Share), **Maccy** SQLite clipboard history, **AI Usage** (Claude/Codex/Gemini/CLIProxy live quotas), **omnia** Matrix messaging with unread badges and inline replies, **Proton Pass** vault search, **Calendar & Reminders**, and live **Camera Mirror**.
-- **HUDs, Idle Animations & Live Activities:** Replacement volume, brightness, keyboard backlight, and mic HUDs, closed-notch battery alerts with integrated **Charge Limit** controls, **Notch Cat** / **Cool Face** idle animations, lock-screen SkyLight support, multi-display support, and closed-notch HUD toasts for `orvios` hotkeys and events.
+- **HUDs, Idle Animations & Live Activities:** Replacement volume, brightness, keyboard backlight, and mic HUDs, closed-notch battery alerts with integrated **Charge Limit** controls, **Notch Cat** / **Cool Face** idle animations, lock-screen SkyLight support, multi-display support, and closed-notch HUD toasts for `dieuthyno` hotkeys and events.
 - **Seamless Migration:** Automatically imports saved preferences, keyboard shortcuts, and sessions from standalone `boring.notch` on first launch.
 
 ### Force Click → Middle Click
@@ -43,7 +43,7 @@ Measures your current download speed on demand with live throughput streaming, l
 Summons a lightweight floating scratchpad with a global hotkey (`⌥⌘N` by default). Immediately takes keyboard focus so you can start typing with zero extra clicks, autosaves as you type, and automatically vanishes while saving whenever you press the hotkey again, hit `Escape`, or click outside.
 
 ### Maccy Clipboard
-Connects with your existing **Maccy** installation (Mac App Store or direct download) so you can open Maccy's clipboard history right from `orvios`, optionally auto-launch Maccy if stopped, click the tile or pinned icon to open Maccy directly, and consolidate your menu bar down to a single `orvios` icon.
+Connects with your existing **Maccy** installation (Mac App Store or direct download) so you can open Maccy's clipboard history right from `dieuthyno`, optionally auto-launch Maccy if stopped, click the tile or pinned icon to open Maccy directly, and consolidate your menu bar down to a single `dieuthyno` icon.
 
 ### Keep Awake
 Prevents macOS display and/or system sleep using native IOKit power assertions (`IOPMAssertionCreateWithName`) with zero idle overhead.
@@ -100,10 +100,10 @@ Collapses third-party menu bar icons behind a draggable divider to keep your men
 
 - **Collapsible & Always-Hidden sections:** `⌘`-drag icons left of the divider to hide them, toggle with click, hover, or a global hotkey, and optionally enable a third **Always-Hidden** section for rarely used icons.
 - **Auto-rehide & click-away dismissal:** Automatically re-hides expanded icons after a configurable delay (`2`–`60s`) or when clicking outside the menu bar.
-- **Optional notch floating bar:** Optionally displays a translucent preview bar below the menu bar on notched MacBooks when Screen Recording permission is granted, while leaving `orvios`'s own icons untouched.
+- **Optional notch floating bar:** Optionally displays a translucent preview bar below the menu bar on notched MacBooks when Screen Recording permission is granted, while leaving `dieuthyno`'s own icons untouched.
 
 ### Power & Telemetry
-Displays live hardware and battery metrics inside an `orvios` popover tile and optionally in the menu bar when pinned.
+Displays live hardware and battery metrics inside a `dieuthyno` popover tile and optionally in the menu bar when pinned.
 
 - **Battery & power telemetry:** Live charge/discharge wattage, AC adapter wattage, battery temperature (`°C`/`°F`), cycle count, health percentage, and time remaining alongside **Charge Limit**.
 - **System metrics:** Live CPU load, memory usage and macOS memory pressure level, and network upload/download throughput with rolling sparklines.
@@ -132,12 +132,12 @@ Temporarily blocks all keyboard and media/function key input so you can clean yo
 ### FotMob
 Tracks a chosen football/soccer team's live match or latest completed result alongside their next scheduled fixture — in Notification Centre (WidgetKit) and the menu bar.
 
-- **Notification Centre Widget (Small, Medium & Large):** Add the **FotMob** widget from Notification Centre (**Edit Widgets**) or Desktop to view live scores, last result with W/D/L badge, and next fixture countdown at a glance, with direct links to matches on FotMob and `orvios` Settings.
+- **Notification Centre Widget (Small, Medium & Large):** Add the **FotMob** widget from Notification Centre (**Edit Widgets**) or Desktop to view live scores, last result with W/D/L badge, and next fixture countdown at a glance, with direct links to matches on FotMob and `dieuthyno` Settings.
 - **Team search & live scores:** Search teams by name or paste a FotMob team ID/URL, view live score and match clock or last completed result with W/D/L badge, and see the next fixture in your local timezone with a live countdown.
 - **Adaptive refresh & offline cache:** Polls every 30–60s during live matches, backs off between fixtures, caches the latest snapshot and club crests across restarts, and opens matches/teams directly on FotMob.
 
 ### Deskflow
-Monitors and controls an existing **Deskflow** installation (keyboard & mouse sharing) directly from `orvios`.
+Monitors and controls an existing **Deskflow** installation (keyboard & mouse sharing) directly from `dieuthyno`.
 
 - **Role & status readout:** Detects `/Applications/Deskflow.app` and `deskflow-core`, parses `org.deskflow.deskflow.plist` and `Deskflow.conf` to display Server/Client role, screen layout or server address, port, and TLS status.
 - **Quick controls & clean menu bar:** One-click Start / Stop / Restart (GUI app or headless `deskflow-core` mode), copy local hostname/IP for pairing, global toggle shortcut, `BoringNotchBridge` HUD events, and direct integration with **Menu Bar Hider**.
@@ -168,17 +168,17 @@ Live USB-C and MagSafe cable inspector for Apple Silicon Macs (inspired by [What
 
 ## Updating
 
-**orvios** checks the rolling `latest` GitHub Release automatically and can update itself directly from the menu bar:
+**dieuthyno** checks the rolling `latest` GitHub Release automatically and can update itself directly from the menu bar:
 
 - Click the menu bar icon and open the `⋯` menu (or right-click the menu bar icon) → **Check for Updates…** / **Install Update**.
-- When an update is available, an inline banner appears in the floating utility bar with a one-click **Update** button that verifies the SHA-256 checksum, replaces `orvios.app`, and relaunches automatically.
+- When an update is available, an inline banner appears in the floating utility bar with a one-click **Update** button that verifies the SHA-256 checksum, replaces `dieuthyno.app`, and relaunches automatically.
 - Automatic update checks can be toggled in **Settings → General → Updates**.
 
 ## Requirements
 
 - macOS 14.0 (Sonoma) or later
 - Force Touch trackpad with **Force Click and haptic feedback** enabled in **System Settings → Trackpad**
-- **Accessibility** permission granted to `orvios` in **System Settings → Privacy & Security → Accessibility**
+- **Accessibility** permission granted to `dieuthyno` in **System Settings → Privacy & Security → Accessibility**
 
 ## Building on macOS
 
@@ -188,7 +188,7 @@ Run the unit tests:
 swift test
 ```
 
-Build and package a universal `build/orvios.app` (`arm64` + `x86_64`):
+Build and package a universal `build/dieuthyno.app` (`arm64` + `x86_64`):
 
 ```bash
 bash scripts/bundle-app.sh
@@ -200,27 +200,27 @@ Build an Apple Silicon-only binary (`arm64`):
 ARCH=arm64 bash scripts/bundle-app.sh
 ```
 
-Optional persistent code signing (preserves macOS Accessibility permission across in-app updates): set `ORVIOS_CODESIGN_IDENTITY` locally, or configure `MACOS_CERT_P12` (base64 `.p12`) and `MACOS_CERT_PASSWORD` in GitHub Actions repository secrets.
+Optional persistent code signing (preserves macOS Accessibility permission across in-app updates): set `DIEUTHYNO_CODESIGN_IDENTITY` locally, or configure `MACOS_CERT_P12` (base64 `.p12`) and `MACOS_CERT_PASSWORD` in GitHub Actions repository secrets.
 
 Install into `/Applications`:
 
 ```bash
-cp -R build/orvios.app /Applications/
-open /Applications/orvios.app
+cp -R build/dieuthyno.app /Applications/
+open /Applications/dieuthyno.app
 ```
 
 ## Architecture
 
-- `Sources/OrviosCore/` — Pure Swift domain models and deterministic engines (unit-tested with `swift test`).
-- `Sources/Orvios/Core/` — `OrviosUtility` protocol and `UtilityRegistry`.
-- `Sources/Orvios/UI/MenuBar/` — Single `NSStatusItem` (`StatusBarController`), floating `UtilityBarPanel`, icon dock strip (`UtilityBarView`), and tile controls (`UtilityIconTileView`).
-- `Sources/Orvios/UI/Settings/` — Sidebar settings window automatically populated from registered utilities.
-- `Sources/Orvios/Utilities/` — Self-contained utility modules.
+- `Sources/DieuthynoCore/` — Pure Swift domain models and deterministic engines (unit-tested with `swift test`).
+- `Sources/Dieuthyno/Core/` — `DieuthynoUtility` protocol and `UtilityRegistry`.
+- `Sources/Dieuthyno/UI/MenuBar/` — Single `NSStatusItem` (`StatusBarController`), floating `UtilityBarPanel`, icon dock strip (`UtilityBarView`), and tile controls (`UtilityIconTileView`).
+- `Sources/Dieuthyno/UI/Settings/` — Sidebar settings window automatically populated from registered utilities.
+- `Sources/Dieuthyno/Utilities/` — Self-contained utility modules.
 
 ### Adding a New Utility
 
-1. Create a folder under `Sources/Orvios/Utilities/<UtilityName>/`.
-2. Implement an `@Observable` class conforming to `OrviosUtility` (providing `descriptor`, `isEnabled`, `healthState`, lifecycle methods, `makePopoverView`, and `makeSettingsView`).
+1. Create a folder under `Sources/Dieuthyno/Utilities/<UtilityName>/`.
+2. Implement an `@Observable` class conforming to `DieuthynoUtility` (providing `descriptor`, `isEnabled`, `healthState`, lifecycle methods, `makePopoverView`, and `makeSettingsView`).
 3. Register an instance inside `AppDelegate.registerUtilities()`.
 
 It will automatically appear as a new icon in the revealed menu bar utility strip, in the status icon right-click menu, and in the Settings sidebar.

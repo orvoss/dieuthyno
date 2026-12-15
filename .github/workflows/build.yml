@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Build & Test orvios.app
+    name: Build & Test dieuthyno.app
     runs-on: macos-15
     steps:
       - name: Checkout
@@ -46,14 +46,14 @@ jobs:
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ github.run_id }}-orvios-keychain
+          KEYCHAIN_PASSWORD: ${{ github.run_id }}-dieuthyno-keychain
         run: |
           if [[ -z "${MACOS_CERT_P12:-}" || -z "${MACOS_CERT_PASSWORD:-}" ]]; then
             echo "No signing certificate secrets configured; falling back to ad-hoc signing."
             exit 0
           fi
-          KEYCHAIN_PATH="$RUNNER_TEMP/orvios-signing.keychain-db"
-          CERT_PATH="$RUNNER_TEMP/orvios-cert.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/dieuthyno-signing.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/dieuthyno-cert.p12"
 
           printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$CERT_PATH"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
@@ -70,8 +70,8 @@ jobs:
             IDENTITY=$(security find-identity -p codesigning "$KEYCHAIN_PATH" | awk '/1\)/{print $2; exit}')
           fi
           if [[ -n "$IDENTITY" ]]; then
-            echo "ORVIOS_CODESIGN_IDENTITY=${IDENTITY}" >> "$GITHUB_ENV"
-            echo "ORVIOS_CODESIGN_KEYCHAIN=${KEYCHAIN_PATH}" >> "$GITHUB_ENV"
+            echo "DIEUTHYNO_CODESIGN_IDENTITY=${IDENTITY}" >> "$GITHUB_ENV"
+            echo "DIEUTHYNO_CODESIGN_KEYCHAIN=${KEYCHAIN_PATH}" >> "$GITHUB_ENV"
             echo "Configured signing identity: ${IDENTITY}"
           else
             echo "Warning: imported certificate contained no usable codesigning identity."
@@ -79,11 +79,11 @@ jobs:
           fi
           rm -f "$CERT_PATH"
 
-      - name: Build and Package orvios.app
+      - name: Build and Package dieuthyno.app
         env:
           ARCH: ${{ inputs.arch || 'universal' }}
-          ORVIOS_BUILD_COMMIT: ${{ github.sha }}
-          ORVIOS_BUILD_NUMBER: ${{ github.run_number }}
+          DIEUTHYNO_BUILD_COMMIT: ${{ github.sha }}
+          DIEUTHYNO_BUILD_NUMBER: ${{ github.run_number }}
           APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
           APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
           APPLE_NOTARY_APP_PASSWORD: ${{ secrets.APPLE_NOTARY_APP_PASSWORD }}
@@ -91,18 +91,18 @@ jobs:
         run: |
           BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           SHORT_SHA="${GITHUB_SHA:0:7}"
-          VERSIONED_ZIP="build/orvios-${SHORT_SHA}.app.zip"
+          VERSIONED_ZIP="build/dieuthyno-${SHORT_SHA}.app.zip"
           export SHORT_SHA
           export BUILT_AT="${BUILD_DATE}"
           export TARGET_ARCH="${ARCH}"
-          export ORVIOS_BUILD_SHORT_COMMIT="${SHORT_SHA}"
-          export ORVIOS_BUILD_DATE="${BUILD_DATE}"
+          export DIEUTHYNO_BUILD_SHORT_COMMIT="${SHORT_SHA}"
+          export DIEUTHYNO_BUILD_DATE="${BUILD_DATE}"
           echo "BUILT_AT=${BUILD_DATE}" >> "$GITHUB_ENV"
           echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
           echo "TARGET_ARCH=${ARCH}" >> "$GITHUB_ENV"
 
           bash scripts/bundle-app.sh
-          cp build/orvios.app.zip "$VERSIONED_ZIP"
+          cp build/dieuthyno.app.zip "$VERSIONED_ZIP"
 
           ZIP_SHA256=$(shasum -a 256 "$VERSIONED_ZIP" | awk '{print $1}')
           ZIP_SIZE=$(stat -f%z "$VERSIONED_ZIP")
@@ -136,7 +136,7 @@ jobs:
               "notes": recent,
               "builtAt": built_at,
               "arch": arch,
-              "downloadURL": f"https://github.com/{repo}/releases/download/latest/orvios-{short_sha}.app.zip",
+              "downloadURL": f"https://github.com/{repo}/releases/download/latest/dieuthyno-{short_sha}.app.zip",
               "sha256": zip_sha256,
               "sizeBytes": zip_size,
               "releaseURL": release_url,
@@ -148,11 +148,11 @@ jobs:
           PY
           cat build/release.json
 
-      - name: Upload orvios.app.zip Artifact
+      - name: Upload dieuthyno.app.zip Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: orvios-macos
-          path: build/orvios.app.zip
+          name: dieuthyno-macos
+          path: build/dieuthyno.app.zip
           retention-days: 30
 
       - name: Publish Rolling Release (latest)
@@ -161,7 +161,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="latest"
-          VERSIONED_ASSET="orvios-${SHORT_SHA}.app.zip"
+          VERSIONED_ASSET="dieuthyno-${SHORT_SHA}.app.zip"
           NOTES_FILE="build/release_notes.md"
           {
             echo "Latest automated macOS build from \`main\`."
@@ -182,7 +182,7 @@ jobs:
             # Upload immutable versioned zip first, then convenience copy, then release.json LAST
             # so clients fetching release.json never race against an asset upload or stale CDN entry.
             gh release upload "$TAG" "build/${VERSIONED_ASSET}" --clobber
-            gh release upload "$TAG" build/orvios.app.zip --clobber
+            gh release upload "$TAG" build/dieuthyno.app.zip --clobber
             gh release upload "$TAG" build/release.json --clobber
             gh release edit "$TAG" \
               --title "Latest (${SHORT_SHA})" \
@@ -191,7 +191,7 @@ jobs:
           else
             gh release create "$TAG" \
               "build/${VERSIONED_ASSET}" \
-              build/orvios.app.zip \
+              build/dieuthyno.app.zip \
               build/release.json \
               --title "Latest (${SHORT_SHA})" \
               --notes-file "$NOTES_FILE" \
@@ -200,7 +200,7 @@ jobs:
 
           # Prune older versioned zip assets while keeping the newest 3 for in-flight downloads.
           OLD_ASSETS=$(gh release view "$TAG" --json assets --jq \
-            '.assets | map(select(.name | test("^orvios-[0-9a-f]{7,}\\.app\\.zip$"))) | sort_by(.updatedAt) | reverse | .[3:] | .[].name')
+            '.assets | map(select(.name | test("^dieuthyno-[0-9a-f]{7,}\\.app\\.zip$"))) | sort_by(.updatedAt) | reverse | .[3:] | .[].name')
           for asset in $OLD_ASSETS; do
             if [[ -n "$asset" && "$asset" != "$VERSIONED_ASSET" ]]; then
               gh release delete-asset "$TAG" "$asset" --yes || true

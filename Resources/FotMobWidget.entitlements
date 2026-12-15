@@ -8,11 +8,11 @@
     <true/>
     <key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
     <array>
-        <string>/Library/Application Support/orvios/</string>
+        <string>/Library/Application Support/dieuthyno/</string>
     </array>
     <key>com.apple.security.temporary-exception.shared-preference.read-only</key>
     <array>
-        <string>com.orvoss.orvios</string>
+        <string>com.orvoss.dieuthyno</string>
     </array>
 </dict>
 </plist>

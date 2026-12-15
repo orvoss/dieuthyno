@@ -10,7 +10,7 @@ guard CommandLine.arguments.count >= 2 else {
 let outputPath = CommandLine.arguments[1]
 let outputURL = URL(fileURLWithPath: outputPath)
 let tempDir = FileManager.default.temporaryDirectory
-    .appendingPathComponent("orvios-icon-\(UUID().uuidString)", isDirectory: true)
+    .appendingPathComponent("dieuthyno-icon-\(UUID().uuidString)", isDirectory: true)
 let iconsetURL = tempDir.appendingPathComponent("AppIcon.iconset", isDirectory: true)
 
 try FileManager.default.createDirectory(at: iconsetURL, withIntermediateDirectories: true)

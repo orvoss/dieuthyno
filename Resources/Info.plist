@@ -5,17 +5,17 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>orvios</string>
+    <string>dieuthyno</string>
     <key>CFBundleExecutable</key>
-    <string>orvios</string>
+    <string>dieuthyno</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.orvoss.orvios</string>
+    <string>com.orvoss.dieuthyno</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>orvios</string>
+    <string>dieuthyno</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -26,10 +26,10 @@
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>CFBundleURLName</key>
-            <string>com.orvoss.orvios</string>
+            <string>com.orvoss.dieuthyno</string>
             <key>CFBundleURLSchemes</key>
             <array>
-                <string>orvios</string>
+                <string>dieuthyno</string>
             </array>
         </dict>
     </array>
@@ -47,29 +47,29 @@
         <true/>
     </dict>
     <key>NSAppleEventsUsageDescription</key>
-    <string>orvios uses AppleEvents to control music playback in the notch and match the active browser tab in Proton Pass.</string>
+    <string>dieuthyno uses AppleEvents to control music playback in the notch and match the active browser tab in Proton Pass.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>orvios uses Bluetooth to display your paired devices, show accessory battery levels, and connect or disconnect devices from the menu bar.</string>
+    <string>dieuthyno uses Bluetooth to display your paired devices, show accessory battery levels, and connect or disconnect devices from the menu bar.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>orvios uses your calendar to display upcoming events in the notch.</string>
+    <string>dieuthyno uses your calendar to display upcoming events in the notch.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>orvios uses your calendar to display upcoming events in the notch.</string>
+    <string>dieuthyno uses your calendar to display upcoming events in the notch.</string>
     <key>NSCameraUsageDescription</key>
-    <string>orvios uses the camera to display a live mirror preview in the notch.</string>
+    <string>dieuthyno uses the camera to display a live mirror preview in the notch.</string>
     <key>NSRemindersFullAccessUsageDescription</key>
-    <string>orvios uses Reminders to display scheduled reminders in the notch.</string>
+    <string>dieuthyno uses Reminders to display scheduled reminders in the notch.</string>
     <key>NSRemindersUsageDescription</key>
-    <string>orvios uses Reminders to display scheduled reminders in the notch.</string>
+    <string>dieuthyno uses Reminders to display scheduled reminders in the notch.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026 orvoss. All rights reserved.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>orvios uses Location Services only to read the current Wi-Fi network name (SSID) so Deskflow can automatically start on your trusted networks. Your location is never tracked or stored.</string>
+    <string>dieuthyno uses Location Services only to read the current Wi-Fi network name (SSID) so Deskflow can automatically start on your trusted networks. Your location is never tracked or stored.</string>
     <key>NSLocationUsageDescription</key>
-    <string>orvios uses Location Services only to read the current Wi-Fi network name (SSID) so Deskflow can automatically start on your trusted networks. Your location is never tracked or stored.</string>
+    <string>dieuthyno uses Location Services only to read the current Wi-Fi network name (SSID) so Deskflow can automatically start on your trusted networks. Your location is never tracked or stored.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>orvios uses Location Services only to read the current Wi-Fi network name (SSID) so Deskflow can automatically start on your trusted networks. Your location is never tracked or stored.</string>
+    <string>dieuthyno uses Location Services only to read the current Wi-Fi network name (SSID) so Deskflow can automatically start on your trusted networks. Your location is never tracked or stored.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>
