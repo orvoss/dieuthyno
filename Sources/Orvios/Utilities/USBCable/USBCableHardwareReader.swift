@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 import IOKit
-import IOKit.ps
 import OrviosCore
 
 /// Read-only macOS hardware reader for USB-C / MagSafe port controllers, USB-PD e-markers,
@@ -889,27 +888,14 @@ public actor USBCableHardwareReader {
         }
         defer { IOObjectRelease(service) }
 
-        let installed = boolValue(readProperty(service, key: "BatteryInstalled")) ?? false
-        let isPluggedIn = boolValue(readProperty(service, key: "ExternalConnected")) ?? false
-        let isCharging = boolValue(readProperty(service, key: "IsCharging")) ?? false
-
-        var chargePercent: Int?
-        if installed {
-            if let cur = intValue(readProperty(service, key: "CurrentCapacity")),
-               let maxCap = intValue(readProperty(service, key: "MaxCapacity")),
-               maxCap > 0 {
-                chargePercent = Int(((Double(cur) / Double(maxCap)) * 100.0).rounded())
-            }
-        }
-
-        var batteryWatts: Double?
-        if installed,
-           let voltageMV = intValue(readProperty(service, key: "Voltage")),
-           let rawAmp = (readProperty(service, key: "InstantAmperage") as? NSNumber)
-            ?? (readProperty(service, key: "Amperage") as? NSNumber) {
-            let signedMA = TelemetryCalculator.signedMilliamps(fromRawUnsigned: rawAmp.uint64Value)
-            batteryWatts = TelemetryCalculator.batteryWattage(voltageMillivolts: voltageMV, amperageMilliamps: signedMA)
-        }
+        // Basic battery / power-source state comes from the shared `PowerHardwareMonitor` parser so every
+        // utility agrees; only USB-C / PD-specific `AppleSmartBattery` keys are read directly below.
+        let hardware = PowerHardwareMonitor.sampleCurrentHardware()
+        let installed = hardware.hasBattery
+        let isPluggedIn = hardware.isPluggedIn
+        let isCharging = hardware.isCharging
+        let chargePercent: Int? = installed ? hardware.percentage : nil
+        let batteryWatts: Double? = installed ? hardware.batteryWatts : nil
 
         let telemetry = readProperty(service, key: "PowerTelemetryData") as? [String: Any]
         let sysPowerInMW = intValue(telemetry?["SystemPowerIn"])
@@ -921,7 +907,7 @@ public actor USBCableHardwareReader {
         let systemCurrentInAmps = sysCurrInMA.flatMap { $0 > 0 ? Double($0) / 1000.0 : nil }
 
         let adapter = readProperty(service, key: "AdapterDetails") as? [String: Any]
-        let adapterWatts = intValue(adapter?["Watts"]).flatMap { $0 > 0 ? $0 : nil }
+        let adapterWatts = hardware.adapterWatts ?? intValue(adapter?["Watts"]).flatMap { $0 > 0 ? $0 : nil }
         let adapterVoltageMV = intValue(adapter?["AdapterVoltage"]).flatMap { $0 > 0 ? $0 : nil }
         let adapterCurrentMA = intValue(adapter?["Current"]).flatMap { $0 > 0 ? $0 : nil }
         let adapterName = nonEmptyString(adapter?["Name"]) ?? nonEmptyString(adapter?["Description"])

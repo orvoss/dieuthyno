@@ -1,10 +1,8 @@
 import Darwin
 import Foundation
-import IOKit
-import IOKit.ps
 import OrviosCore
 
-/// Low-overhead macOS hardware telemetry sampler using IOKit (`AppleSmartBattery` + `IOPowerSources`),
+/// Low-overhead macOS hardware telemetry sampler using the shared `PowerHardwareMonitor` (`AppleSmartBattery` + `IOPowerSources`),
 /// Mach `host_statistics64` (`HOST_CPU_LOAD_INFO`, `HOST_VM_INFO64`), `sysctlbyname`, and BSD `getifaddrs`.
 public actor SystemTelemetrySampler {
     /// Result of a telemetry sample including whether delta-based metrics (CPU & network) had a valid prior baseline.
@@ -130,260 +128,45 @@ public actor SystemTelemetrySampler {
         return (telemetry, true)
     }
 
-    // MARK: - Battery & Power (IOKit AppleSmartBattery + IOPowerSources Fallback)
+    // MARK: - Battery & Power (shared `PowerHardwareMonitor` IOKit sampling)
 
-    private struct IOPSFallbackReading {
-        let hasBattery: Bool
-        let chargePercent: Int?
-        let isPluggedIn: Bool
-        let isCharging: Bool
-        let timeToEmptyMinutes: Int?
-        let timeToFullMinutes: Int?
+    /// Reads battery telemetry through the shared, off-actor-safe `PowerHardwareMonitor.sampleCurrentHardware()`
+    /// so Charge Limit, USB-C Cables, Notch, and System Telemetry all agree on one `AppleSmartBattery` parser.
+    public static func readBattery() -> BatteryTelemetry {
+        batteryTelemetry(from: PowerHardwareMonitor.sampleCurrentHardware())
     }
 
-    public static func readBattery() -> BatteryTelemetry {
-        guard let props = readAppleSmartBatteryProperties() else {
-            let iops = readIOPowerSourcesFallback()
-            guard iops.hasBattery else {
-                return .noBattery
-            }
-            let timeRemaining = iops.isCharging ? iops.timeToFullMinutes : (iops.isPluggedIn ? nil : iops.timeToEmptyMinutes)
-            return BatteryTelemetry(
-                hasBattery: true,
-                chargePercent: iops.chargePercent,
-                isPluggedIn: iops.isPluggedIn,
-                isCharging: iops.isCharging,
-                timeRemainingMinutes: timeRemaining
-            )
-        }
-
-        if let installed = boolValue(props["BatteryInstalled"]), !installed {
+    static func batteryTelemetry(from hardware: PowerHardwareSnapshot) -> BatteryTelemetry {
+        guard hardware.hasBattery else {
             return .noBattery
         }
 
-        let rawPluggedIn = boolValue(props["ExternalConnected"])
-        let rawCharging = boolValue(props["IsCharging"])
-        let rawChargePercent = computeChargePercent(from: props)
-
-        let preliminaryPluggedIn = rawPluggedIn ?? false
-        let preliminaryCharging = rawCharging ?? false
-        let rawTimeRemaining: Int?
-        if preliminaryCharging {
-            rawTimeRemaining = validMinutes(intValue(props["AvgTimeToFull"]))
-                ?? validMinutes(intValue(props["TimeRemaining"]))
-        } else if !preliminaryPluggedIn {
-            rawTimeRemaining = validMinutes(intValue(props["AvgTimeToEmpty"]))
-                ?? validMinutes(intValue(props["TimeRemaining"]))
-        } else {
-            rawTimeRemaining = nil
-        }
-
-        // Only invoke IOPSCopyPowerSourcesInfo XPC when AppleSmartBattery lacks power state, charge, or time data.
-        let needsTimeFallback = (preliminaryCharging || !preliminaryPluggedIn) && rawTimeRemaining == nil
-        let needsIOPSFallback = rawPluggedIn == nil
-            || rawCharging == nil
-            || rawChargePercent == nil
-            || needsTimeFallback
-        let iops: IOPSFallbackReading? = needsIOPSFallback ? readIOPowerSourcesFallback() : nil
-
-        let isPluggedIn = rawPluggedIn ?? iops?.isPluggedIn ?? false
-        let isCharging = rawCharging ?? iops?.isCharging ?? false
-
-        let voltageMillivolts = intValue(props["Voltage"])
-        let rawAmperageNumber = (props["InstantAmperage"] as? NSNumber) ?? (props["Amperage"] as? NSNumber)
-        let amperageMilliamps = rawAmperageNumber.map { number in
-            TelemetryCalculator.signedMilliamps(fromRawUnsigned: number.uint64Value)
-        }
-
-        let wattage: Double?
-        if let voltage = voltageMillivolts, let amperage = amperageMilliamps {
-            wattage = TelemetryCalculator.batteryWattage(
-                voltageMillivolts: voltage,
-                amperageMilliamps: amperage
-            )
-        } else {
-            wattage = nil
-        }
-
-        let temperatureCelsius = intValue(props["Temperature"]).flatMap {
-            TelemetryCalculator.batteryTemperatureCelsius(rawCentiDegrees: $0)
-        }
-
-        let cycleCount = intValue(props["CycleCount"])
-        let designCapacity = intValue(props["DesignCapacity"])
-
-        // Prefer AppleRawMaxCapacity / NominalChargeCapacity over MaxCapacity, because Apple Silicon
-        // normalizes MaxCapacity to 100 (percentage) while AppleRawMaxCapacity holds actual mAh.
-        let rawMaxCapacity = intValue(props["AppleRawMaxCapacity"]) ?? intValue(props["NominalChargeCapacity"])
-        let legacyMaxCapacity = intValue(props["MaxCapacity"])
-        let effectiveMaxCapacity: Int?
-        if let rawMaxCapacity, rawMaxCapacity > 0 {
-            effectiveMaxCapacity = rawMaxCapacity
-        } else if let legacyMaxCapacity, legacyMaxCapacity > 0,
-                  let design = designCapacity,
-                  !(design > 200 && legacyMaxCapacity <= 100) {
-            effectiveMaxCapacity = legacyMaxCapacity
-        } else {
-            effectiveMaxCapacity = nil
-        }
-
         let healthPercent: Double?
-        if let maxCap = effectiveMaxCapacity, let designCap = designCapacity {
+        if let maxCapacity = hardware.maxCapacityMah, let designCapacity = hardware.designCapacityMah {
             healthPercent = TelemetryCalculator.batteryHealthPercent(
-                maxCapacity: maxCap,
-                designCapacity: designCap
+                maxCapacity: maxCapacity,
+                designCapacity: designCapacity
             )
         } else {
             healthPercent = nil
         }
 
-        let adapterDetails = props["AdapterDetails"] as? [String: Any]
-        let rawAdapterWatts = intValue(adapterDetails?["Watts"])
-        let adapterWatts = (isPluggedIn && (rawAdapterWatts ?? 0) > 0) ? rawAdapterWatts : nil
-
-        let chargePercent = rawChargePercent ?? iops?.chargePercent
-
-        let timeRemainingMinutes: Int?
-        if isCharging {
-            timeRemainingMinutes = validMinutes(intValue(props["AvgTimeToFull"]))
-                ?? validMinutes(intValue(props["TimeRemaining"]))
-                ?? validMinutes(iops?.timeToFullMinutes)
-        } else if !isPluggedIn {
-            timeRemainingMinutes = validMinutes(intValue(props["AvgTimeToEmpty"]))
-                ?? validMinutes(intValue(props["TimeRemaining"]))
-                ?? validMinutes(iops?.timeToEmptyMinutes)
-        } else {
-            timeRemainingMinutes = nil
-        }
-
         return BatteryTelemetry(
             hasBattery: true,
-            chargePercent: chargePercent,
-            isPluggedIn: isPluggedIn,
-            isCharging: isCharging,
-            wattage: wattage,
-            voltageMillivolts: voltageMillivolts,
-            amperageMilliamps: amperageMilliamps,
-            adapterWatts: adapterWatts,
-            temperatureCelsius: temperatureCelsius,
-            cycleCount: cycleCount,
+            chargePercent: hardware.percentage,
+            isPluggedIn: hardware.isPluggedIn,
+            isCharging: hardware.isCharging,
+            wattage: hardware.batteryWatts,
+            voltageMillivolts: hardware.voltageMillivolts,
+            amperageMilliamps: hardware.amperageMilliamps,
+            adapterWatts: hardware.adapterWatts,
+            temperatureCelsius: hardware.temperatureCelsius,
+            cycleCount: hardware.cycleCount,
             healthPercent: healthPercent,
-            designCapacityMah: designCapacity,
-            maxCapacityMah: effectiveMaxCapacity,
-            timeRemainingMinutes: timeRemainingMinutes
+            designCapacityMah: hardware.designCapacityMah,
+            maxCapacityMah: hardware.maxCapacityMah,
+            timeRemainingMinutes: hardware.timeRemainingMinutes
         )
-    }
-
-    private static func readAppleSmartBatteryProperties() -> [String: Any]? {
-        guard let matching = IOServiceMatching("AppleSmartBattery") else {
-            return nil
-        }
-        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
-        guard service != IO_OBJECT_NULL else {
-            return nil
-        }
-        defer { _ = IOObjectRelease(service) }
-
-        var unmanagedProperties: Unmanaged<CFMutableDictionary>?
-        let status = IORegistryEntryCreateCFProperties(service, &unmanagedProperties, kCFAllocatorDefault, 0)
-        guard status == KERN_SUCCESS,
-              let properties = unmanagedProperties?.takeRetainedValue() as? [String: Any]
-        else {
-            return nil
-        }
-        return properties
-    }
-
-    private static func readIOPowerSourcesFallback() -> IOPSFallbackReading {
-        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
-        else {
-            return IOPSFallbackReading(
-                hasBattery: false,
-                chargePercent: nil,
-                isPluggedIn: true,
-                isCharging: false,
-                timeToEmptyMinutes: nil,
-                timeToFullMinutes: nil
-            )
-        }
-
-        for source in list {
-            guard let desc = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any] else {
-                continue
-            }
-            let sourceType = desc[kIOPSTypeKey as String] as? String
-            guard sourceType == kIOPSInternalBatteryType else {
-                continue
-            }
-
-            let current = (desc[kIOPSCurrentCapacityKey as String] as? NSNumber)?.doubleValue
-            let maximum = (desc[kIOPSMaxCapacityKey as String] as? NSNumber)?.doubleValue
-            let percent: Int?
-            if let current, let maximum, maximum > 0 {
-                percent = Int(((current / maximum) * 100.0).rounded())
-            } else if let current {
-                percent = Int(current.rounded())
-            } else {
-                percent = nil
-            }
-
-            let powerState = desc[kIOPSPowerSourceStateKey as String] as? String
-            let isPluggedIn = (powerState == kIOPSACPowerValue)
-            let isCharging = boolValue(desc[kIOPSIsChargingKey as String]) ?? false
-            let timeToEmpty = validMinutes(intValue(desc[kIOPSTimeToEmptyKey as String]))
-            let timeToFull = validMinutes(intValue(desc[kIOPSTimeToFullChargeKey as String]))
-
-            return IOPSFallbackReading(
-                hasBattery: true,
-                chargePercent: percent,
-                isPluggedIn: isPluggedIn,
-                isCharging: isCharging,
-                timeToEmptyMinutes: timeToEmpty,
-                timeToFullMinutes: timeToFull
-            )
-        }
-
-        return IOPSFallbackReading(
-            hasBattery: false,
-            chargePercent: nil,
-            isPluggedIn: true,
-            isCharging: false,
-            timeToEmptyMinutes: nil,
-            timeToFullMinutes: nil
-        )
-    }
-
-    private static func computeChargePercent(from props: [String: Any]) -> Int? {
-        if let current = intValue(props["CurrentCapacity"]),
-           let maxCap = intValue(props["MaxCapacity"]),
-           maxCap > 0 {
-            return Int(((Double(current) / Double(maxCap)) * 100.0).rounded())
-        }
-        if let current = intValue(props["AppleRawCurrentCapacity"]),
-           let maxCap = intValue(props["AppleRawMaxCapacity"]),
-           maxCap > 0 {
-            return Int(((Double(current) / Double(maxCap)) * 100.0).rounded())
-        }
-        return nil
-    }
-
-    private static func intValue(_ value: Any?) -> Int? {
-        (value as? NSNumber)?.intValue
-    }
-
-    private static func boolValue(_ value: Any?) -> Bool? {
-        if let flag = value as? Bool {
-            return flag
-        }
-        return (value as? NSNumber)?.boolValue
-    }
-
-    private static func validMinutes(_ value: Int?) -> Int? {
-        guard let value, value >= 0, value < 65_535 else {
-            return nil
-        }
-        return value
     }
 
     // MARK: - CPU (Mach host_statistics64 HOST_CPU_LOAD_INFO)

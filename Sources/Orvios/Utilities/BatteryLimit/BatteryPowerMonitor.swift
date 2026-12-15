@@ -1,34 +1,43 @@
 import AppKit
 import Foundation
-import IOKit.ps
 import OrviosCore
 
-/// Event-driven internal battery monitor backed by `IOPSNotificationCreateRunLoopSource`.
+/// Event-driven internal battery monitor backed by the shared `PowerHardwareMonitor` IOPS observer.
 /// Zero polling timers: macOS wakes this monitor only when battery percentage or AC adapter state changes.
 /// Must be created, started, and stopped on the main thread.
+@MainActor
 public final class BatteryPowerMonitor {
     public var onSnapshotChanged: ((BatterySnapshot) -> Void)?
     public var onDidWake: (() -> Void)?
 
-    private var runLoopSource: CFRunLoopSource?
-    private var wakeObserver: NSObjectProtocol?
+    /// Unique per instance so several monitors (Charge Limit, Keep Awake) never clobber each other's
+    /// subscription on the shared `PowerHardwareMonitor`.
+    private let subscriberID = "battery-limit." + UUID().uuidString
+    private nonisolated(unsafe) var isStarted = false
+    private nonisolated(unsafe) var wakeObserver: NSObjectProtocol?
     private var lastSnapshot: BatterySnapshot?
 
     public init() {}
 
     deinit {
-        stop()
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+        }
+        if isStarted {
+            let id = subscriberID
+            Task { @MainActor in
+                PowerHardwareMonitor.shared.unsubscribe(id: id)
+            }
+        }
     }
 
     public func start() {
         assert(Thread.isMainThread, "BatteryPowerMonitor.start() must be called on the main thread.")
-        guard runLoopSource == nil else { return }
+        guard !isStarted else { return }
+        isStarted = true
 
-        let context = Unmanaged.passUnretained(self).toOpaque()
-        if let unmanagedSource = IOPSNotificationCreateRunLoopSource(Self.powerSourceCallback, context) {
-            let source = unmanagedSource.takeRetainedValue()
-            runLoopSource = source
-            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        PowerHardwareMonitor.shared.subscribe(id: subscriberID, deliverInitial: false) { [weak self] hardware in
+            self?.handle(hardware, forceNotify: false)
         }
 
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -36,18 +45,20 @@ public final class BatteryPowerMonitor {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self else { return }
-            self.refresh(forceNotify: true)
-            self.onDidWake?()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.refresh(forceNotify: true)
+                self.onDidWake?()
+            }
         }
 
         refresh(forceNotify: true)
     }
 
     public func stop() {
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            runLoopSource = nil
+        if isStarted {
+            PowerHardwareMonitor.shared.unsubscribe(id: subscriberID)
+            isStarted = false
         }
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
@@ -59,57 +70,32 @@ public final class BatteryPowerMonitor {
     @discardableResult
     public func refresh(forceNotify: Bool = false) -> BatterySnapshot {
         let snapshot = Self.readCurrentSnapshot()
+        publish(snapshot, forceNotify: forceNotify)
+        return snapshot
+    }
+
+    public nonisolated static func readCurrentSnapshot() -> BatterySnapshot {
+        batterySnapshot(from: PowerHardwareMonitor.sampleCurrentHardware())
+    }
+
+    private nonisolated static func batterySnapshot(from hardware: PowerHardwareSnapshot) -> BatterySnapshot {
+        guard hardware.hasBattery else { return .noBattery }
+        return BatterySnapshot(
+            hasBattery: true,
+            levelPercent: hardware.percentage,
+            isPluggedIn: hardware.isPluggedIn,
+            isCharging: hardware.isCharging
+        )
+    }
+
+    private func handle(_ hardware: PowerHardwareSnapshot, forceNotify: Bool) {
+        publish(Self.batterySnapshot(from: hardware), forceNotify: forceNotify)
+    }
+
+    private func publish(_ snapshot: BatterySnapshot, forceNotify: Bool) {
         if forceNotify || snapshot != lastSnapshot {
             lastSnapshot = snapshot
             onSnapshotChanged?(snapshot)
         }
-        return snapshot
-    }
-
-    public static func readCurrentSnapshot() -> BatterySnapshot {
-        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]
-        else {
-            return .noBattery
-        }
-
-        for source in list {
-            guard let desc = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any] else {
-                continue
-            }
-
-            let sourceType = desc[kIOPSTypeKey as String] as? String
-            guard sourceType == kIOPSInternalBatteryType else {
-                continue
-            }
-
-            let current = (desc[kIOPSCurrentCapacityKey as String] as? NSNumber)?.doubleValue ?? 0
-            let maximum = (desc[kIOPSMaxCapacityKey as String] as? NSNumber)?.doubleValue ?? 100
-            let percent: Int
-            if maximum > 0 {
-                percent = Int(((current / maximum) * 100.0).rounded())
-            } else {
-                percent = Int(current.rounded())
-            }
-
-            let powerState = desc[kIOPSPowerSourceStateKey as String] as? String
-            let isPluggedIn = (powerState == kIOPSACPowerValue)
-            let isCharging = (desc[kIOPSIsChargingKey as String] as? Bool) ?? false
-
-            return BatterySnapshot(
-                hasBattery: true,
-                levelPercent: percent,
-                isPluggedIn: isPluggedIn,
-                isCharging: isCharging
-            )
-        }
-
-        return .noBattery
-    }
-
-    private static let powerSourceCallback: IOPowerSourceCallbackType = { context in
-        guard let context else { return }
-        let monitor = Unmanaged<BatteryPowerMonitor>.fromOpaque(context).takeUnretainedValue()
-        monitor.refresh(forceNotify: false)
     }
 }

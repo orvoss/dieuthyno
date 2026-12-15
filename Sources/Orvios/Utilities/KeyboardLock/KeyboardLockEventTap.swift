@@ -129,6 +129,9 @@ public final class KeyboardLockEventTap {
             onTapRunningChanged: { [weak self] running in
                 self?.hubTapRunningChanged(running)
             },
+            onTapDisabled: { [weak self] in
+                self?.resyncReleaseTracker()
+            },
             handler: { [weak self] type, event in
                 self?.handleEvent(type: type, event: event) ?? .passThrough
             }
@@ -156,14 +159,24 @@ public final class KeyboardLockEventTap {
         if running {
             // Modifiers may have changed while the tap was down; resync the release tracker.
             if isLocked {
-                let liveModifiers = Self.lockModifierFlags(from: CGEventSource.flagsState(.combinedSessionState))
-                releaseTracker.reset(initialModifiers: liveModifiers)
+                resyncReleaseTracker()
             }
             isRunning = true
             return
         }
         guard isRunning else { return }
         isRunning = false
+    }
+
+    /// Resyncs the release tracker with the live modifier state after events may have been missed
+    /// (tap recovered or disabled by the system).
+    private func resyncReleaseTracker() {
+        if isLocked {
+            let liveModifiers = Self.lockModifierFlags(from: CGEventSource.flagsState(.combinedSessionState))
+            releaseTracker.reset(initialModifiers: liveModifiers)
+        } else {
+            releaseTracker.reset()
+        }
     }
 
     // MARK: - Event Handling

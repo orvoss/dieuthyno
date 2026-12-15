@@ -156,6 +156,9 @@ public final class WindowSnapEventTap {
             onTapRunningChanged: { [weak self] running in
                 self?.hubTapRunningChanged(running)
             },
+            onTapDisabled: { [weak self] in
+                self?.cancelActiveGesture()
+            },
             handler: { [weak self] type, event in
                 self?.handleEvent(type: type, event: event) ?? .passThrough
             }

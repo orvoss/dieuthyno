@@ -31,6 +31,7 @@ public final class EventTapHub {
         let passesSyntheticEvents: Bool
         let handler: @MainActor (CGEventType, CGEvent) -> Disposition
         let onTapRunningChanged: (@MainActor (Bool) -> Void)?
+        let onTapDisabled: (@MainActor () -> Void)?
         let sequence: UInt64
     }
 
@@ -69,6 +70,7 @@ public final class EventTapHub {
         eventMask: CGEventMask,
         passesSyntheticEvents: Bool = false,
         onTapRunningChanged: (@MainActor (Bool) -> Void)? = nil,
+        onTapDisabled: (@MainActor () -> Void)? = nil,
         handler: @escaping @MainActor (CGEventType, CGEvent) -> Disposition
     ) -> Bool {
         guard let state = states[channel] else { return false }
@@ -84,6 +86,7 @@ public final class EventTapHub {
                 passesSyntheticEvents: passesSyntheticEvents,
                 handler: handler,
                 onTapRunningChanged: onTapRunningChanged,
+                onTapDisabled: onTapDisabled,
                 sequence: seq
             )
         )
@@ -204,6 +207,9 @@ public final class EventTapHub {
         event: CGEvent
     ) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            for reg in state.registrations {
+                reg.onTapDisabled?()
+            }
             if let tap = state.eventTap, !state.isPaused {
                 CGEvent.tapEnable(tap: tap, enable: true)
                 if !CGEvent.tapIsEnabled(tap: tap) {

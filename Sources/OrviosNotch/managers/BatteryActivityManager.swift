@@ -1,10 +1,9 @@
 import Foundation
-import IOKit.ps
 import OSLog
 import OrviosCore
 
 /// Manages and monitors battery status changes on the device
-/// - Note: This class uses the IOKit framework to monitor battery status
+/// - Note: Battery state is read and observed through the shared `PowerHardwareMonitor` (IOKit)
 class BatteryActivityManager {
 
     static let shared = BatteryActivityManager()
@@ -16,7 +15,7 @@ class BatteryActivityManager {
     var onChargingChange: ((Bool) -> Void)?
     var onTimeToFullChargeChange: ((Int) -> Void)?
 
-    private var batterySource: CFRunLoopSource?
+    private static let subscriberID = "notch-battery"
     private var observers: [(id: Int, handler: (BatteryEvent) -> Void)] = []
     private var nextObserverId: Int = 0
     private var previousBatteryInfo: BatteryInfo?
@@ -31,12 +30,6 @@ class BatteryActivityManager {
         case timeToFullChargeChanged(time: Int)
         case maxCapacityChanged(capacity: Float)
         case error(description: String)
-    }
-
-    enum BatteryError: Error {
-        case powerSourceUnavailable
-        case batteryInfoUnavailable(String)
-        case batteryParameterMissing(String)
     }
 
     private let defaultBatteryInfo = BatteryInfo(
@@ -68,24 +61,22 @@ class BatteryActivityManager {
         notifyBatteryChanges()
     }
     
-    /// Starts monitoring battery changes
+    /// Starts monitoring battery changes via the shared `PowerHardwareMonitor` IOPS observer.
     private func startMonitoring() {
-        guard let powerSource = IOPSNotificationCreateRunLoopSource({ context in
-            guard let context = context else { return }
-            let manager = Unmanaged<BatteryActivityManager>.fromOpaque(context).takeUnretainedValue()
-            manager.notifyBatteryChanges()
-        }, Unmanaged.passUnretained(self).toOpaque())?.takeRetainedValue() else {
-            return
+        Task { @MainActor [weak self] in
+            PowerHardwareMonitor.shared.subscribe(
+                id: BatteryActivityManager.subscriberID,
+                deliverInitial: false
+            ) { [weak self] hardware in
+                self?.notifyBatteryChanges(using: hardware)
+            }
         }
-        batterySource = powerSource
-        CFRunLoopAddSource(CFRunLoopGetCurrent(), powerSource, .defaultMode)
     }
 
     /// Stops monitoring battery changes
     private func stopMonitoring() {
-        if let powerSource = batterySource {
-            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), powerSource, .defaultMode)
-            batterySource = nil
+        Task { @MainActor in
+            PowerHardwareMonitor.shared.unsubscribe(id: BatteryActivityManager.subscriberID)
         }
     }
 
@@ -102,8 +93,8 @@ class BatteryActivityManager {
     
     /// Notifies the observers of battery changes
     /// Checks for changes in battery status and notifies observers
-    private func notifyBatteryChanges() {
-        let batteryInfo = getBatteryInfo()
+    private func notifyBatteryChanges(using hardware: PowerHardwareSnapshot? = nil) {
+        let batteryInfo = getBatteryInfo(from: hardware)
         
         // Check for changes
         if let previousInfo = previousBatteryInfo {
@@ -213,74 +204,26 @@ class BatteryActivityManager {
     }
 
     /// Get the current battery information
+    /// - Parameter hardware: An already-sampled hardware snapshot, or `nil` to read one now
     /// - Returns: The current battery information
-    private func getBatteryInfo() -> BatteryInfo {
-        do {
-            // Get power source information
-            guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else {
-                throw BatteryError.powerSourceUnavailable
-            }
-            
-            guard let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef],
-                !sources.isEmpty else {
-                throw BatteryError.batteryInfoUnavailable("No power sources available")
-            }
-            
-            let source = sources.first!
-            
-            guard let description = IOPSGetPowerSourceDescription(snapshot, source)?.takeUnretainedValue() as? [String: Any] else {
-                throw BatteryError.batteryInfoUnavailable("Could not get power source description")
-            }
-            
-            // Extract required battery parameters with error handling
-            guard let currentCapacity = description[kIOPSCurrentCapacityKey] as? Float else {
-                throw BatteryError.batteryParameterMissing("Current capacity")
-            }
-            
-            guard let maxCapacity = description[kIOPSMaxCapacityKey] as? Float else {
-                throw BatteryError.batteryParameterMissing("Max capacity")
-            }
-            
-            guard let isCharging = description["Is Charging"] as? Bool else {
-                throw BatteryError.batteryParameterMissing("Charging state")
-            }
-            
-            guard let powerSource = description[kIOPSPowerSourceStateKey] as? String else {
-                throw BatteryError.batteryParameterMissing("Power source state")
-            }
-            
-            // Create battery info with the extracted parameters
-            var batteryInfo = BatteryInfo(
-                isPluggedIn: powerSource == kIOPSACPowerValue,
-                isCharging: isCharging,
-                currentCapacity: currentCapacity,
-                maxCapacity: maxCapacity,
-                isInLowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                timeToFullCharge: 0
-            )
-            
-            // Optional parameters
-            if let timeToFullCharge = description[kIOPSTimeToFullChargeKey] as? Int {
-                batteryInfo.timeToFullCharge = timeToFullCharge
-            }
-            
-            return batteryInfo
-            
-        } catch BatteryError.powerSourceUnavailable {
-            OrviosLog.notch.error("Power source information unavailable")
-            return defaultBatteryInfo
-        } catch BatteryError.batteryInfoUnavailable(let reason) {
-            OrviosLog.notch.error("Battery information unavailable - \(reason, privacy: .public)")
-            return defaultBatteryInfo
-        } catch BatteryError.batteryParameterMissing(let parameter) {
-            OrviosLog.notch.error("Battery parameter missing - \(parameter, privacy: .public)")
-            return defaultBatteryInfo
-        } catch {
-            OrviosLog.notch.error("Unexpected error getting battery info - \(error.localizedDescription, privacy: .public)")
+    private func getBatteryInfo(from hardware: PowerHardwareSnapshot? = nil) -> BatteryInfo {
+        let hardware = hardware ?? PowerHardwareMonitor.sampleCurrentHardware()
+
+        guard hardware.hasBattery else {
+            OrviosLog.notch.debug("Battery information unavailable - no internal battery")
             return defaultBatteryInfo
         }
+
+        return BatteryInfo(
+            isPluggedIn: hardware.isPluggedIn,
+            isCharging: hardware.isCharging,
+            currentCapacity: Float(hardware.currentCapacity ?? hardware.percentage),
+            maxCapacity: Float(hardware.maxCapacity ?? 100),
+            isInLowPowerMode: hardware.isInLowPowerMode,
+            timeToFullCharge: hardware.timeToFullMinutes ?? 0
+        )
     }
-    
+
     /// Adds an observer to listen to battery changes
     /// - Parameter observer: The observer closure to be called on battery events
     /// - Returns: The ID of the observer for later removal

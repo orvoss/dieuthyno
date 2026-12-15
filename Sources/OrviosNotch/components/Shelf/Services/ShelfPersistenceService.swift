@@ -20,15 +20,49 @@ final class ShelfPersistenceService {
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
-    private init() {
+    private convenience init() {
         let fm = FileManager.default
-        let support = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let dir = (support ?? fm.temporaryDirectory).appendingPathComponent("boringNotch", isDirectory: true).appendingPathComponent("Shelf", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        fileURL = dir.appendingPathComponent("items.json")
+        let support = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            ?? fm.temporaryDirectory
+        self.init(
+            fileURL: support
+                .appendingPathComponent("orvios", isDirectory: true)
+                .appendingPathComponent("Shelf", isDirectory: true)
+                .appendingPathComponent("notch-items.json", isDirectory: false),
+            legacyFileURL: support
+                .appendingPathComponent("boringNotch", isDirectory: true)
+                .appendingPathComponent("Shelf", isDirectory: true)
+                .appendingPathComponent("items.json", isDirectory: false)
+        )
+    }
+
+    /// - Parameters:
+    ///   - fileURL: Where the notch shelf is persisted (`orvios/Shelf/notch-items.json` by default).
+    ///   - legacyFileURL: Pre-rename `boringNotch/Shelf/items.json`. If `fileURL` does not exist yet, this file is
+    ///     copied byte-for-byte to `fileURL` once, so rich items (`.text`, `.link`, `.file` bookmarks) survive
+    ///     unchanged. The legacy file is left in place as a backup.
+    init(fileURL: URL, legacyFileURL: URL? = nil) {
+        self.fileURL = fileURL
         encoder.outputFormatting = [.prettyPrinted]
         decoder.dateDecodingStrategy = .iso8601
         encoder.dateEncodingStrategy = .iso8601
+
+        let fm = FileManager.default
+        try? fm.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        migrateLegacyFileIfNeeded(from: legacyFileURL, fileManager: fm)
+    }
+
+    private func migrateLegacyFileIfNeeded(from legacyFileURL: URL?, fileManager fm: FileManager) {
+        guard let legacyFileURL,
+              !fm.fileExists(atPath: fileURL.path),
+              fm.fileExists(atPath: legacyFileURL.path)
+        else { return }
+        do {
+            try fm.copyItem(at: legacyFileURL, to: fileURL)
+            OrviosLog.shelf.info("Migrated notch shelf from \(legacyFileURL.path, privacy: .public) to \(self.fileURL.path, privacy: .public)")
+        } catch {
+            OrviosLog.shelf.error("Failed to migrate legacy notch shelf: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     func load() -> [ShelfItem] {

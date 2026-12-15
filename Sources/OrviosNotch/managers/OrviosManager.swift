@@ -44,6 +44,13 @@ public final class OrviosManager: ObservableObject {
         Defaults[.enableOrviosIntegration]
     }
 
+    /// Whether Maccy clipboard history is shown inside the Notch. Exposed here so the host app
+    /// can read and change it without depending on `Defaults` directly.
+    public var isNotchClipboardEnabled: Bool {
+        get { Defaults[.enableMaccyClipboard] }
+        set { Defaults[.enableMaccyClipboard] = newValue }
+    }
+
     public var batteryLimit: OrviosBridgeBatteryState? {
         guard isIntegrationEnabled, isConnected else { return nil }
         return snapshot?.batteryLimit
@@ -162,10 +169,6 @@ public final class OrviosManager: ObservableObject {
     }
 
     public func performDirectAction(utilityID: String) {
-        if utilityID == "maccy-clipboard" && Defaults[.enableMaccyClipboard] {
-            BoringViewCoordinator.shared.currentView = .clipboard
-            return
-        }
         sendCommand(OrviosBridgeCommand(action: .performDirectAction, utilityID: utilityID))
     }
 

@@ -60,6 +60,23 @@ public final class FileShelfUtility: OrviosUtility {
     private let windowController: FileShelfWindowController
     @ObservationIgnored
     private var store = FileShelfStore()
+    /// Files shared with the notch shelf. Only non-managed local file references are mirrored; materialized
+    /// temporary drops (promised files, images, web links, text snippets) stay private to this shelf.
+    @ObservationIgnored
+    private let sharedShelf: SharedShelfStore
+    @ObservationIgnored
+    private let sharedSourceID = SharedShelfSourceID.floatingShelf
+    /// Standardized paths of the non-managed items last mirrored into `sharedShelf`.
+    @ObservationIgnored
+    private var mirroredPaths: Set<String> = []
+    /// Set while applying changes that came *from* the shared store, so they are never mirrored back.
+    @ObservationIgnored
+    private var isSyncingFromSharedStore: Bool = false
+    /// Set during `stop()` so tearing this shelf down never wipes files the notch shelf still shows.
+    @ObservationIgnored
+    private var suppressSharedShelfMirroring: Bool = false
+    @ObservationIgnored
+    private nonisolated(unsafe) var sharedShelfObserver: NSObjectProtocol?
     @ObservationIgnored
     private var isStarted: Bool = false
     @ObservationIgnored
@@ -124,7 +141,8 @@ public final class FileShelfUtility: OrviosUtility {
     public init(
         defaults: UserDefaults = .standard,
         persistenceURL: URL = FileShelfStore.defaultPersistenceURL(),
-        stagingDirectoryURL: URL = FileShelfStore.defaultStagingDirectoryURL()
+        stagingDirectoryURL: URL = FileShelfStore.defaultStagingDirectoryURL(),
+        sharedShelf: SharedShelfStore? = nil
     ) {
         let configurationStore = CodableDefaultsStore<FileShelfConfiguration>(
             key: Self.configStorageKey,
@@ -134,6 +152,7 @@ public final class FileShelfUtility: OrviosUtility {
         let loaded = configurationStore.load(default: FileShelfConfiguration())
         self.configurationStore = configurationStore
         self.persistenceURL = persistenceURL
+        self.sharedShelf = sharedShelf ?? .shared
         self.configuration = loaded
         self.stagingManager = FileShelfStagingManager(stagingDirectoryURL: stagingDirectoryURL)
         self.dragMonitor = DragTriggerMonitor(configuration: loaded)
@@ -148,6 +167,9 @@ public final class FileShelfUtility: OrviosUtility {
 
     deinit {
         expirationTimer?.invalidate()
+        if let sharedShelfObserver {
+            NotificationCenter.default.removeObserver(sharedShelfObserver)
+        }
     }
 
     // MARK: - OrviosUtility
@@ -157,6 +179,7 @@ public final class FileShelfUtility: OrviosUtility {
         isStarted = true
 
         loadPersistedItemsIfEnabled()
+        startSharedShelfSync()
         reconcileHotkey()
         reconcileDragMonitor()
         reconcileExpirationTimer()
@@ -173,11 +196,15 @@ public final class FileShelfUtility: OrviosUtility {
         stopExpirationTimer()
         dragMonitor.stop()
         hotkeyManager.unregister()
+        stopSharedShelfSync()
 
         if !configuration.persistAcrossRestarts {
             let plan = store.clearAll()
             stagingManager.deleteManagedTemporaryFiles(plan.managedTemporaryURLsToDelete)
+            // Emptying this shelf on shutdown must not remove the files from the notch shelf.
+            suppressSharedShelfMirroring = true
             syncStoreSnapshot(autoHideIfBecameEmpty: false)
+            suppressSharedShelfMirroring = false
         } else {
             persistItemsToDisk()
         }
@@ -245,6 +272,8 @@ public final class FileShelfUtility: OrviosUtility {
         stagingManager.deleteManagedTemporaryFiles(plan.managedTemporaryURLsToDelete)
         persistItemsToDisk()
         syncStoreSnapshot(autoHideIfBecameEmpty: hadItems)
+        // "Clear All" empties the shared shelf too, including entries this shelf never staged (e.g. missing files).
+        sharedShelf.clearAll(sourceID: sharedSourceID)
     }
 
     public func setToggleShortcut(_ shortcut: GlobalHotkey?) {
@@ -782,6 +811,7 @@ public final class FileShelfUtility: OrviosUtility {
         items = store.items
         displayEntries = store.displayEntries
         windowController.update(entries: displayEntries, allItems: items)
+        mirrorToSharedShelf()
         reconcileExpirationTimer()
 
         if autoHideIfBecameEmpty && store.isEmpty && configuration.autoHideWhenEmpty {
@@ -789,6 +819,91 @@ public final class FileShelfUtility: OrviosUtility {
         }
 
         onStateChange?()
+    }
+
+    // MARK: - Shared Shelf Sync (with the notch shelf)
+
+    private func startSharedShelfSync() {
+        // Push what this shelf already has (persisted items), then pull what the notch shelf has.
+        mirrorToSharedShelf()
+        if sharedShelfObserver == nil {
+            sharedShelfObserver = sharedShelf.observeChanges(excluding: sharedSourceID) { [weak self] in
+                self?.reconcileFromSharedShelf()
+            }
+        }
+        reconcileFromSharedShelf()
+    }
+
+    private func stopSharedShelfSync() {
+        if let observer = sharedShelfObserver {
+            NotificationCenter.default.removeObserver(observer)
+            sharedShelfObserver = nil
+        }
+    }
+
+    /// Pushes additions/removals of non-managed file references into `SharedShelfStore`.
+    /// Always records the new `mirroredPaths`; only pushes when the change originated here.
+    private func mirrorToSharedShelf() {
+        var urlsByPath: [String: URL] = [:]
+        for item in store.items where !item.isManagedTemporaryFile {
+            urlsByPath[item.normalizedFilePath] = item.fileURL
+        }
+        let newPaths = Set(urlsByPath.keys)
+        let oldPaths = mirroredPaths
+        mirroredPaths = newPaths
+
+        guard !isSyncingFromSharedStore, !suppressSharedShelfMirroring else { return }
+        let removed = oldPaths.subtracting(newPaths).map { URL(fileURLWithPath: $0) }
+        let added = newPaths.subtracting(oldPaths).compactMap { urlsByPath[$0] }
+        if !removed.isEmpty {
+            sharedShelf.removeFileURLs(removed, sourceID: sharedSourceID)
+        }
+        if !added.isEmpty {
+            sharedShelf.addFileURLs(added, sourceID: sharedSourceID)
+        }
+    }
+
+    /// Applies the notch shelf's file additions/removals to the staged items. Never shows the shelf window.
+    private func reconcileFromSharedShelf() {
+        guard isStarted, configuration.isEnabled, !isSyncingFromSharedStore else { return }
+        isSyncingFromSharedStore = true
+        defer { isSyncingFromSharedStore = false }
+
+        let hadItems = !store.isEmpty
+        let storePaths = sharedShelf.fileEntryPaths
+        var changed = false
+
+        // Removals: previously mirrored, non-managed items that are no longer in the shared store.
+        let staleIDs = Set(
+            store.items
+                .filter {
+                    !$0.isManagedTemporaryFile
+                        && mirroredPaths.contains($0.normalizedFilePath)
+                        && !storePaths.contains($0.normalizedFilePath)
+                }
+                .map(\.id)
+        )
+        if !staleIDs.isEmpty {
+            // Non-managed items never own temporary files, so the cleanup plan has nothing to delete.
+            changed = !store.removeItems(ids: staleIDs).isEmpty
+        }
+
+        // Additions: existing files in the shared store that aren't staged yet.
+        let stagedPaths = Set(store.items.map(\.normalizedFilePath))
+        let newItems = stagingManager.makeLocalShelfItems(
+            for: sharedShelf.resolveFileURLs(),
+            excludingPaths: stagedPaths,
+            // Files that arrive from the notch shelf don't get this shelf's expiry timer, which would
+            // otherwise silently remove them from the notch shelf as well.
+            autoExpireMinutes: 0
+        )
+        if !store.addItems(newItems, groupAsStack: false).isEmpty {
+            changed = true
+        }
+
+        guard changed else { return }
+        persistItemsToDisk()
+        syncStoreSnapshot(autoHideIfBecameEmpty: hadItems)
     }
 
     // MARK: - Configuration & Timers
@@ -812,6 +927,10 @@ public final class FileShelfUtility: OrviosUtility {
             windowController.hide()
             onStateChange?()
             return
+        }
+
+        if newValue.isEnabled && !oldValue.isEnabled && isStarted {
+            reconcileFromSharedShelf()
         }
 
         if newValue.autoExpireMinutes != oldValue.autoExpireMinutes {

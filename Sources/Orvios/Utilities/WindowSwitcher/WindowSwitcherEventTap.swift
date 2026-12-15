@@ -76,6 +76,9 @@ public final class WindowSwitcherEventTap {
             onTapRunningChanged: { [weak self] running in
                 self?.hubTapRunningChanged(running)
             },
+            onTapDisabled: { [weak self] in
+                self?.cancelActiveSession()
+            },
             handler: { [weak self] type, event in
                 self?.handleEvent(type: type, event: event) ?? .passThrough
             }
@@ -105,10 +108,16 @@ public final class WindowSwitcherEventTap {
             return
         }
         guard isRunning else { return }
+        isRunning = false
+        cancelActiveSession()
+    }
+
+    /// Cancels any open switcher session (tap lost or disabled by the system, so the modifier
+    /// release that would confirm it may never arrive).
+    private func cancelActiveSession() {
         let wasOpen = isSwitcherOpen
         isSwitcherOpen = false
         confirmOnModifierRelease = false
-        isRunning = false
         if wasOpen {
             onKeyCommand?(.cancel)
         }

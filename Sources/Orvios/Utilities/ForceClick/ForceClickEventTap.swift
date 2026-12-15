@@ -115,6 +115,9 @@ public final class ForceClickEventTap {
             onTapRunningChanged: { [weak self] running in
                 self?.hubTapRunningChanged(channel: .pointer, running: running)
             },
+            onTapDisabled: { [weak self] in
+                self?.resetPressTracking()
+            },
             handler: { [weak self] type, event in
                 self?.handleClickEvent(type: type, event: event) ?? .passThrough
             }
@@ -135,6 +138,9 @@ public final class ForceClickEventTap {
             passesSyntheticEvents: false,
             onTapRunningChanged: { [weak self] running in
                 self?.hubTapRunningChanged(channel: .gesture, running: running)
+            },
+            onTapDisabled: { [weak self] in
+                self?.resetPressTracking()
             },
             handler: { [weak self] type, event in
                 self?.handlePressureEvent(type: type, event: event) ?? .passThrough

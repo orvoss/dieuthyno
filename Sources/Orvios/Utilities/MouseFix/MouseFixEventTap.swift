@@ -177,6 +177,9 @@ public final class MouseFixEventTap {
                 onTapRunningChanged: { [weak self] running in
                     self?.hubTapRunningChanged(running)
                 },
+                onTapDisabled: { [weak self] in
+                    self?.resetAllState()
+                },
                 handler: { [weak self] type, event in
                     self?.handleScrollEvent(type: type, event: event) ?? .passThrough
                 }
@@ -212,6 +215,9 @@ public final class MouseFixEventTap {
                 passesSyntheticEvents: false,
                 onTapRunningChanged: { [weak self] running in
                     self?.hubTapRunningChanged(running)
+                },
+                onTapDisabled: { [weak self] in
+                    self?.resetAllState()
                 },
                 handler: { [weak self] type, event in
                     self?.handleButtonEvent(type: type, event: event) ?? .passThrough

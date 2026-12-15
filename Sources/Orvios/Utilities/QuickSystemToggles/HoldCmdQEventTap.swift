@@ -73,6 +73,9 @@ public final class HoldCmdQEventTap {
             onTapRunningChanged: { [weak self] running in
                 self?.hubTapRunningChanged(running)
             },
+            onTapDisabled: { [weak self] in
+                self?.cancelActiveHold(notify: true)
+            },
             handler: { [weak self] type, event in
                 self?.handleEvent(type: type, event: event) ?? .passThrough
             }

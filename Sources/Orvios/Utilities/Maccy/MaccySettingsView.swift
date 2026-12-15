@@ -1,9 +1,11 @@
 import AppKit
 import OrviosCore
+import OrviosNotch
 import SwiftUI
 
 public struct MaccySettingsView: View {
     @Bindable var utility: MaccyUtility
+    @State private var notchClipboardEnabled = OrviosManager.shared.isNotchClipboardEnabled
 
     public init(utility: MaccyUtility) {
         self.utility = utility
@@ -13,14 +15,58 @@ public struct MaccySettingsView: View {
         Form {
             headerSection
             statusSection
+            notchClipboardSection
             triggeringSection
             menuBarSection
             permissionsSection
         }
         .formStyle(.grouped)
         .onAppear {
+            notchClipboardEnabled = OrviosManager.shared.isNotchClipboardEnabled
             utility.refreshPermissions()
         }
+    }
+
+    // MARK: - Notch Clipboard
+
+    private var notchClipboardSection: some View {
+        Section {
+            Toggle(isOn: Binding(
+                get: { notchClipboardEnabled },
+                set: { newValue in
+                    notchClipboardEnabled = newValue
+                    OrviosManager.shared.isNotchClipboardEnabled = newValue
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show Clipboard History in Notch")
+                    Text("Adds a Clipboard tab to the Notch with your recent Maccy entries.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack {
+                Text("Item count, shortcut, and database options live in the Notch's Clipboard settings.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Open Notch Clipboard Settings…") {
+                    NotchHostActions.shared.openSettings?(.clipboard)
+                }
+                .controlSize(.small)
+            }
+        } header: {
+            Text("Notch Clipboard")
+        }
+    }
+
+    private var privacyNote: String {
+        if notchClipboardEnabled {
+            return "Notch Clipboard is on: orvios reads Maccy's local SQLite history database on this Mac, in read-only mode, to show your recent clipboard entries inside the Notch. Nothing leaves your Mac, and orvios never changes or stores a copy of your history."
+        }
+        return "Notch Clipboard is off: orvios only presses Maccy's shortcut and reads Maccy's preference file to find it. It does not read your clipboard history."
     }
 
     // MARK: - Header
@@ -33,9 +79,10 @@ public struct MaccySettingsView: View {
             tint: headerTint,
             isEnabled: $utility.isEnabled
         ) {
-            Text("Opens your existing Maccy clipboard history from orvios. orvios never reads or stores your clipboard itself.")
+            Text(privacyNote)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -146,6 +146,9 @@ public final class HyperKeyEventTap {
             onTapRunningChanged: { [weak self] running in
                 self?.hubTapRunningChanged(running)
             },
+            onTapDisabled: { [weak self] in
+                self?.resetState()
+            },
             handler: { [weak self] type, event in
                 self?.handleEvent(type: type, event: event) ?? .passThrough
             }

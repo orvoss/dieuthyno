@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import IOKit
-import IOKit.ps
 import Observation
 import OrviosCore
 import SwiftUI
@@ -10,6 +9,7 @@ import SwiftUI
 @Observable
 public final class USBCableUtility: OrviosUtility {
     private static let configStorageKey = "orvios.usbCable.configuration"
+    private nonisolated static let powerSubscriberID = "usb-cable"
 
     public let descriptor = UtilityDescriptor(
         id: "usb-cable",
@@ -65,7 +65,7 @@ public final class USBCableUtility: OrviosUtility {
     @ObservationIgnored
     private nonisolated(unsafe) var didWakeObserver: NSObjectProtocol?
     @ObservationIgnored
-    private nonisolated(unsafe) var powerSourceRunLoopSource: CFRunLoopSource?
+    private nonisolated(unsafe) var isPowerSourceSubscribed: Bool = false
     @ObservationIgnored
     private nonisolated(unsafe) var ioNotifyPort: IONotificationPortRef?
     @ObservationIgnored
@@ -202,8 +202,10 @@ public final class USBCableUtility: OrviosUtility {
         if let didWakeObserver {
             center.removeObserver(didWakeObserver)
         }
-        if let powerSourceRunLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), powerSourceRunLoopSource, .commonModes)
+        if isPowerSourceSubscribed {
+            Task { @MainActor in
+                PowerHardwareMonitor.shared.unsubscribe(id: Self.powerSubscriberID)
+            }
         }
         for iterator in ioNotificationIterators where iterator != 0 {
             IOObjectRelease(iterator)
@@ -476,10 +478,7 @@ public final class USBCableUtility: OrviosUtility {
         debounceRefreshTask?.cancel()
         debounceRefreshTask = nil
 
-        if let source = powerSourceRunLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            powerSourceRunLoopSource = nil
-        }
+        removePowerSourceObserver()
 
         for iterator in ioNotificationIterators where iterator != 0 {
             IOObjectRelease(iterator)
@@ -492,20 +491,20 @@ public final class USBCableUtility: OrviosUtility {
         }
     }
 
+    /// Subscribes to the shared `PowerHardwareMonitor` IOPS notification so AC / charger changes
+    /// trigger a debounced USB-C port refresh without a utility-owned run-loop source.
     private func installPowerSourceObserver() {
-        guard powerSourceRunLoopSource == nil else { return }
-        let context = Unmanaged.passUnretained(self).toOpaque()
-        let callback: IOPowerSourceCallbackType = { rawContext in
-            guard let rawContext else { return }
-            let utility = Unmanaged<USBCableUtility>.fromOpaque(rawContext).takeUnretainedValue()
-            Task { @MainActor [weak utility] in
-                utility?.scheduleDebouncedHardwareRefresh(delayMilliseconds: 250)
-            }
+        guard !isPowerSourceSubscribed else { return }
+        isPowerSourceSubscribed = true
+        PowerHardwareMonitor.shared.subscribe(id: Self.powerSubscriberID, deliverInitial: false) { [weak self] _ in
+            self?.scheduleDebouncedHardwareRefresh(delayMilliseconds: 250)
         }
-        guard let unmanaged = IOPSNotificationCreateRunLoopSource(callback, context) else { return }
-        let source = unmanaged.takeRetainedValue()
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        powerSourceRunLoopSource = source
+    }
+
+    private func removePowerSourceObserver() {
+        guard isPowerSourceSubscribed else { return }
+        isPowerSourceSubscribed = false
+        PowerHardwareMonitor.shared.unsubscribe(id: Self.powerSubscriberID)
     }
 
     private func installIOKitPortObservers() {

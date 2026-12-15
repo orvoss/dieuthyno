@@ -1,5 +1,6 @@
 import AppKit
 import OrviosCore
+import OrviosNotch
 import SwiftUI
 
 public struct USBCablePopoverView: View {
@@ -7,6 +8,10 @@ public struct USBCablePopoverView: View {
     let openSettings: () -> Void
 
     @State private var expandedPortIDs: Set<String> = []
+    @State private var chargeLimitConfiguration = BatteryLimitConfiguration()
+
+    private static let chargeLimitUtilityID = "battery-charge-limit"
+    private static let chargeLimitStorageKey = "orvios.utility.batteryLimit.configuration"
 
     public init(utility: USBCableUtility, openSettings: @escaping () -> Void) {
         self.utility = utility
@@ -42,6 +47,10 @@ public struct USBCablePopoverView: View {
                         significantEnergySection
                     }
 
+                    if PowerHardwareMonitor.shared.snapshot.hasBattery {
+                        chargeLimitCrossLinkCard
+                    }
+
                     if !snapshot.isAppleSilicon {
                         intelNoticeBanner
                     }
@@ -57,6 +66,10 @@ public struct USBCablePopoverView: View {
         )
         .onAppear {
             utility.setPopoverVisible(true)
+            reloadChargeLimitConfiguration()
+        }
+        .onChange(of: utility.latestSnapshot?.timestamp) { _, _ in
+            reloadChargeLimitConfiguration()
         }
         .onDisappear {
             utility.setPopoverVisible(false)
@@ -270,6 +283,61 @@ public struct USBCablePopoverView: View {
             if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") {
                 NSWorkspace.shared.open(url)
             }
+        }
+    }
+
+    // MARK: - Charge Limit Cross-Link
+
+    private var chargeLimitHint: String {
+        chargeLimitConfiguration.isEnabled
+            ? "Charging held at \(chargeLimitConfiguration.limitPercent)%"
+            : "Off. Cap charging to extend battery lifespan"
+    }
+
+    private var chargeLimitCrossLinkCard: some View {
+        let isEnabled = chargeLimitConfiguration.isEnabled
+        let tint: Color = isEnabled ? .green : .secondary
+
+        return OrviosCard(horizontalPadding: 10, verticalPadding: 8, cornerRadius: OrviosMetrics.tileCornerRadius) {
+            HStack(spacing: 8) {
+                Image(systemName: isEnabled ? "bolt.batteryblock.fill" : "bolt.batteryblock")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 24, height: 24)
+                    .background(
+                        Circle()
+                            .fill(OrviosSurface.iconBadgeFill(tint))
+                    )
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Battery Charge Limit")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text(chargeLimitHint)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                Button("Open Charge Limit…") {
+                    NotchHostActions.shared.openOrviosUtilitySettings?(Self.chargeLimitUtilityID)
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 10.5))
+                .help("Open Battery Charge Limit settings")
+            }
+        }
+    }
+
+    private func reloadChargeLimitConfiguration() {
+        let store = CodableDefaultsStore<BatteryLimitConfiguration>(
+            key: Self.chargeLimitStorageKey,
+            category: "USBCable"
+        )
+        let loaded = store.load(default: BatteryLimitConfiguration())
+        if loaded != chargeLimitConfiguration {
+            chargeLimitConfiguration = loaded
         }
     }
 

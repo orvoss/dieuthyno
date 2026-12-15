@@ -6,13 +6,17 @@
 
 import Foundation
 import AppKit
+import OrviosCore
 
 @MainActor
 final class ShelfStateViewModel: ObservableObject {
     static let shared = ShelfStateViewModel()
 
     @Published private(set) var items: [ShelfItem] = [] {
-        didSet { scheduleSave() }
+        didSet {
+            scheduleSave()
+            mirrorFilesToSharedStore()
+        }
     }
 
     @Published var isLoading: Bool = false
@@ -29,8 +33,25 @@ final class ShelfStateViewModel: ObservableObject {
     private let persistenceQueue = DispatchQueue(label: "boringNotch.shelf.persistence", qos: .utility)
     private var hasPendingSave = false
 
+    // Sync with the floating cursor shelf (see `SharedShelfStore`).
+    private let sharedShelf = SharedShelfStore.shared
+    private let sharedSourceID = SharedShelfSourceID.notchShelf
+    /// Set while applying changes that came *from* the shared store, so they are never mirrored back.
+    private var isSyncingFromSharedStore = false
+    /// Last known standardized path for every mirrored file item. Lets removals be pushed to the shared store
+    /// even after the file (or its bookmark) is gone.
+    private var mirroredPathByItemID: [ShelfItem.ID: String] = [:]
+    private var sharedStoreObserver: NSObjectProtocol?
+
     private init() {
         items = ShelfPersistenceService.shared.load()
+
+        // `didSet` does not run inside init: push the persisted files, then pull whatever the floating shelf has.
+        mirrorFilesToSharedStore()
+        reconcileFromSharedStore()
+        sharedStoreObserver = sharedShelf.observeChanges(excluding: sharedSourceID) { [weak self] in
+            self?.reconcileFromSharedStore()
+        }
 
         // Don't lose a change that is still inside the debounce window when quitting.
         NotificationCenter.default.addObserver(
@@ -199,5 +220,90 @@ final class ShelfStateViewModel: ObservableObject {
             if let u = resolveFileURL(for: it) { urls.append(u) }
         }
         return urls
+    }
+
+    // MARK: - Shared shelf sync
+
+    /// Only permanent file references are shared. `.text`/`.link` items and notch-owned temporary files
+    /// (`isTemporary`, deleted by the notch on removal) stay notch-only.
+    private func isSharableFile(_ item: ShelfItem) -> Bool {
+        if case .file = item.kind { return !item.isTemporary }
+        return false
+    }
+
+    /// Pushes file additions/removals made in the notch shelf into `SharedShelfStore`.
+    /// Also keeps `mirroredPathByItemID` current when called during a sync from the store (without pushing).
+    private func mirrorFilesToSharedStore() {
+        var current: [ShelfItem.ID: String] = [:]
+        var urlsByPath: [String: URL] = [:]
+        for item in items where isSharableFile(item) {
+            guard case .file(let bookmark) = item.kind else { continue }
+            if let url = ShelfBookmarkResolutionCache.shared.resolve(bookmark).url?.standardizedFileURL {
+                current[item.id] = url.path
+                urlsByPath[url.path] = url
+            } else if let previous = mirroredPathByItemID[item.id] {
+                // Unresolvable right now (moved/deleted): keep its last known path rather than treating it as removed.
+                current[item.id] = previous
+            }
+        }
+
+        let oldPaths = Set(mirroredPathByItemID.values)
+        let newPaths = Set(current.values)
+        mirroredPathByItemID = current
+
+        guard !isSyncingFromSharedStore else { return }
+        let removed = oldPaths.subtracting(newPaths).map { URL(fileURLWithPath: $0) }
+        let added = newPaths.subtracting(oldPaths).compactMap { urlsByPath[$0] }
+        if !removed.isEmpty {
+            sharedShelf.removeFileURLs(removed, sourceID: sharedSourceID)
+        }
+        if !added.isEmpty {
+            sharedShelf.addFileURLs(added, sourceID: sharedSourceID)
+        }
+    }
+
+    /// Applies the floating shelf's file additions/removals to `items` without touching `.text`/`.link` items
+    /// or file items that were never shared, and without duplicating files that are already on the notch shelf.
+    private func reconcileFromSharedStore() {
+        guard !isSyncingFromSharedStore else { return }
+        isSyncingFromSharedStore = true
+        defer { isSyncingFromSharedStore = false }
+
+        let storePaths = sharedShelf.fileEntryPaths
+        var updated = items
+        var changed = false
+
+        // Removals: mirrored file items whose path is no longer in the shared store.
+        let staleIDs = Set(items.compactMap { item -> ShelfItem.ID? in
+            guard isSharableFile(item),
+                  let path = mirroredPathByItemID[item.id],
+                  !storePaths.contains(path)
+            else { return nil }
+            return item.id
+        })
+        if !staleIDs.isEmpty {
+            for item in items where staleIDs.contains(item.id) {
+                if case .file(let bookmark) = item.kind {
+                    ShelfBookmarkResolutionCache.shared.invalidate(bookmark: bookmark)
+                }
+            }
+            updated.removeAll { staleIDs.contains($0.id) }
+            changed = true
+        }
+
+        // Additions: existing files in the store that the notch shelf doesn't have yet.
+        var seen = Set(updated.map { $0.identityKey })
+        for url in sharedShelf.resolveFileURLs() {
+            // Same key format as `ShelfItem.identityKey`, checked before paying for a new bookmark.
+            guard seen.insert("file://" + url.standardizedFileURL.path).inserted,
+                  let bookmark = try? Bookmark(url: url)
+            else { continue }
+            updated.append(ShelfItem(kind: .file(bookmark: bookmark.data), isTemporary: false))
+            changed = true
+        }
+
+        if changed {
+            items = updated
+        }
     }
 }

@@ -70,6 +70,21 @@ final class FileShelfStagingManager {
         )
     }
 
+    /// Builds local reference items for files synced in from the shared shelf, skipping URLs whose standardized
+    /// path is in `excludingPaths` (already staged) and files that no longer exist.
+    func makeLocalShelfItems(
+        for urls: [URL],
+        excludingPaths: Set<String>,
+        autoExpireMinutes: Int,
+        now: Date = Date()
+    ) -> [ShelfItem] {
+        var seen = excludingPaths
+        return urls.compactMap { url in
+            guard seen.insert(url.standardizedFileURL.path).inserted else { return nil }
+            return makeLocalShelfItem(for: url, autoExpireMinutes: autoExpireMinutes, now: now)
+        }
+    }
+
     // MARK: - Transient Drops (Materialized in Managed Staging Directory)
 
     /// Writes dragged raw image data (PNG or TIFF) into the managed staging folder.

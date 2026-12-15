@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import OrviosCore
+import OrviosNotch
 import SwiftUI
 
 /// Surfaces the Maccy clipboard manager inside orvios: one tile / pinned menu bar icon / hotkey
@@ -123,7 +124,7 @@ public final class MaccyUtility: OrviosUtility {
     }
 
     public var directActionLabel: String? {
-        (isEnabled && isInstalled) ? "Open" : nil
+        (isEnabled && (isInstalled || OrviosManager.shared.isNotchClipboardEnabled)) ? "Open" : nil
     }
 
     public var isBusy: Bool { isBusyWithMaccy }
@@ -241,6 +242,16 @@ public final class MaccyUtility: OrviosUtility {
 
     public func performDirectAction() {
         openMaccyHistory()
+    }
+
+    /// Notch-hub tile action: opens the Notch's Clipboard tab when Notch Clipboard is on and the
+    /// Notch is running, otherwise falls back to Maccy's own popup.
+    public func performBridgeDirectAction() {
+        if OrviosManager.shared.isNotchClipboardEnabled && NotchController.shared.isRunning {
+            NotchController.shared.openNotch(tab: .clipboard)
+        } else {
+            performDirectAction()
+        }
     }
 
     /// Dismisses the orvios popover and opens Maccy's history popup.
