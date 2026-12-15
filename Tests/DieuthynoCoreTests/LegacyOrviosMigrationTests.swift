@@ -123,6 +123,7 @@ final class LegacyOrviosMigrationTests: XCTestCase {
         let result = LegacyOrviosMigration.migrate(
             sourceDomain: legacyDomain,
             into: defaults,
+            targetDomainName: suiteName,
             legacyAppSupportURL: legacyAppSupport,
             currentAppSupportURL: currentAppSupport,
             legacyCacheURL: legacyCache,
@@ -177,6 +178,7 @@ final class LegacyOrviosMigrationTests: XCTestCase {
         let secondResult = LegacyOrviosMigration.migrate(
             sourceDomain: ["anotherKey": true],
             into: defaults,
+            targetDomainName: suiteName,
             legacyAppSupportURL: legacyAppSupport,
             currentAppSupportURL: currentAppSupport,
             legacyCacheURL: legacyCache,

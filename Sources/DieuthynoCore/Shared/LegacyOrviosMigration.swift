@@ -90,9 +90,16 @@ public enum LegacyOrviosMigration {
     @discardableResult
     public static func migrateIfNeeded(
         target: UserDefaults = .standard,
+        targetDomainName: String? = Bundle.main.bundleIdentifier ?? LegacyOrviosMigration.currentBundleIdentifier,
         fileManager: FileManager = .default
     ) -> MigrationResult {
-        guard !target.bool(forKey: migrationFlagKey) else {
+        let alreadyMigrated: Bool
+        if let targetDomainName {
+            alreadyMigrated = (target.persistentDomain(forName: targetDomainName)?[migrationFlagKey] as? Bool) == true
+        } else {
+            alreadyMigrated = target.bool(forKey: migrationFlagKey)
+        }
+        guard !alreadyMigrated else {
             return MigrationResult(defaultsMigrated: 0, filesMigrated: 0, cacheMigrated: false)
         }
 
@@ -109,6 +116,7 @@ public enum LegacyOrviosMigration {
         let result = migrate(
             sourceDomain: legacyDomain,
             into: target,
+            targetDomainName: targetDomainName,
             legacyAppSupportURL: legacyAppSupportURL,
             currentAppSupportURL: currentAppSupportURL,
             legacyCacheURL: legacyCacheURL,
@@ -130,6 +138,7 @@ public enum LegacyOrviosMigration {
     public static func migrate(
         sourceDomain: [String: Any],
         into target: UserDefaults,
+        targetDomainName: String? = nil,
         legacyAppSupportURL: URL?,
         currentAppSupportURL: URL?,
         legacyCacheURL: URL?,
@@ -137,11 +146,17 @@ public enum LegacyOrviosMigration {
         fileManager: FileManager = .default,
         flagKey: String = migrationFlagKey
     ) -> MigrationResult {
-        guard !target.bool(forKey: flagKey) else {
+        let existingDomain = targetDomainName.map { target.persistentDomain(forName: $0) ?? [:] }
+        let alreadyMigrated = existingDomain.map { ($0[flagKey] as? Bool) == true } ?? target.bool(forKey: flagKey)
+        guard !alreadyMigrated else {
             return MigrationResult(defaultsMigrated: 0, filesMigrated: 0, cacheMigrated: false)
         }
 
-        let defaultsMigrated = migrateDefaults(sourceDomain: sourceDomain, into: target)
+        let defaultsMigrated = migrateDefaults(
+            sourceDomain: sourceDomain,
+            into: target,
+            existingKeys: existingDomain.map { Set($0.keys) }
+        )
 
         let filesMigrated: Int
         if let legacyAppSupportURL, let currentAppSupportURL {
@@ -178,13 +193,20 @@ public enum LegacyOrviosMigration {
 
     private static func migrateDefaults(
         sourceDomain: [String: Any],
-        into target: UserDefaults
+        into target: UserDefaults,
+        existingKeys: Set<String>?
     ) -> Int {
         var migratedCount = 0
+        var writtenKeys = existingKeys ?? []
         for (legacyKey, value) in sourceDomain {
             guard let destinationKey = mappedKey(for: legacyKey) else { continue }
-            guard target.object(forKey: destinationKey) == nil else { continue }
+            if existingKeys != nil {
+                guard !writtenKeys.contains(destinationKey) else { continue }
+            } else {
+                guard target.object(forKey: destinationKey) == nil else { continue }
+            }
             target.set(value, forKey: destinationKey)
+            writtenKeys.insert(destinationKey)
             migratedCount += 1
         }
         return migratedCount
