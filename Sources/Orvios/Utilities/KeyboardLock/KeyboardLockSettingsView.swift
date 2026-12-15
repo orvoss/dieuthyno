@@ -29,27 +29,19 @@ public struct KeyboardLockSettingsView: View {
     // MARK: - Header
 
     private var headerSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(headerTint.opacity(0.16))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: utility.menuBarSymbolName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(headerTint)
-                }
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        ) {
+            HStack {
+                Text("Blocks keystrokes, modifier keys, and media/brightness/volume keys while leaving your mouse and trackpad active. Zero background overhead when unlocked.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(utility.descriptor.name)
-                        .font(.headline)
-                    Text(utility.statusLine)
-                        .font(.subheadline)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
+                Spacer(minLength: 8)
 
                 if utility.isLocked {
                     Button {
@@ -70,16 +62,7 @@ public struct KeyboardLockSettingsView: View {
                     .controlSize(.small)
                     .disabled(!utility.isEnabled || !utility.permissionManager.isTrusted)
                 }
-
-                Toggle("Active", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
             }
-            .padding(.vertical, 2)
-
-            Text("Blocks keystrokes, modifier keys, and media/brightness/volume keys while leaving your mouse and trackpad active. Zero background overhead when unlocked.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -87,54 +70,13 @@ public struct KeyboardLockSettingsView: View {
 
     private var permissionSection: some View {
         Section("Accessibility Permission") {
-            if !utility.permissionManager.isTrusted {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(
-                        utility.permissionManager.didUpdateSinceLastTrust
-                            ? "macOS kept a stale Accessibility entry from a previous build. Reset and grant access to enable Keyboard Clean Lock."
-                            : "Accessibility permission is required so orvios can suppress keyboard events while locked."
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-
-                    if let resetError = utility.permissionManager.lastResetError {
-                        Text(resetError)
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-
-                    HStack(spacing: 8) {
-                        let isResetting = utility.permissionManager.isResettingPermission
-                        let primaryTitle = utility.permissionManager.didUpdateSinceLastTrust
-                            ? (isResetting ? "Resetting…" : "Reset & Grant")
-                            : "Grant Access"
-
-                        Button(primaryTitle) {
-                            utility.requestAccessibilityPermission()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-
-                        if !utility.permissionManager.didUpdateSinceLastTrust {
-                            Button(isResetting ? "Resetting…" : "Reset Entry") {
-                                utility.resetAndRequestAccessibilityPermission()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(isResetting)
-                        }
-
-                        Button("Check") {
-                            utility.refreshPermissions()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-                    }
-                }
-                .padding(.vertical, 2)
-            }
+            AccessibilityPermissionRow(
+                permissionManager: utility.permissionManager,
+                grantedDetail: "orvios can suppress keyboard events while locked.",
+                deniedDetail: "Accessibility permission is required so orvios can suppress keyboard events while locked.",
+                onGrant: { utility.requestAccessibilityPermission() },
+                onReset: { utility.resetAndRequestAccessibilityPermission() }
+            )
 
             if let errorMessage = utility.lastErrorMessage {
                 Text(errorMessage)

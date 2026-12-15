@@ -5,9 +5,6 @@ import UniformTypeIdentifiers
 
 public struct ForceClickSettingsView: View {
     @Bindable var utility: ForceClickUtility
-    @State private var manualBundleID: String = ""
-    @State private var appMetadataCache: [String: CachedAppMetadata] = [:]
-
     public init(utility: ForceClickUtility) {
         self.utility = utility
     }
@@ -24,66 +21,24 @@ public struct ForceClickSettingsView: View {
         .formStyle(.grouped)
         .onAppear {
             utility.refreshPermissions()
-            refreshAppMetadataCache()
-        }
-        .onChange(of: utility.configuration.excludedBundleIdentifiers) { _, _ in
-            refreshAppMetadataCache()
         }
     }
 
     private var statusSection: some View {
-        Section {
-            Toggle("Enable Force Click → Middle Click", isOn: $utility.isEnabled)
-
-            HStack {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Accessibility Permission")
-                        Text(accessibilityStatusSubtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        if let resetError = utility.permissionManager.lastResetError {
-                            Text(resetError)
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                } icon: {
-                    Image(systemName: utility.permissionManager.isTrusted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                        .foregroundStyle(utility.permissionManager.isTrusted ? .green : .orange)
-                }
-
-                Spacer()
-
-                if !utility.permissionManager.isTrusted {
-                    let isResetting = utility.permissionManager.isResettingPermission
-                    let primaryTitle = utility.permissionManager.didUpdateSinceLastTrust
-                        ? (isResetting ? "Resetting…" : "Reset & Grant")
-                        : "Grant Access"
-
-                    HStack(spacing: 6) {
-                        Button(primaryTitle) {
-                            utility.requestAccessibilityPermission()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-
-                        if !utility.permissionManager.didUpdateSinceLastTrust {
-                            Button(isResetting ? "Resetting…" : "Reset Entry") {
-                                utility.resetAndRequestAccessibilityPermission()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(isResetting)
-                        }
-                    }
-                } else {
-                    Text("Granted")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                }
-            }
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: "Force Click → Middle Click",
+            symbolName: utility.descriptor.symbolName,
+            tint: utility.isEnabled ? .accentColor : .secondary,
+            isEnabled: $utility.isEnabled
+        ) {
+            AccessibilityPermissionRow(
+                permissionManager: utility.permissionManager,
+                grantedDetail: "Granted — orvios can translate trackpad Force Clicks.",
+                deniedDetail: "Required to detect Force Clicks and send middle clicks.",
+                onGrant: { utility.requestAccessibilityPermission() },
+                onReset: { utility.resetAndRequestAccessibilityPermission() }
+            )
 
             if utility.permissionManager.isSystemForceClickSuppressed {
                 HStack {
@@ -105,19 +60,7 @@ public struct ForceClickSettingsView: View {
                     .controlSize(.small)
                 }
             }
-        } header: {
-            Text("Force Click")
         }
-    }
-
-    private var accessibilityStatusSubtitle: String {
-        if utility.permissionManager.isTrusted {
-            return "Granted — orvios can translate trackpad Force Clicks."
-        }
-        if utility.permissionManager.didUpdateSinceLastTrust {
-            return "macOS kept a stale Accessibility entry from a previous build. Click Reset & Grant (requires admin authorization) to clear it and re-enable orvios."
-        }
-        return "Required to detect Force Clicks and send middle clicks. If already toggled on in Settings, click Reset Entry."
     }
 
     private var behaviorSection: some View {
@@ -167,26 +110,17 @@ public struct ForceClickSettingsView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Drag Tolerance")
-                    Spacer()
-                    Text("\(Int(utility.configuration.dragTolerancePoints.rounded())) pt")
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                Slider(
-                    value: Binding(
-                        get: { utility.configuration.dragTolerancePoints },
-                        set: { utility.configuration.setDragTolerance($0) }
-                    ),
-                    in: ForceClickConfiguration.minDragTolerancePoints...ForceClickConfiguration.maxDragTolerancePoints,
-                    step: 1
-                )
-                Text("Allows tiny finger movement during a hard press while ignoring intentional drags.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            LabeledSliderRow(
+                "Drag Tolerance",
+                valueText: "\(Int(utility.configuration.dragTolerancePoints.rounded())) pt",
+                value: Binding(
+                    get: { utility.configuration.dragTolerancePoints },
+                    set: { utility.configuration.setDragTolerance($0) }
+                ),
+                in: ForceClickConfiguration.minDragTolerancePoints...ForceClickConfiguration.maxDragTolerancePoints,
+                step: 1,
+                subtitle: "Allows tiny finger movement during a hard press while ignoring intentional drags."
+            )
         }
         .disabled(!utility.isEnabled)
     }
@@ -220,86 +154,15 @@ public struct ForceClickSettingsView: View {
     }
 
     private var excludedAppsSection: some View {
-        Section {
-            if utility.configuration.excludedBundleIdentifiers.isEmpty {
-                Text("No excluded applications. Force Click middle-click is active everywhere.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(utility.configuration.excludedBundleIdentifiers, id: \.self) { bundleID in
-                    let meta = appMetadataCache[bundleID]
-                    HStack(spacing: 10) {
-                        if let icon = meta?.icon {
-                            Image(nsImage: icon)
-                                .resizable()
-                                .frame(width: 20, height: 20)
-                        } else {
-                            Image(systemName: "app.dashed")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 20, height: 20)
-                        }
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(meta?.displayName ?? bundleID)
-                                .font(.body)
-                            Text(bundleID)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(role: .destructive) {
-                            utility.removeExcludedBundle(bundleID)
-                        } label: {
-                            Image(systemName: "minus.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Remove exclusion")
-                    }
-                }
-            }
-
-            HStack(spacing: 8) {
-                Button("Choose App…") {
-                    chooseApplicationToExclude()
-                }
-                .controlSize(.small)
-
-                Menu("Running App") {
-                    let apps = runningRegularApps()
-                    if apps.isEmpty {
-                        Text("No running apps available")
-                    } else {
-                        ForEach(apps) { item in
-                            Button(item.name) {
-                                utility.addExcludedBundle(item.bundleID)
-                            }
-                            .disabled(utility.configuration.isBundleExcluded(item.bundleID))
-                        }
-                    }
-                }
-                .controlSize(.small)
-
-                TextField("Or bundle ID (e.g. com.apple.Preview)", text: $manualBundleID)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit {
-                        addManualBundleID()
-                    }
-
-                Button("Add") {
-                    addManualBundleID()
-                }
-                .disabled(manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .controlSize(.small)
-            }
-        } header: {
-            Text("Excluded Applications")
-        } footer: {
-            Text("Native macOS Force Click (Look Up, Quick Look, pressure controls) stays untouched in excluded apps.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
+        AppExclusionListSection(
+            emptyMessage: "No excluded applications. Force Click middle-click is active everywhere.",
+            footerText: "Native macOS Force Click (Look Up, Quick Look, pressure controls) stays untouched in excluded apps.",
+            choosePanelTitle: "Choose Application to Exclude",
+            removeTooltip: "Remove exclusion",
+            bundleIdentifiers: utility.configuration.excludedBundleIdentifiers,
+            onAdd: { utility.addExcludedBundle($0) },
+            onRemove: { utility.removeExcludedBundle($0) }
+        )
     }
 
     private var diagnosticsSection: some View {
@@ -331,91 +194,6 @@ public struct ForceClickSettingsView: View {
 
             ForceClickTestPadSection()
         }
-    }
-
-    private func addManualBundleID() {
-        let trimmed = manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        utility.addExcludedBundle(trimmed)
-        manualBundleID = ""
-    }
-
-    private func chooseApplicationToExclude() {
-        let panel = NSOpenPanel()
-        panel.title = "Choose Application to Exclude"
-        panel.prompt = "Exclude"
-        panel.allowedContentTypes = [.application]
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-
-        guard panel.runModal() == .OK else { return }
-        for url in panel.urls {
-            if let bundleID = Bundle(url: url)?.bundleIdentifier, !bundleID.isEmpty {
-                utility.addExcludedBundle(bundleID)
-            }
-        }
-    }
-
-    private func refreshAppMetadataCache() {
-        let currentIDs = Set(utility.configuration.excludedBundleIdentifiers)
-        appMetadataCache = appMetadataCache.filter { currentIDs.contains($0.key) }
-
-        for bundleID in currentIDs where appMetadataCache[bundleID] == nil {
-            if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-                let bundle = Bundle(url: appURL)
-                let name = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
-                    ?? (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String)
-                    ?? appURL.deletingPathExtension().lastPathComponent
-                let icon = NSWorkspace.shared.icon(forFile: appURL.path)
-                appMetadataCache[bundleID] = CachedAppMetadata(displayName: name, icon: icon)
-            } else {
-                appMetadataCache[bundleID] = CachedAppMetadata(displayName: bundleID, icon: nil)
-            }
-        }
-    }
-
-    private struct CachedAppMetadata {
-        let displayName: String
-        let icon: NSImage?
-    }
-
-    private struct RunningAppItem: Identifiable {
-        let name: String
-        let bundleID: String
-        var id: String { bundleID }
-    }
-
-    private func runningRegularApps() -> [RunningAppItem] {
-        let ownBundleID = Bundle.main.bundleIdentifier
-        var seen = Set<String>()
-        return NSWorkspace.shared.runningApplications
-            .filter { app in
-                if app.activationPolicy == .regular {
-                    return true
-                }
-                // Also include menu-bar-only apps installed in Applications folders (e.g. screenshot tools).
-                guard app.activationPolicy == .accessory,
-                      let path = app.bundleURL?.path
-                else {
-                    return false
-                }
-                return path.hasPrefix("/Applications/")
-                    || path.contains("/Applications/")
-                    || path.hasPrefix("/System/Applications/")
-            }
-            .compactMap { app -> RunningAppItem? in
-                guard let bundleID = app.bundleIdentifier,
-                      bundleID != ownBundleID,
-                      seen.insert(bundleID).inserted
-                else {
-                    return nil
-                }
-                let name = app.localizedName ?? bundleID
-                return RunningAppItem(name: name, bundleID: bundleID)
-            }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }
 

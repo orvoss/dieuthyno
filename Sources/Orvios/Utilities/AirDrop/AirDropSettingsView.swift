@@ -11,9 +11,18 @@ public struct AirDropSettingsView: View {
     public var body: some View {
         Form {
             headerSection
-            UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
+            UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name) {
+                Picker("Menu Bar Display", selection: $utility.configuration.menuBarStyle) {
+                    ForEach(AirDropMenuBarStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .disabled(!utility.isEnabled)
+                Text("Applies when AirDrop is pinned to the macOS menu bar.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             privacySection
-            menuBarSection
             shortcutsSection
             systemSection
         }
@@ -26,33 +35,13 @@ public struct AirDropSettingsView: View {
     // MARK: - Sections
 
     private var headerSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(headerTint.opacity(0.16))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: utility.menuBarSymbolName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(headerTint)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(utility.descriptor.name)
-                        .font(.headline)
-                    Text(utility.statusLine)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Toggle("Enabled", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-            .padding(.vertical, 2)
-        }
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        )
     }
 
     private var privacySection: some View {
@@ -85,20 +74,6 @@ public struct AirDropSettingsView: View {
                 isOn: $utility.configuration.revertEveryoneOnSleep
             )
             Text("Ensures your Mac does not wake up later still discoverable by Everyone.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .disabled(!utility.isEnabled)
-    }
-
-    private var menuBarSection: some View {
-        Section("Menu Bar Display") {
-            Picker("Menu Bar Style", selection: $utility.configuration.menuBarStyle) {
-                ForEach(AirDropMenuBarStyle.allCases) { style in
-                    Text(style.displayName).tag(style)
-                }
-            }
-            Text("Applies when AirDrop is pinned to the macOS menu bar.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

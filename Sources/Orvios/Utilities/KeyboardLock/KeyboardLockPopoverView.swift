@@ -11,66 +11,47 @@ public struct KeyboardLockPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            content: {
+                VStack(alignment: .leading, spacing: OrviosMetrics.popoverSectionSpacing) {
+                    statusBanner
 
-            statusBanner
+                    primaryLockSection
 
-            Divider()
-                .opacity(0.6)
+                    autoUnlockSection
 
-            primaryLockSection
+                    scopeSection
 
-            autoUnlockSection
+                    if utility.configuration.showHardwareKeyNote {
+                        hardwareKeyNote
+                    }
 
-            scopeSection
-
-            if utility.configuration.showHardwareKeyNote {
-                hardwareKeyNote
+                    footerNotes
+                }
+            },
+            footerLeading: {
+                if let shortcut = utility.configuration.toggleHotkey {
+                    Text(shortcut.displayString)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        )
+                }
             }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 288)
+        )
         .onAppear {
             utility.refreshPermissions()
             utility.refreshHardwareSnapshot()
-        }
-    }
-
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.menuBarSymbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
         }
     }
 
@@ -80,84 +61,25 @@ public struct KeyboardLockPopoverView: View {
     private var statusBanner: some View {
         switch utility.healthState {
         case .needsPermission:
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .font(.system(size: 12))
-                    Text("Accessibility Required")
-                        .font(.system(size: 11.5, weight: .semibold))
-                }
-                Text(
-                    utility.permissionManager.didUpdateSinceLastTrust
-                        ? "macOS kept a stale Accessibility entry from a previous build. Reset and grant access to lock the keyboard."
-                        : "Allow orvios in Accessibility settings so it can temporarily block keystrokes while you clean."
-                )
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-                if let resetError = utility.permissionManager.lastResetError {
-                    Text(resetError)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                HStack(spacing: 6) {
-                    let isResetting = utility.permissionManager.isResettingPermission
-                    let primaryTitle = utility.permissionManager.didUpdateSinceLastTrust
-                        ? (isResetting ? "Resetting…" : "Reset & Grant")
-                        : "Grant Access"
-
-                    Button(primaryTitle) {
-                        utility.requestAccessibilityPermission()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(isResetting)
-
-                    if !utility.permissionManager.didUpdateSinceLastTrust {
-                        Button(isResetting ? "Resetting…" : "Reset Entry") {
-                            utility.resetAndRequestAccessibilityPermission()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-                    }
-
-                    Button("Check") {
-                        utility.refreshPermissions()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(isResetting)
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.orange.opacity(0.11))
+            AccessibilityPermissionBanner(
+                permissionManager: utility.permissionManager,
+                reason: "Allow orvios in Accessibility settings so it can temporarily block keystrokes while you clean.",
+                onGrant: { utility.requestAccessibilityPermission() },
+                onReset: { utility.resetAndRequestAccessibilityPermission() }
             )
 
         case .error(let message):
-            HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(.orange)
-                    .font(.system(size: 12))
-                Text(message)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            OrviosBanner(tint: .orange, padding: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(.orange)
+                        .font(.system(size: 12))
+                    Text(message)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.orange.opacity(0.10))
-            )
 
         case .active, .disabled:
             EmptyView()
@@ -226,12 +148,13 @@ public struct KeyboardLockPopoverView: View {
                 .controlSize(.regular)
             }
             .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.orange.opacity(0.11))
+                RoundedRectangle(cornerRadius: OrviosMetrics.tileCornerRadius, style: .continuous)
+                    .fill(OrviosSurface.bannerFill(.orange))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: OrviosMetrics.tileCornerRadius, style: .continuous)
                     .strokeBorder(Color.orange.opacity(0.32), lineWidth: 1)
             )
         } else {
@@ -350,49 +273,26 @@ public struct KeyboardLockPopoverView: View {
         }
     }
 
-    // MARK: - Footer
+    // MARK: - Footer Notes
 
-    private var footerRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if utility.hotkeyRegistrationFailed {
-                Text("Toggle shortcut is already in use by another app.")
+    @ViewBuilder
+    private var footerNotes: some View {
+        if utility.hotkeyRegistrationFailed {
+            Text("Toggle shortcut is already in use by another app.")
+                .font(.system(size: 10.5))
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        if !utility.isLocked, let reason = utility.lastUnlockReason, reason.isFailsafe {
+            HStack(spacing: 5) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                Text(reason.displayMessage)
                     .font(.system(size: 10.5))
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if !utility.isLocked, let reason = utility.lastUnlockReason, reason.isFailsafe {
-                HStack(spacing: 5) {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                    Text(reason.displayMessage)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-
-            HStack {
-                if let shortcut = utility.configuration.toggleHotkey {
-                    Text(shortcut.displayString)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-                }
-
-                Spacer()
-
-                Button("Settings…") {
-                    openSettings()
-                }
-                .buttonStyle(.link)
-                .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
         }
     }

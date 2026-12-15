@@ -19,71 +19,60 @@ public struct QuickNotePopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            headerAccessory: {
+                if let shortcut = utility.configuration.toggleShortcut {
+                    Text(shortcut.displayString)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(
+                            Capsule()
+                                .fill(OrviosSurface.elevatedFill)
+                        )
+                }
+            },
+            content: {
+                VStack(alignment: .leading, spacing: OrviosMetrics.popoverSectionSpacing) {
+                    openButton
 
-            openButton
+                    notePreview
 
-            Divider()
-                .opacity(0.6)
+                    actionRow
 
-            notePreview
-
-            actionRow
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 288)
-        .onAppear {
-            utility.refreshNoteSnapshot()
-        }
-    }
-
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(utility.descriptor.name)
-                        .font(.system(size: 13, weight: .semibold))
-                    if let shortcut = utility.configuration.toggleShortcut {
-                        Text(shortcut.displayString)
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(
-                                Capsule()
-                                    .fill(Color.primary.opacity(0.07))
-                            )
+                    if utility.hotkeyRegistrationFailed {
+                        OrviosBanner {
+                            Text("That shortcut is already in use by another app or macOS.")
+                                .font(.system(size: 10.5))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if let error = utility.lastSaveError {
+                        OrviosBanner {
+                            Text("Couldn't save the note: \(error)")
+                                .font(.system(size: 10.5))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
-                Text(utility.statusLine)
+            },
+            footerLeading: {
+                Text(utility.noteFileDisplayPath)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
             }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+        )
+        .onAppear {
+            utility.refreshNoteSnapshot()
         }
     }
 
@@ -113,6 +102,7 @@ public struct QuickNotePopoverView: View {
     // MARK: - Preview
 
     private var notePreview: some View {
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10) {
         VStack(alignment: .leading, spacing: 6) {
             if utility.noteStats.isEmpty {
                 Text("Your note is empty.")
@@ -133,12 +123,7 @@ public struct QuickNotePopoverView: View {
             .font(.system(size: 10.5))
             .foregroundStyle(.secondary)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+        }
     }
 
     private var savedLabel: String {
@@ -172,39 +157,6 @@ public struct QuickNotePopoverView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-        }
-    }
-
-    private var footerRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if utility.hotkeyRegistrationFailed {
-                Text("That shortcut is already in use by another app or macOS.")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let error = utility.lastSaveError {
-                Text("Couldn't save the note: \(error)")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack {
-                Text(utility.noteFileDisplayPath)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                Spacer()
-
-                Button("More Settings…") {
-                    openSettings()
-                }
-                .buttonStyle(.link)
-                .font(.system(size: 11.5, weight: .medium))
-            }
         }
     }
 

@@ -1,11 +1,8 @@
-import AppKit
 import OrviosCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 public struct WindowSwitcherSettingsView: View {
     @Bindable var utility: WindowSwitcherUtility
-    @State private var manualBundleID: String = ""
 
     public init(utility: WindowSwitcherUtility) {
         self.utility = utility
@@ -13,7 +10,7 @@ public struct WindowSwitcherSettingsView: View {
 
     public var body: some View {
         Form {
-            statusSection
+            headerSection
             UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
             shortcutSection
             filteringSection
@@ -28,67 +25,21 @@ public struct WindowSwitcherSettingsView: View {
 
     // MARK: - Header & Accessibility Permission
 
-    private var statusSection: some View {
-        Section("Window Switcher") {
-            Toggle("Enable Window Switcher", isOn: $utility.isEnabled)
-
-            HStack {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Accessibility Permission")
-                        Text(accessibilitySubtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: utility.permissionManager.isTrusted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                        .foregroundStyle(utility.permissionManager.isTrusted ? .green : .orange)
-                }
-
-                Spacer()
-
-                if !utility.permissionManager.isTrusted {
-                    let isResetting = utility.permissionManager.isResettingPermission
-                    let primaryTitle = utility.permissionManager.didUpdateSinceLastTrust
-                        ? (isResetting ? "Resetting…" : "Reset & Grant")
-                        : "Grant Access"
-
-                    HStack(spacing: 6) {
-                        Button(primaryTitle) {
-                            utility.requestAccessibilityPermission()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-
-                        if !utility.permissionManager.didUpdateSinceLastTrust {
-                            Button(isResetting ? "Resetting…" : "Reset Entry") {
-                                utility.resetAndRequestAccessibilityPermission()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(isResetting)
-                        }
-
-                        Button("Check") {
-                            utility.refreshPermissions()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-                    }
-                } else {
-                    Text("Granted")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                }
-            }
-
-            if let resetError = utility.permissionManager.lastResetError {
-                Text(resetError)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
+    private var headerSection: some View {
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: .accentColor,
+            isEnabled: $utility.isEnabled
+        ) {
+            AccessibilityPermissionRow(
+                permissionManager: utility.permissionManager,
+                grantedDetail: "Granted — orvios can intercept the switcher shortcut and raise, close, or minimize windows.",
+                deniedDetail: "Required to intercept the switcher shortcut and switch between individual application windows.",
+                onGrant: { utility.requestAccessibilityPermission() },
+                onReset: { utility.resetAndRequestAccessibilityPermission() }
+            )
 
             if utility.isEnabled && utility.permissionManager.isTrusted && !utility.isTapRunning {
                 HStack {
@@ -103,16 +54,6 @@ public struct WindowSwitcherSettingsView: View {
                 }
             }
         }
-    }
-
-    private var accessibilitySubtitle: String {
-        if utility.permissionManager.isTrusted {
-            return "Granted — orvios can intercept the switcher shortcut and raise, close, or minimize windows."
-        }
-        if utility.permissionManager.didUpdateSinceLastTrust {
-            return "macOS kept a stale Accessibility entry from a previous build. Reset and grant access to re-enable Window Switcher."
-        }
-        return "Required to intercept the switcher shortcut and switch between individual application windows."
     }
 
     // MARK: - Shortcut
@@ -138,7 +79,7 @@ public struct WindowSwitcherSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Reset Default (\(WindowSwitcherConfiguration.defaultTriggerShortcut.displayString))") {
+                Button("Reset to Defaults") {
                     utility.resetTriggerShortcut()
                 }
                 .controlSize(.small)
@@ -223,74 +164,11 @@ public struct WindowSwitcherSettingsView: View {
     // MARK: - Excluded Apps
 
     private var excludedAppsSection: some View {
-        Section("Excluded Applications") {
-            if utility.configuration.excludedBundleIdentifiers.isEmpty {
-                Text("All regular applications are shown in the switcher.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(utility.configuration.excludedBundleIdentifiers, id: \.self) { bundleID in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(utility.displayName(forBundleID: bundleID))
-                            Text(bundleID)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(role: .destructive) {
-                            utility.removeExcludedApp(bundleID)
-                        } label: {
-                            Image(systemName: "minus.circle")
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            HStack(spacing: 8) {
-                Button("Choose App…") {
-                    chooseExcludedApp()
-                }
-                .controlSize(.small)
-
-                TextField("com.example.app", text: $manualBundleID)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12, design: .monospaced))
-                    .onSubmit {
-                        addManualBundleID()
-                    }
-
-                Button("Add") {
-                    addManualBundleID()
-                }
-                .controlSize(.small)
-                .disabled(manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-    }
-
-    private func addManualBundleID() {
-        let trimmed = manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        utility.addExcludedApp(trimmed)
-        manualBundleID = ""
-    }
-
-    private func chooseExcludedApp() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "Exclude"
-
-        if panel.runModal() == .OK,
-           let url = panel.url,
-           let bundleID = Bundle(url: url)?.bundleIdentifier {
-            utility.addExcludedApp(bundleID)
-        }
+        AppExclusionListSection(
+            emptyMessage: "All regular applications are shown in the switcher.",
+            bundleIdentifiers: utility.configuration.excludedBundleIdentifiers,
+            onAdd: { utility.addExcludedApp($0) },
+            onRemove: { utility.removeExcludedApp($0) }
+        )
     }
 }

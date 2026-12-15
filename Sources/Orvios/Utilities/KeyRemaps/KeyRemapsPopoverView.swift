@@ -11,63 +11,68 @@ public struct KeyRemapsPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            content: {
+                VStack(alignment: .leading, spacing: OrviosMetrics.popoverSectionSpacing) {
+                    statusBanner
 
-            statusBanner
+                    Divider()
+                        .opacity(0.6)
 
-            Divider()
-                .opacity(0.6)
+                    capsLockSection
 
-            capsLockSection
+                    quickPresetsSection
 
-            quickPresetsSection
+                    Divider()
+                        .opacity(0.6)
 
-            Divider()
-                .opacity(0.6)
+                    keyboardScopeSection
 
-            keyboardScopeSection
+                    if utility.hotkeyRegistrationFailed {
+                        Text("Toggle shortcut is already in use by another app.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            },
+            footerLeading: {
+                HStack(spacing: 8) {
+                    if let shortcut = utility.configuration.toggleShortcut {
+                        Text(shortcut.displayString)
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(Color.primary.opacity(0.06))
+                            )
+                    } else {
+                        let customCount = utility.configuration.customMappings.filter(\.isEnabled).count
+                        Text(customCount == 0 ? utility.activeBackend.displayName : "\(customCount) custom rule\(customCount == 1 ? "" : "s")")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
 
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 296)
+                    if utility.configuration.hasAnyActivePreset {
+                        Button("Reset Presets") {
+                            utility.resetPresets()
+                        }
+                        .buttonStyle(.link)
+                        .font(.system(size: 11.5))
+                    }
+                }
+            }
+        )
         .onAppear {
             utility.refreshPermissions()
-        }
-    }
-
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
         }
     }
 
@@ -77,93 +82,35 @@ public struct KeyRemapsPopoverView: View {
     private var statusBanner: some View {
         switch utility.healthState {
         case .needsPermission:
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .font(.system(size: 12))
-                    Text("Accessibility Needed for Hyper Key")
-                        .font(.system(size: 11.5, weight: .semibold))
-                }
-                Text(
-                    utility.permissionManager.didUpdateSinceLastTrust
-                        ? "macOS kept a stale Accessibility entry from a previous build. Reset and grant access to activate Hyper Key."
-                        : "Allow orvios in Accessibility settings so Hyper Key can inject ⌃⌥⇧⌘ and Tap-for-Escape. Hardware 1-to-1 remaps work without it."
-                )
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-                if let resetError = utility.permissionManager.lastResetError {
-                    Text(resetError)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                HStack(spacing: 6) {
-                    let isResetting = utility.permissionManager.isResettingPermission
-                    let primaryTitle = utility.permissionManager.didUpdateSinceLastTrust
-                        ? (isResetting ? "Resetting…" : "Reset & Grant")
-                        : "Grant Access"
-
-                    Button(primaryTitle) {
-                        utility.requestAccessibilityPermission()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(isResetting)
-
-                    if !utility.permissionManager.didUpdateSinceLastTrust {
-                        Button(isResetting ? "Resetting…" : "Reset Entry") {
-                            utility.resetAndRequestAccessibilityPermission()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-                    }
-
-                    Button("Check") {
-                        utility.refreshPermissions()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(isResetting)
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.orange.opacity(0.11))
+            AccessibilityPermissionBanner(
+                permissionManager: utility.permissionManager,
+                reason: "Allow orvios in Accessibility settings so Hyper Key can inject ⌃⌥⇧⌘ and Tap-for-Escape. Hardware 1-to-1 remaps work without it.",
+                onGrant: { utility.requestAccessibilityPermission() },
+                onReset: { utility.resetAndRequestAccessibilityPermission() }
             )
 
         case .error(let detail):
-            HStack(spacing: 8) {
-                Image(systemName: "bolt.slash.fill")
-                    .foregroundStyle(.orange)
-                    .font(.system(size: 12))
-                Text(detail)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                Button(utility.configuration.requiresEventTap && !utility.isHyperTapRunning ? "Restart" : "Retry") {
-                    if utility.configuration.requiresEventTap && !utility.isHyperTapRunning {
-                        utility.restartHyperTap()
-                    } else {
-                        utility.refreshKeyboardsAndReapply()
+            OrviosBanner(tint: .orange, padding: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "bolt.slash.fill")
+                        .foregroundStyle(.orange)
+                        .font(.system(size: 12))
+                    Text(detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button(utility.configuration.requiresEventTap && !utility.isHyperTapRunning ? "Restart" : "Retry") {
+                        if utility.configuration.requiresEventTap && !utility.isHyperTapRunning {
+                            utility.restartHyperTap()
+                        } else {
+                            utility.refreshKeyboardsAndReapply()
+                        }
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.orange.opacity(0.11))
-            )
 
         case .active, .disabled:
             EmptyView()
@@ -319,54 +266,6 @@ public struct KeyRemapsPopoverView: View {
         }
         .disabled(!utility.isEnabled)
         .opacity(utility.isEnabled ? 1.0 : 0.55)
-    }
-
-    // MARK: - Footer
-
-    private var footerRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if utility.hotkeyRegistrationFailed {
-                Text("Toggle shortcut is already in use by another app.")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack(spacing: 8) {
-                if let shortcut = utility.configuration.toggleShortcut {
-                    Text(shortcut.displayString)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-                } else {
-                    let customCount = utility.configuration.customMappings.filter(\.isEnabled).count
-                    Text(customCount == 0 ? utility.activeBackend.displayName : "\(customCount) custom rule\(customCount == 1 ? "" : "s")")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                if utility.configuration.hasAnyActivePreset {
-                    Button("Reset Presets") {
-                        utility.resetPresets()
-                    }
-                    .buttonStyle(.link)
-                    .font(.system(size: 11.5))
-                }
-
-                Button("Settings…") {
-                    openSettings()
-                }
-                .buttonStyle(.link)
-                .font(.system(size: 11.5))
-            }
-        }
     }
 
     // MARK: - Helpers

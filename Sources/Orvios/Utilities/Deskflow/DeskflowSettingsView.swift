@@ -30,11 +30,13 @@ public struct DeskflowSettingsView: View {
     // MARK: - Enable
 
     private var enableSection: some View {
-        Section {
-            Toggle("Enable Deskflow Integration", isOn: $utility.isEnabled)
-        } header: {
-            Text("Deskflow")
-        } footer: {
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        ) {
             Text("Control and monitor Deskflow keyboard and mouse sharing from orvios with zero background polling.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -480,9 +482,7 @@ public struct DeskflowSettingsView: View {
     // MARK: - Clean Menu Bar Workflow
 
     private var menuBarSection: some View {
-        Section {
-            UtilityMenuBarPinToggle(utilityID: utility.id, utilityName: utility.descriptor.name)
-
+        UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Deskflow.app adds its own icon to the macOS menu bar while running. You can tuck it behind orvios's divider using Menu Bar Hider, or select Headless Core (deskflow-core) above to avoid Deskflow's menu bar icon entirely.")
                     .font(.caption)
@@ -495,12 +495,21 @@ public struct DeskflowSettingsView: View {
                 .controlSize(.small)
                 .disabled(utility.onOpenMenuBarHiderSettings == nil)
             }
-        } header: {
-            Text("Menu Bar")
         }
     }
 
     // MARK: - Helpers
+
+    private var headerTint: Color {
+        switch utility.healthState {
+        case .active:
+            return utility.isSharingActive ? .green : .accentColor
+        case .needsPermission, .error:
+            return .orange
+        case .disabled:
+            return .secondary
+        }
+    }
 
     private var autoConnectStatusColor: Color {
         switch utility.autoConnectStatus {

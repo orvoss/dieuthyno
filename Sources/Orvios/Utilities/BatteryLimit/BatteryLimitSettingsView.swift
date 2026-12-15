@@ -10,35 +10,13 @@ public struct BatteryLimitSettingsView: View {
 
     public var body: some View {
         Form {
-            Section {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(headerTint.opacity(0.16))
-                            .frame(width: 38, height: 38)
-                        Image(systemName: utility.descriptor.symbolName)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(headerTint)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(utility.descriptor.name)
-                            .font(.headline)
-                        Text(utility.statusLine)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    if utility.snapshot.hasBattery {
-                        Toggle("Enabled", isOn: $utility.isEnabled)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                    }
-                }
-                .padding(.vertical, 2)
-            }
+            UtilitySettingsHeader(
+                title: utility.descriptor.name,
+                subtitle: utility.statusLine,
+                symbolName: utility.descriptor.symbolName,
+                tint: headerTint,
+                isEnabled: utility.snapshot.hasBattery ? $utility.isEnabled : nil
+            )
 
             UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
 
@@ -51,16 +29,9 @@ public struct BatteryLimitSettingsView: View {
             } else {
                 Section("Charge Limit") {
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Maximum Charge Level")
-                            Spacer()
-                            Text("\(utility.configuration.limitPercent)%")
-                                .font(.system(.body, design: .rounded))
-                                .fontWeight(.semibold)
-                                .monospacedDigit()
-                        }
-
-                        Slider(
+                        LabeledSliderRow(
+                            "Maximum Charge Level",
+                            valueText: "\(utility.configuration.limitPercent)%",
                             value: Binding(
                                 get: { Double(utility.configuration.limitPercent) },
                                 set: { utility.setLimitPercent(Int($0.rounded())) }
@@ -79,7 +50,7 @@ public struct BatteryLimitSettingsView: View {
                                 .tint(utility.configuration.limitPercent == preset ? .accentColor : nil)
                             }
                             Spacer()
-                            Button("Default (80%)") {
+                            Button("Reset to Defaults") {
                                 utility.setLimitPercent(BatteryLimitConfiguration.defaultLimitPercent)
                             }
                             .buttonStyle(.link)

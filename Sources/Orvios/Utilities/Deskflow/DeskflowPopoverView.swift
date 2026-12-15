@@ -11,9 +11,28 @@ public struct DeskflowPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            content: {
+                popoverContent
+            },
+            footerLeading: {
+                footerLeadingContent
+            }
+        )
+        .onAppear {
+            utility.refreshStatus()
+        }
+    }
 
+    @ViewBuilder
+    private var popoverContent: some View {
+        VStack(alignment: .leading, spacing: OrviosMetrics.popoverSectionSpacing) {
             if !utility.isInstalled {
                 notInstalledBanner
             } else {
@@ -35,91 +54,63 @@ public struct DeskflowPopoverView: View {
                 }
             }
 
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 288)
-        .onAppear {
-            utility.refreshStatus()
-        }
-    }
-
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
+            if utility.hotkeyRegistrationFailed {
+                Text("Toggle shortcut is already in use by another app.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
         }
     }
 
     // MARK: - Not Installed
 
     private var notInstalledBanner: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.down.app.fill")
-                    .foregroundStyle(.blue)
-                    .font(.system(size: 12))
-                Text("Deskflow Not Installed")
-                    .font(.system(size: 11.5, weight: .semibold))
-            }
-
-            Text("Install Deskflow to share your keyboard and mouse across machines, then recheck.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 6) {
-                Button("Download Deskflow…") {
-                    utility.openDownloadPage()
+        OrviosBanner(tint: .blue) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.down.app.fill")
+                        .foregroundStyle(.blue)
+                        .font(.system(size: 12))
+                    Text("Deskflow Not Installed")
+                        .font(.system(size: 11.5, weight: .semibold))
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
 
-                Button("Recheck") {
-                    utility.refreshStatus()
+                Text("Install Deskflow to share your keyboard and mouse across machines, then recheck.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 6) {
+                    Button("Download Deskflow…") {
+                        utility.openDownloadPage()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+
+                    Button("Recheck") {
+                        utility.refreshStatus()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.blue.opacity(0.10))
-        )
     }
 
     // MARK: - Status Card
 
     private var statusCard: some View {
+        OrviosCard(
+            horizontalPadding: 10,
+            verticalPadding: 10,
+            fill: utility.isSharingActive ? Color.green.opacity(0.09) : OrviosSurface.subtleFill
+        ) {
+            statusCardContent
+        }
+    }
+
+    private var statusCardContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Circle()
@@ -177,12 +168,6 @@ public struct DeskflowPopoverView: View {
                 }
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(utility.isSharingActive ? Color.green.opacity(0.09) : Color.primary.opacity(0.05))
-        )
     }
 
     @ViewBuilder
@@ -335,6 +320,12 @@ public struct DeskflowPopoverView: View {
     // MARK: - Pairing Info
 
     private var pairingRow: some View {
+        OrviosCard(horizontalPadding: 8, verticalPadding: 5, cornerRadius: 6, fill: OrviosSurface.subtleFill) {
+            pairingRowContent
+        }
+    }
+
+    private var pairingRowContent: some View {
         HStack(spacing: 6) {
             Image(systemName: "desktopcomputer")
                 .font(.system(size: 11))
@@ -355,17 +346,17 @@ public struct DeskflowPopoverView: View {
 
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
-        )
     }
 
     // MARK: - Clean Menu Bar Tip
 
     private var menuBarTipCard: some View {
+        OrviosCard(horizontalPadding: 9, verticalPadding: 9) {
+            menuBarTipContent
+        }
+    }
+
+    private var menuBarTipContent: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "menubar.arrow.up.rectangle")
@@ -390,50 +381,26 @@ public struct DeskflowPopoverView: View {
             .buttonStyle(.bordered)
             .controlSize(.mini)
         }
-        .padding(9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
     }
 
     // MARK: - Footer
 
-    private var footerRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if utility.hotkeyRegistrationFailed {
-                Text("Toggle shortcut is already in use by another app.")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack {
-                if let shortcut = utility.configuration.toggleShortcut {
-                    Text(shortcut.displayString)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-                } else {
-                    Text(utility.configuration.launchMode == .headlessCore ? "Headless mode" : "App mode")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Button("More Settings…") {
-                    openSettings()
-                }
-                .buttonStyle(.link)
-                .font(.system(size: 11.5, weight: .medium))
-            }
+    @ViewBuilder
+    private var footerLeadingContent: some View {
+        if let shortcut = utility.configuration.toggleShortcut {
+            Text(shortcut.displayString)
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.primary.opacity(0.06))
+                )
+        } else {
+            Text(utility.configuration.launchMode == .headlessCore ? "Headless mode" : "App mode")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
         }
     }
 

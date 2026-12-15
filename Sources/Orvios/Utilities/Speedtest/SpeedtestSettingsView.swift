@@ -10,34 +10,13 @@ public struct SpeedtestSettingsView: View {
 
     public var body: some View {
         Form {
-            Section {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(headerTint.opacity(0.16))
-                            .frame(width: 38, height: 38)
-                        Image(systemName: utility.descriptor.symbolName)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(headerTint)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(utility.descriptor.name)
-                            .font(.headline)
-                        Text(utility.statusLine)
-                            .font(.subheadline)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    Toggle("Enabled", isOn: $utility.isEnabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                }
-                .padding(.vertical, 2)
-
+            UtilitySettingsHeader(
+                title: utility.descriptor.name,
+                subtitle: utility.statusLine,
+                symbolName: utility.descriptor.symbolName,
+                tint: headerTint,
+                isEnabled: $utility.isEnabled
+            ) {
                 Text("Speedtest only uses the network while a test is running. Nothing runs in the background.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -66,9 +45,7 @@ public struct SpeedtestSettingsView: View {
             }
             .disabled(!utility.isEnabled)
 
-            Section("Menu Bar") {
-                UtilityMenuBarPinToggle(utilityID: utility.id, utilityName: utility.descriptor.name)
-
+            UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name) {
                 Toggle(
                     "Show Speed in Menu Bar When Pinned",
                     isOn: $utility.configuration.showSpeedInMenuBarWhenPinned
@@ -146,7 +123,7 @@ public struct SpeedtestSettingsView: View {
 
                     Spacer()
 
-                    Button("Clear history", role: .destructive) {
+                    Button("Clear History", role: .destructive) {
                         utility.clearHistory()
                     }
                     .controlSize(.small)

@@ -14,37 +14,27 @@ public struct FotMobPopoverView: View {
     public var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date
-            VStack(alignment: .leading, spacing: 12) {
-                headerRow
-
-                Divider()
-                    .opacity(0.6)
-
-                if !utility.isEnabled {
-                    disabledBanner
-                } else if !utility.configuration.hasSelectedTeam {
-                    noTeamEmptyState
-                } else {
-                    if let errorMessage = utility.lastErrorMessage {
-                        errorBanner(errorMessage)
-                    }
-
-                    if utility.isLoading && utility.snapshot == nil {
-                        loadingCard
-                    } else if let snapshot = utility.snapshot {
-                        matchesSection(snapshot: snapshot, now: now)
-                    } else if utility.lastErrorMessage == nil {
-                        emptyMatchesCard
-                    }
+            UtilityPopoverShell(
+                title: utility.selectedTeamDisplayName ?? utility.descriptor.name,
+                subtitle: headerSubtitle,
+                symbolName: utility.descriptor.symbolName,
+                tint: iconTint,
+                isEnabled: $utility.isEnabled,
+                width: OrviosMetrics.widePopoverWidth,
+                openSettings: openSettings,
+                headerAccessory: {
+                    headerAccessory
+                },
+                content: {
+                    popoverContent(now: now)
+                },
+                footerLeading: {
+                    Text(footerTimestamp(now: now))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-
-                Divider()
-                    .opacity(0.6)
-
-                footerRow(now: now)
-            }
-            .padding(14)
-            .frame(width: 308)
+            )
         }
         .onAppear {
             utility.setPopoverVisible(true)
@@ -54,87 +44,60 @@ public struct FotMobPopoverView: View {
         }
     }
 
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            Button {
-                if utility.configuration.hasSelectedTeam {
-                    utility.openTeamPage()
-                } else {
-                    openSettings()
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    headerIcon
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 5) {
-                            Text(utility.selectedTeamDisplayName ?? utility.descriptor.name)
-                                .font(.system(size: 13, weight: .semibold))
-                                .lineLimit(1)
-
-                            if utility.configuration.hasSelectedTeam {
-                                Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
-
-                        Text(headerSubtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(utility.configuration.hasSelectedTeam ? "Open team page in FotMob" : "Open FotMob settings")
-
-            Spacer(minLength: 4)
-
-            if utility.isEnabled && utility.configuration.hasSelectedTeam {
-                Button {
-                    utility.refreshNow()
-                } label: {
-                    Group {
-                        if utility.isLoading {
-                            ProgressView()
-                                .controlSize(.small)
-                                .scaleEffect(0.75)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                    }
-                    .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.borderless)
-                .disabled(utility.isLoading)
-                .help("Refresh matches now")
+    @ViewBuilder
+    private func popoverContent(now: Date) -> some View {
+        if !utility.isEnabled {
+            disabledBanner
+        } else if !utility.configuration.hasSelectedTeam {
+            noTeamEmptyState
+        } else {
+            if let errorMessage = utility.lastErrorMessage {
+                errorBanner(errorMessage)
             }
 
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+            if utility.isLoading && utility.snapshot == nil {
+                loadingCard
+            } else if let snapshot = utility.snapshot {
+                matchesSection(snapshot: snapshot, now: now)
+            } else if utility.lastErrorMessage == nil {
+                emptyMatchesCard
+            }
         }
     }
 
-    private var headerIcon: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(iconTint.opacity(0.14))
-                .frame(width: 30, height: 30)
+    // MARK: - Header
 
-            if let crestURL = utility.selectedTeamCrestURL, utility.isEnabled {
-                FotMobCrestImage(url: crestURL, size: 20, fallbackTint: iconTint)
-            } else {
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
+    @ViewBuilder
+    private var headerAccessory: some View {
+        if utility.isEnabled && utility.configuration.hasSelectedTeam {
+            Button {
+                utility.openTeamPage()
+            } label: {
+                Image(systemName: "arrow.up.right.square")
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(width: 22, height: 22)
             }
+            .buttonStyle(.borderless)
+            .help("Open team page in FotMob")
+
+            Button {
+                utility.refreshNow()
+            } label: {
+                Group {
+                    if utility.isLoading {
+                        ProgressView()
+                            .controlSize(.small)
+                            .scaleEffect(0.75)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                }
+                .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.borderless)
+            .disabled(utility.isLoading)
+            .help("Refresh matches now")
         }
     }
 
@@ -258,8 +221,8 @@ public struct FotMobPopoverView: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isLive ? Color.green.opacity(0.10) : Color.primary.opacity(0.055))
+                RoundedRectangle(cornerRadius: OrviosMetrics.tileCornerRadius, style: .continuous)
+                    .fill(isLive ? OrviosSurface.bannerFill(.green) : OrviosSurface.subtleFill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -325,8 +288,8 @@ public struct FotMobPopoverView: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.primary.opacity(0.055))
+                RoundedRectangle(cornerRadius: OrviosMetrics.tileCornerRadius, style: .continuous)
+                    .fill(OrviosSurface.subtleFill)
             )
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -408,7 +371,8 @@ public struct FotMobPopoverView: View {
     // MARK: - States & Banners
 
     private var noTeamEmptyState: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        OrviosCard(horizontalPadding: 11, verticalPadding: 11, cornerRadius: OrviosMetrics.tileCornerRadius) {
+          VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "soccerball")
                     .font(.system(size: 16, weight: .semibold))
@@ -432,49 +396,39 @@ public struct FotMobPopoverView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
+          }
         }
-        .padding(11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
     }
 
     private var loadingCard: some View {
-        HStack(spacing: 8) {
+        OrviosCard(horizontalPadding: 12, verticalPadding: 12, cornerRadius: OrviosMetrics.tileCornerRadius) {
+          HStack(spacing: 8) {
             ProgressView()
                 .controlSize(.small)
             Text("Fetching fixtures from FotMob…")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
             Spacer()
+          }
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
     }
 
     private var emptyMatchesCard: some View {
-        HStack(spacing: 8) {
+        OrviosCard(horizontalPadding: 11, verticalPadding: 11, cornerRadius: OrviosMetrics.tileCornerRadius) {
+          HStack(spacing: 8) {
             Image(systemName: "calendar")
                 .foregroundStyle(.secondary)
             Text("No recent or upcoming fixtures available.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
             Spacer()
+          }
         }
-        .padding(11)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
     }
 
     private func errorBanner(_ message: String) -> some View {
-        HStack(alignment: .top, spacing: 7) {
+        OrviosBanner(tint: .orange, padding: 9) {
+          HStack(alignment: .top, spacing: 7) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
                 .font(.system(size: 12))
@@ -497,17 +451,13 @@ public struct FotMobPopoverView: View {
             .controlSize(.small)
             .buttonStyle(.bordered)
             .disabled(utility.isLoading)
+          }
         }
-        .padding(9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.orange.opacity(0.11))
-        )
     }
 
     private var disabledBanner: some View {
-        HStack(spacing: 6) {
+        OrviosCard(horizontalPadding: 10, verticalPadding: 8) {
+          HStack(spacing: 6) {
             Circle()
                 .fill(Color.secondary.opacity(0.45))
                 .frame(width: 7, height: 7)
@@ -515,33 +465,11 @@ public struct FotMobPopoverView: View {
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
             Spacer()
+          }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
     }
 
     // MARK: - Footer
-
-    private func footerRow(now: Date) -> some View {
-        HStack {
-            Text(footerTimestamp(now: now))
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
-            Spacer()
-
-            Button("Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5, weight: .medium))
-        }
-    }
 
     private func footerTimestamp(now: Date) -> String {
         guard let fetchedAt = utility.snapshot?.fetchedAt else {

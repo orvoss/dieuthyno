@@ -29,38 +29,13 @@ public struct FotMobSettingsView: View {
     // MARK: - Header
 
     private var headerSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(headerTint.opacity(0.16))
-                        .frame(width: 38, height: 38)
-                    if let crestURL = utility.selectedTeamCrestURL, utility.isEnabled {
-                        FotMobCrestImage(url: crestURL, size: 24, fallbackTint: headerTint)
-                    } else {
-                        Image(systemName: utility.descriptor.symbolName)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(headerTint)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(utility.descriptor.name)
-                        .font(.headline)
-                    Text(utility.statusLine)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                Toggle("Enabled", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-            .padding(.vertical, 2)
-
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        ) {
             Text("Follow your favourite football club's live score, latest result, and next fixture in Notification Centre and the menu bar.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -334,9 +309,7 @@ public struct FotMobSettingsView: View {
     // MARK: - Menu Bar
 
     private var menuBarSection: some View {
-        Section("Menu Bar") {
-            UtilityMenuBarPinToggle(utilityID: utility.id, utilityName: utility.descriptor.name)
-
+        UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name) {
             Text("Shows only your team's crest icon in the menu bar.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -347,21 +320,13 @@ public struct FotMobSettingsView: View {
 
     private var refreshSection: some View {
         Section("Refresh Schedule") {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Live Match Refresh")
-                    Spacer()
-                    Text("\(utility.configuration.liveRefreshSeconds)s")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-
-                Slider(
-                    value: liveRefreshBinding,
-                    in: Double(FotMobConfiguration.minLiveRefreshSeconds)...Double(FotMobConfiguration.maxLiveRefreshSeconds),
-                    step: 5
-                )
-            }
+            LabeledSliderRow(
+                "Live Match Refresh",
+                valueText: "\(utility.configuration.liveRefreshSeconds)s",
+                value: liveRefreshBinding,
+                in: Double(FotMobConfiguration.minLiveRefreshSeconds)...Double(FotMobConfiguration.maxLiveRefreshSeconds),
+                step: 5
+            )
 
             Picker("Between Matches", selection: $utility.configuration.idleRefreshMinutes) {
                 ForEach(idleRefreshOptions, id: \.self) { minutes in

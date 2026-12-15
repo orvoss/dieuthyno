@@ -16,37 +16,41 @@ public struct ScreenCaptureToolsPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            content: {
+                VStack(alignment: .leading, spacing: OrviosMetrics.popoverSectionSpacing) {
+                    if utility.isEnabled {
+                        if let errorMessage = utility.lastErrorMessage {
+                            errorBanner(errorMessage)
+                        }
 
-            Divider()
-                .opacity(0.6)
+                        quickActionsSection
 
-            if utility.isEnabled {
-                if let errorMessage = utility.lastErrorMessage {
-                    errorBanner(errorMessage)
+                        colorFormatSection
+
+                        recentColorsSection
+
+                        if let lastText = utility.lastOCRText, !lastText.isEmpty {
+                            lastOCRSection(lastText)
+                        }
+                    } else {
+                        disabledBanner
+                    }
                 }
-
-                quickActionsSection
-
-                colorFormatSection
-
-                recentColorsSection
-
-                if let lastText = utility.lastOCRText, !lastText.isEmpty {
-                    lastOCRSection(lastText)
-                }
-            } else {
-                disabledBanner
+            },
+            footerLeading: {
+                Text(utility.configuration.ocrLineBreakMode.shortLabel + " · Offline")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 288)
+        )
         .onAppear {
             utility.refreshPermissions()
         }
@@ -58,40 +62,10 @@ public struct ScreenCaptureToolsPopoverView: View {
         }
     }
 
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-        }
-    }
-
     // MARK: - Error Banner
 
     private func errorBanner(_ message: String) -> some View {
+        OrviosBanner(tint: .orange, padding: 9) {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -124,12 +98,7 @@ public struct ScreenCaptureToolsPopoverView: View {
                 .controlSize(.mini)
             }
         }
-        .padding(9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.orange.opacity(0.11))
-        )
+        }
     }
 
     // MARK: - Quick Actions
@@ -349,60 +318,30 @@ public struct ScreenCaptureToolsPopoverView: View {
                 .controlSize(.mini)
             }
 
-            Text(text)
-                .font(.system(size: 11))
-                .foregroundStyle(.primary)
-                .lineLimit(3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                )
-                .textSelection(.enabled)
+            OrviosCard(horizontalPadding: 8, verticalPadding: 8) {
+                Text(text)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.primary)
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
         }
     }
 
     // MARK: - Disabled Banner
 
     private var disabledBanner: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(Color.secondary.opacity(0.45))
-                .frame(width: 7, height: 7)
-            Text("OCR & Color Picker is off")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-            Spacer()
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
-    }
-
-    // MARK: - Footer
-
-    private var footerRow: some View {
-        HStack {
-            Text(utility.configuration.ocrLineBreakMode.shortLabel + " · Offline")
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
-            Spacer()
-
-            Button("Settings…") {
-                openSettings()
+        OrviosCard(horizontalPadding: 10, verticalPadding: 7) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(Color.secondary.opacity(0.45))
+                    .frame(width: 7, height: 7)
+                Text("OCR & Color Picker is off")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                Spacer()
             }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5, weight: .medium))
         }
     }
 

@@ -11,128 +11,113 @@ public struct MenuBarHiderPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            content: {
+                VStack(alignment: .leading, spacing: OrviosMetrics.popoverSectionSpacing) {
+                    stateCard
 
-            Divider()
-                .opacity(0.6)
+                    if let warning = utility.dividerOrderWarning {
+                        OrviosBanner(tint: .orange, padding: 8) {
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.orange)
+                                    .padding(.top, 1)
+                                Text(warning)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
 
-            stateCard
+                    quickTogglesSection
 
-            if let warning = utility.dividerOrderWarning {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.orange)
-                        .padding(.top, 1)
-                    Text(warning)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    placementTipRow
+
+                    if utility.hotkeyRegistrationFailed {
+                        Text("Shortcut is already in use by another app.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.orange.opacity(0.11))
-                )
+            },
+            footerLeading: {
+                if let shortcut = utility.configuration.toggleShortcut {
+                    Text(shortcut.displayString)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        )
+                }
             }
-
-            quickTogglesSection
-
-            placementTipRow
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 288)
-    }
-
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-        }
+        )
     }
 
     // MARK: - State Card & Actions
 
     private var stateCard: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 8) {
-                Image(systemName: stateSymbolName)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(stateTint)
+        OrviosCard(
+            horizontalPadding: 10,
+            verticalPadding: 10,
+            cornerRadius: OrviosMetrics.tileCornerRadius,
+            fill: stateCardBackground
+        ) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 8) {
+                    Image(systemName: stateSymbolName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(stateTint)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(stateTitle)
-                        .font(.system(size: 12, weight: .semibold))
-                    Text(stateSubtitle)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 0)
-            }
-
-            HStack(spacing: 6) {
-                Button {
-                    utility.toggleHiddenIcons()
-                } label: {
-                    Label(primaryButtonTitle, systemImage: primaryButtonSymbol)
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
-                .disabled(!utility.isEnabled)
-
-                if utility.configuration.useAlwaysHiddenSection {
-                    Button {
-                        utility.toggleAllIcons()
-                    } label: {
-                        Text(utility.revealState == .expandedAll ? "Hide All" : "Show All")
-                            .font(.system(size: 11.5, weight: .medium))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(stateTitle)
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(stateSubtitle)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    .buttonStyle(.bordered)
+
+                    Spacer(minLength: 0)
+                }
+
+                HStack(spacing: 6) {
+                    Button {
+                        utility.toggleHiddenIcons()
+                    } label: {
+                        Label(primaryButtonTitle, systemImage: primaryButtonSymbol)
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
                     .controlSize(.regular)
                     .disabled(!utility.isEnabled)
+
+                    if utility.configuration.useAlwaysHiddenSection {
+                        Button {
+                            utility.toggleAllIcons()
+                        } label: {
+                            Text(utility.revealState == .expandedAll ? "Hide All" : "Show All")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
+                        .disabled(!utility.isEnabled)
+                    }
                 }
             }
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(stateCardBackground)
-        )
     }
 
     // MARK: - Quick Toggles
@@ -175,55 +160,16 @@ public struct MenuBarHiderPopoverView: View {
     // MARK: - Placement Tip
 
     private var placementTipRow: some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: "info.circle")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .padding(.top, 1)
-            Text("Hold ⌘ and drag icons left of the divider; keep orvios on the right.")
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
-    }
-
-    // MARK: - Footer
-
-    private var footerRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if utility.hotkeyRegistrationFailed {
-                Text("Shortcut is already in use by another app.")
+        OrviosCard(horizontalPadding: 8, verticalPadding: 8) {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 1)
+                Text("Hold ⌘ and drag icons left of the divider; keep orvios on the right.")
                     .font(.system(size: 10.5))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack {
-                if let shortcut = utility.configuration.toggleShortcut {
-                    Text(shortcut.displayString)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-                }
-
-                Spacer()
-
-                Button("Settings…") {
-                    openSettings()
-                }
-                .buttonStyle(.link)
-                .font(.system(size: 11.5))
             }
         }
     }

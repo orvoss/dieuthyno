@@ -11,74 +11,54 @@ public struct DisplayControlPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
-
-            Divider()
-                .opacity(0.6)
-
-            if utility.isEnabled {
-                if utility.externalDisplays.isEmpty {
-                    emptyDisplaysView
-                } else {
-                    VStack(spacing: 10) {
-                        ForEach(utility.externalDisplays) { display in
-                            displayCard(display)
-                        }
-                    }
-                }
-
-                if utility.configuration.interceptsAnyMediaKey && !utility.permissionManager.isTrusted {
-                    mediaKeyPermissionTip
-                }
-            } else {
-                Text("Turn on Display Control to adjust external monitor brightness and speaker volume via DDC/CI or software dimming.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            content: {
+                popoverContent
+            },
+            footerLeading: {
+                refreshButton
             }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 288)
+        )
     }
 
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
+    @ViewBuilder
+    private var popoverContent: some View {
+        if utility.isEnabled {
+            if utility.externalDisplays.isEmpty {
+                emptyDisplaysView
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(utility.externalDisplays) { display in
+                        displayCard(display)
+                    }
+                }
             }
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            if utility.configuration.interceptsAnyMediaKey && !utility.permissionManager.isTrusted {
+                AccessibilityPermissionBanner(
+                    permissionManager: utility.permissionManager,
+                    reason: "Grant Accessibility for native brightness/volume keys.",
+                    onGrant: { utility.requestAccessibilityPermission() },
+                    onReset: { utility.resetAndRequestAccessibilityPermission() }
+                )
             }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+        } else {
+            Text("Turn on Display Control to adjust external monitor brightness and speaker volume via DDC/CI or software dimming.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var emptyDisplaysView: some View {
-        HStack(spacing: 10) {
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10) {
+          HStack(spacing: 10) {
             Image(systemName: "display.trianglebadge.exclamationmark")
                 .font(.system(size: 16))
                 .foregroundStyle(.secondary)
@@ -91,17 +71,13 @@ public struct DisplayControlPopoverView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+          }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
     }
 
     private func displayCard(_ display: ExternalDisplayState) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: OrviosMetrics.tileCornerRadius) {
+          VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(display.name)
                     .font(.system(size: 12, weight: .semibold))
@@ -170,12 +146,8 @@ public struct DisplayControlPopoverView: View {
                         .frame(width: 32, alignment: .trailing)
                 }
             }
+          }
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
     }
 
     private func sliderRow(symbol: String, value: Binding<Double>, disabled: Bool) -> some View {
@@ -197,48 +169,15 @@ public struct DisplayControlPopoverView: View {
         }
     }
 
-    private var mediaKeyPermissionTip: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "keyboard")
-                .font(.system(size: 12))
-                .foregroundStyle(.orange)
-            Text("Grant Accessibility for native brightness/volume keys.")
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            Button("Grant") {
-                utility.requestAccessibilityPermission()
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
+    private var refreshButton: some View {
+        Button {
+            utility.refreshDisplays()
+        } label: {
+            Label("Refresh", systemImage: "arrow.clockwise")
+                .font(.system(size: 11))
         }
-        .padding(8)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.orange.opacity(0.1))
-        )
-    }
-
-    private var footerRow: some View {
-        HStack {
-            Button {
-                utility.refreshDisplays()
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
-                    .font(.system(size: 11))
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-
-            Spacer()
-
-            Button("Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5))
-        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
     }
 
     private var iconTint: Color {

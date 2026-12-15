@@ -14,43 +14,47 @@ public struct USBCablePopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            width: OrviosMetrics.widePopoverWidth,
+            spacing: 11,
+            openSettings: openSettings,
+            headerAccessory: {
+                headerAccessory
+            },
+            content: {
+                if !utility.isEnabled {
+                    disabledBanner
+                } else if let snapshot = utility.latestSnapshot {
+                    if let feedback = utility.lastCopyFeedback {
+                        copyFeedbackBanner(feedback)
+                    }
 
-            Divider()
-                .opacity(0.6)
+                    if snapshot.systemPower.isPluggedIn || snapshot.systemPower.hasBattery {
+                        systemPowerCard(snapshot)
+                    }
 
-            if !utility.isEnabled {
-                disabledBanner
-            } else if let snapshot = utility.latestSnapshot {
-                if let feedback = utility.lastCopyFeedback {
-                    copyFeedbackBanner(feedback)
+                    if snapshot.systemPower.hasBattery {
+                        significantEnergySection
+                    }
+
+                    if !snapshot.isAppleSilicon {
+                        intelNoticeBanner
+                    }
+
+                    portsSection(snapshot)
+                } else {
+                    waitingBanner
                 }
-
-                if snapshot.systemPower.isPluggedIn || snapshot.systemPower.hasBattery {
-                    systemPowerCard(snapshot)
-                }
-
-                if snapshot.systemPower.hasBattery {
-                    significantEnergySection
-                }
-
-                if !snapshot.isAppleSilicon {
-                    intelNoticeBanner
-                }
-
-                portsSection(snapshot)
-            } else {
-                waitingBanner
+            },
+            footerLeading: {
+                footerLeading
             }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 344)
+        )
         .onAppear {
             utility.setPopoverVisible(true)
         }
@@ -61,73 +65,46 @@ public struct USBCablePopoverView: View {
 
     // MARK: - Header
 
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.menuBarSymbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .monospacedDigit()
+    @ViewBuilder
+    private var headerAccessory: some View {
+        if utility.isEnabled && utility.latestSnapshot != nil {
+            Button {
+                utility.copyDiagnosticsReport()
+            } label: {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 4)
-
-            if utility.isEnabled && utility.latestSnapshot != nil {
-                Button {
-                    utility.copyDiagnosticsReport()
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Copy USB-C cable diagnostics report")
-
-                Button {
-                    utility.refreshNow()
-                } label: {
-                    Group {
-                        if utility.isRefreshing {
-                            ProgressView()
-                                .controlSize(.small)
-                                .scaleEffect(0.7)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
                     .frame(width: 22, height: 22)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Color.primary.opacity(0.06))
+                            .fill(OrviosSurface.subtleFill)
                     )
-                }
-                .buttonStyle(.plain)
-                .help("Refresh USB-C ports and power readings")
             }
+            .buttonStyle(.plain)
+            .help("Copy USB-C cable diagnostics report")
 
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+            Button {
+                utility.refreshNow()
+            } label: {
+                Group {
+                    if utility.isRefreshing {
+                        ProgressView()
+                            .controlSize(.small)
+                            .scaleEffect(0.7)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 22, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(OrviosSurface.subtleFill)
+                )
+            }
+            .buttonStyle(.plain)
+            .help("Refresh USB-C ports and power readings")
         }
     }
 
@@ -138,7 +115,8 @@ public struct USBCablePopoverView: View {
         let liveWatts = snapshot.primaryLivePowerWatts
         let accent = powerAccentColor(power: power, liveWatts: liveWatts)
 
-        return VStack(alignment: .leading, spacing: 7) {
+        return OrviosCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: OrviosMetrics.tileCornerRadius) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: power.isPluggedIn ? "bolt.fill" : "battery.75percent")
                     .font(.system(size: 12, weight: .semibold))
@@ -227,11 +205,7 @@ public struct USBCablePopoverView: View {
                 }
             }
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+        }
     }
 
     // MARK: - Using Significant Energy
@@ -342,7 +316,8 @@ public struct USBCablePopoverView: View {
         let showTech = utility.configuration.showTechnicalDetails || expandedPortIDs.contains(port.id)
         let trustWarnings = port.cableIdentity?.trustWarnings ?? []
 
-        return VStack(alignment: .leading, spacing: 7) {
+        return OrviosCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: OrviosMetrics.tileCornerRadius) {
+        VStack(alignment: .leading, spacing: 7) {
             // Port title + live/negotiated power badge
             HStack(spacing: 6) {
                 Circle()
@@ -494,12 +469,7 @@ public struct USBCablePopoverView: View {
                 technicalDetailsBlock(for: port)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+        }
     }
 
     private func capabilityBadgesRow(for port: USBCablePortInfo) -> some View {
@@ -652,104 +622,82 @@ public struct USBCablePopoverView: View {
     // MARK: - Banners & Footer
 
     private var disabledBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "pause.circle")
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("USB-C Cable Monitor Off")
-                    .font(.system(size: 12, weight: .semibold))
-                Text("Turn on to inspect connected USB-C cables, live wattage, PD contracts, and e-marker speeds.")
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: OrviosMetrics.tileCornerRadius) {
+            HStack(spacing: 8) {
+                Image(systemName: "pause.circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("USB-C Cable Monitor Off")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("Turn on to inspect connected USB-C cables, live wattage, PD contracts, and e-marker speeds.")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private var waitingBanner: some View {
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: OrviosMetrics.tileCornerRadius) {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Reading USB-C port controllers and power sensors…")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var intelNoticeBanner: some View {
+        OrviosBanner(tint: .blue, padding: 9) {
+            HStack(alignment: .top, spacing: 7) {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.blue)
+                    .padding(.top, 1)
+                Text("Intel Macs do not expose USB-C e-marker or port-controller state in macOS. Battery and AC adapter power readings still work.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
-    }
-
-    private var waitingBanner: some View {
-        HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-            Text("Reading USB-C port controllers and power sensors…")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
-    }
-
-    private var intelNoticeBanner: some View {
-        HStack(alignment: .top, spacing: 7) {
-            Image(systemName: "info.circle.fill")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.blue)
-                .padding(.top, 1)
-            Text("Intel Macs do not expose USB-C e-marker or port-controller state in macOS. Battery and AC adapter power readings still work.")
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.blue.opacity(0.09))
-        )
     }
 
     private func copyFeedbackBanner(_ message: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(.green)
-            Text(message)
-                .font(.system(size: 10.5, weight: .medium))
-            Spacer()
+        OrviosBanner(tint: .green, padding: 7) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.green)
+                Text(message)
+                    .font(.system(size: 10.5, weight: .medium))
+                Spacer()
+            }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.green.opacity(0.12))
-        )
     }
 
     private func emptyPortsCard(title: String, message: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .semibold))
-            Text(message)
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: OrviosMetrics.tileCornerRadius) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text(message)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.045))
-        )
     }
 
-    private var footerRow: some View {
+    private var footerLeading: some View {
         HStack(spacing: 8) {
             Text(footerSamplingStatus)
                 .font(.system(size: 10.5))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-
-            Spacer()
 
             if utility.isEnabled {
                 Button(utility.configuration.hideEmptyPorts ? "Show Empty" : "Hide Empty") {
@@ -764,12 +712,6 @@ public struct USBCablePopoverView: View {
                 .buttonStyle(.link)
                 .font(.system(size: 10.5))
             }
-
-            Button("Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5))
         }
     }
 

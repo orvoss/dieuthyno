@@ -11,7 +11,7 @@ public struct MaccySettingsView: View {
 
     public var body: some View {
         Form {
-            enableSection
+            headerSection
             statusSection
             triggeringSection
             menuBarSection
@@ -23,17 +23,30 @@ public struct MaccySettingsView: View {
         }
     }
 
-    // MARK: - Enable
+    // MARK: - Header
 
-    private var enableSection: some View {
-        Section {
-            Toggle("Enable Maccy Clipboard", isOn: $utility.isEnabled)
-        } header: {
-            Text("Maccy Clipboard")
-        } footer: {
+    private var headerSection: some View {
+        UtilitySettingsHeader(
+            title: "Maccy Clipboard",
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        ) {
             Text("Opens your existing Maccy clipboard history from orvios. orvios never reads or stores your clipboard itself.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var headerTint: Color {
+        switch utility.healthState {
+        case .active:
+            return .accentColor
+        case .needsPermission, .error:
+            return .orange
+        case .disabled:
+            return .secondary
         }
     }
 
@@ -251,9 +264,7 @@ public struct MaccySettingsView: View {
     // MARK: - Menu Bar
 
     private var menuBarSection: some View {
-        Section {
-            UtilityMenuBarPinToggle(utilityID: utility.id, utilityName: utility.descriptor.name)
-
+        UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name) {
             if utility.isMaccySandboxed {
                 LabeledContent("Maccy's Menu Bar Icon") {
                     if utility.isMaccyPreferencesBlocked {
@@ -309,8 +320,6 @@ public struct MaccySettingsView: View {
                     .disabled(utility.isBusyWithMaccy)
                 }
             }
-        } header: {
-            Text("Menu Bar")
         }
     }
 
@@ -318,67 +327,15 @@ public struct MaccySettingsView: View {
 
     private var permissionsSection: some View {
         Section {
-            HStack {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Accessibility Permission")
-                        Text(accessibilityStatusSubtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        if let resetError = utility.permissionManager.lastResetError {
-                            Text(resetError)
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                } icon: {
-                    Image(systemName: utility.permissionManager.isTrusted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                        .foregroundStyle(utility.permissionManager.isTrusted ? .green : .orange)
-                }
-
-                Spacer()
-
-                if !utility.permissionManager.isTrusted {
-                    let isResetting = utility.permissionManager.isResettingPermission
-                    let primaryTitle = utility.permissionManager.didUpdateSinceLastTrust
-                        ? (isResetting ? "Resetting…" : "Reset & Grant")
-                        : "Grant Access"
-
-                    HStack(spacing: 6) {
-                        Button(primaryTitle) {
-                            utility.requestAccessibilityPermission()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-
-                        if !utility.permissionManager.didUpdateSinceLastTrust {
-                            Button(isResetting ? "Resetting…" : "Reset Entry") {
-                                utility.resetAndRequestAccessibilityPermission()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(isResetting)
-                        }
-                    }
-                } else {
-                    Text("Granted")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                }
-            }
+            AccessibilityPermissionRow(
+                permissionManager: utility.permissionManager,
+                grantedDetail: "Granted — orvios can press Maccy's shortcut to open its history.",
+                deniedDetail: "Required to press Maccy's shortcut for you.",
+                onGrant: { utility.requestAccessibilityPermission() },
+                onReset: { utility.resetAndRequestAccessibilityPermission() }
+            )
         } header: {
             Text("Permissions")
         }
-    }
-
-    private var accessibilityStatusSubtitle: String {
-        if utility.permissionManager.isTrusted {
-            return "Granted — orvios can press Maccy's shortcut to open its history."
-        }
-        if utility.permissionManager.didUpdateSinceLastTrust {
-            return "macOS kept a stale Accessibility entry from a previous build. Click Reset & Grant (requires admin authorization) to clear it and re-enable orvios."
-        }
-        return "Required to press Maccy's shortcut for you. If already toggled on in Settings, click Reset Entry."
     }
 }

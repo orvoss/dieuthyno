@@ -1,11 +1,8 @@
-import AppKit
 import OrviosCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 public struct WindowSnapSettingsView: View {
     @Bindable var utility: WindowSnapUtility
-    @State private var manualBundleID: String = ""
 
     public init(utility: WindowSnapUtility) {
         self.utility = utility
@@ -13,7 +10,7 @@ public struct WindowSnapSettingsView: View {
 
     public var body: some View {
         Form {
-            statusSection
+            headerSection
             UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
             modifierDragSection
             edgeSnapSection
@@ -27,69 +24,23 @@ public struct WindowSnapSettingsView: View {
         }
     }
 
-    // MARK: - Status & Permission
+    // MARK: - Header & Permission
 
-    private var statusSection: some View {
-        Section("Window Snap") {
-            Toggle("Enable Window Snap", isOn: $utility.isEnabled)
-
-            HStack {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Accessibility Permission")
-                        Text(permissionSubtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: utility.permissionManager.isTrusted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                        .foregroundStyle(utility.permissionManager.isTrusted ? .green : .orange)
-                }
-
-                Spacer()
-
-                if !utility.permissionManager.isTrusted {
-                    let isResetting = utility.permissionManager.isResettingPermission
-                    let primaryTitle = utility.permissionManager.didUpdateSinceLastTrust
-                        ? (isResetting ? "Resetting…" : "Reset & Grant")
-                        : "Grant Access"
-
-                    HStack(spacing: 6) {
-                        Button(primaryTitle) {
-                            utility.requestAccessibilityPermission()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-
-                        if !utility.permissionManager.didUpdateSinceLastTrust {
-                            Button(isResetting ? "Resetting…" : "Reset Entry") {
-                                utility.resetAndRequestAccessibilityPermission()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(isResetting)
-                        }
-
-                        Button("Check") {
-                            utility.refreshPermissions()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-                    }
-                } else {
-                    Text("Granted")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                }
-            }
-
-            if let resetError = utility.permissionManager.lastResetError {
-                Text(resetError)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
+    private var headerSection: some View {
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: .accentColor,
+            isEnabled: $utility.isEnabled
+        ) {
+            AccessibilityPermissionRow(
+                permissionManager: utility.permissionManager,
+                grantedDetail: "Granted — orvios can position and resize windows across displays.",
+                deniedDetail: "Required to move and resize application windows via macOS Accessibility.",
+                onGrant: { utility.requestAccessibilityPermission() },
+                onReset: { utility.resetAndRequestAccessibilityPermission() }
+            )
 
             if utility.isEnabled && utility.permissionManager.isTrusted && utility.configuration.needsEventTap && !utility.isTapRunning {
                 HStack {
@@ -104,16 +55,6 @@ public struct WindowSnapSettingsView: View {
                 }
             }
         }
-    }
-
-    private var permissionSubtitle: String {
-        if utility.permissionManager.isTrusted {
-            return "Granted — orvios can position and resize windows across displays."
-        }
-        if utility.permissionManager.didUpdateSinceLastTrust {
-            return "macOS kept a stale Accessibility entry from a previous build. Reset and grant access to re-enable Window Snap."
-        }
-        return "Required to move and resize application windows via macOS Accessibility."
     }
 
     // MARK: - Modifier Move & Resize
@@ -174,14 +115,9 @@ public struct WindowSnapSettingsView: View {
             if utility.configuration.dragToEdgeEnabled {
                 Toggle("Show Translucent Snap Preview Overlay", isOn: $utility.configuration.showSnapPreviewOverlay)
 
-                HStack {
-                    Text("Edge Sensitivity")
-                    Spacer()
-                    Text("\(Int(utility.configuration.edgeSnapThreshold)) pt")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                Slider(
+                LabeledSliderRow(
+                    "Edge Sensitivity",
+                    valueText: "\(Int(utility.configuration.edgeSnapThreshold)) pt",
                     value: $utility.configuration.edgeSnapThreshold,
                     in: WindowSnapConfiguration.minEdgeThreshold...WindowSnapConfiguration.maxEdgeThreshold,
                     step: 2
@@ -195,27 +131,17 @@ public struct WindowSnapSettingsView: View {
 
     private var gapsSection: some View {
         Section("Window Padding & Gaps") {
-            HStack {
-                Text("Gap Between Windows")
-                Spacer()
-                Text("\(Int(utility.configuration.windowGap)) pt")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            Slider(
+            LabeledSliderRow(
+                "Gap Between Windows",
+                valueText: "\(Int(utility.configuration.windowGap)) pt",
                 value: $utility.configuration.windowGap,
                 in: WindowSnapConfiguration.minGap...WindowSnapConfiguration.maxGap,
                 step: 2
             )
 
-            HStack {
-                Text("Screen Edge Margin")
-                Spacer()
-                Text("\(Int(utility.configuration.screenEdgeGap)) pt")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            Slider(
+            LabeledSliderRow(
+                "Screen Edge Margin",
+                valueText: "\(Int(utility.configuration.screenEdgeGap)) pt",
                 value: $utility.configuration.screenEdgeGap,
                 in: WindowSnapConfiguration.minGap...WindowSnapConfiguration.maxGap,
                 step: 2
@@ -233,7 +159,7 @@ public struct WindowSnapSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Reset Defaults") {
+                Button("Reset to Defaults") {
                     utility.resetShortcutsToDefaults()
                 }
                 .controlSize(.small)
@@ -272,74 +198,11 @@ public struct WindowSnapSettingsView: View {
     // MARK: - Excluded Apps
 
     private var excludedAppsSection: some View {
-        Section("Excluded Applications") {
-            if utility.configuration.excludedBundleIdentifiers.isEmpty {
-                Text("Window Snap is active in all applications.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(utility.configuration.excludedBundleIdentifiers, id: \.self) { bundleID in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(utility.displayName(forBundleID: bundleID))
-                            Text(bundleID)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(role: .destructive) {
-                            utility.removeExcludedApp(bundleID)
-                        } label: {
-                            Image(systemName: "minus.circle")
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            HStack(spacing: 8) {
-                Button("Choose App…") {
-                    chooseExcludedApp()
-                }
-                .controlSize(.small)
-
-                TextField("com.example.app", text: $manualBundleID)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12, design: .monospaced))
-                    .onSubmit {
-                        addManualBundleID()
-                    }
-
-                Button("Add") {
-                    addManualBundleID()
-                }
-                .controlSize(.small)
-                .disabled(manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-    }
-
-    private func addManualBundleID() {
-        let trimmed = manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        utility.addExcludedApp(trimmed)
-        manualBundleID = ""
-    }
-
-    private func chooseExcludedApp() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "Exclude"
-
-        if panel.runModal() == .OK,
-           let url = panel.url,
-           let bundleID = Bundle(url: url)?.bundleIdentifier {
-            utility.addExcludedApp(bundleID)
-        }
+        AppExclusionListSection(
+            emptyMessage: "Window Snap is active in all applications.",
+            bundleIdentifiers: utility.configuration.excludedBundleIdentifiers,
+            onAdd: { utility.addExcludedApp($0) },
+            onRemove: { utility.removeExcludedApp($0) }
+        )
     }
 }

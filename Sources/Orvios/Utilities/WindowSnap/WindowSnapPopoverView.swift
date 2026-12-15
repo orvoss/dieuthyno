@@ -11,66 +11,37 @@ public struct WindowSnapPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            width: OrviosMetrics.popoverWidth,
+            openSettings: openSettings,
+            content: {
+                statusBanner
 
-            Divider()
-                .opacity(0.6)
+                if utility.isEnabled {
+                    quickSnapGrid
 
-            statusBanner
+                    Divider()
+                        .opacity(0.6)
 
-            if utility.isEnabled {
-                quickSnapGrid
-
-                Divider()
-                    .opacity(0.6)
-
-                quickToggles
-            } else {
-                Text("Turn on Window Snap for keyboard shortcuts, edge-drag snapping, and modifier move/resize.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    quickToggles
+                } else {
+                    Text("Turn on Window Snap for keyboard shortcuts, edge-drag snapping, and modifier move/resize.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            },
+            footerLeading: {
+                modifierChip
             }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 288)
+        )
         .onAppear {
             utility.refreshPermissions()
-        }
-    }
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
         }
     }
 
@@ -78,88 +49,38 @@ public struct WindowSnapPopoverView: View {
     private var statusBanner: some View {
         switch utility.healthState {
         case .needsPermission:
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.shield.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.orange)
-                    Text("Accessibility Needed")
-                        .font(.system(size: 11.5, weight: .semibold))
-                }
-
-                Text(
-                    utility.permissionManager.didUpdateSinceLastTrust
-                        ? "macOS kept a stale Accessibility entry from a previous build. Reset and grant access to enable Window Snap."
-                        : "Grant access so orvios can position and resize windows."
+            VStack(alignment: .leading, spacing: 6) {
+                AccessibilityPermissionBanner(
+                    permissionManager: utility.permissionManager,
+                    reason: "Grant access so orvios can position and resize windows.",
+                    onGrant: { utility.requestAccessibilityPermission() },
+                    onReset: { utility.resetAndRequestAccessibilityPermission() }
                 )
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
 
-                if let resetError = utility.permissionManager.lastResetError {
-                    Text(resetError)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
+                Button("Check Again") {
+                    utility.refreshPermissions()
                 }
+                .buttonStyle(.link)
+                .font(.system(size: 11))
+                .disabled(utility.permissionManager.isResettingPermission)
+            }
 
-                HStack(spacing: 6) {
-                    let isResetting = utility.permissionManager.isResettingPermission
-                    let primaryTitle = utility.permissionManager.didUpdateSinceLastTrust
-                        ? (isResetting ? "Resetting…" : "Reset & Grant")
-                        : "Grant Access"
-
-                    Button(primaryTitle) {
-                        utility.requestAccessibilityPermission()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(isResetting)
-
-                    if !utility.permissionManager.didUpdateSinceLastTrust {
-                        Button(isResetting ? "Resetting…" : "Reset Entry") {
-                            utility.resetAndRequestAccessibilityPermission()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-                    }
-
-                    Button("Check") {
-                        utility.refreshPermissions()
+        case .error:
+            OrviosBanner(tint: .orange, padding: 9) {
+                HStack(spacing: 8) {
+                    Image(systemName: "bolt.slash.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.orange)
+                    Text("Pointer snap event tap is paused.")
+                        .font(.system(size: 11.5))
+                    Spacer()
+                    Button("Restart") {
+                        utility.restartTap()
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .disabled(isResetting)
                 }
             }
-            .padding(9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.orange.opacity(0.12))
-            )
-
-        case .error:
-            HStack(spacing: 8) {
-                Image(systemName: "bolt.slash.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.orange)
-                Text("Pointer snap event tap is paused.")
-                    .font(.system(size: 11.5))
-                Spacer()
-                Button("Restart") {
-                    utility.restartTap()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.orange.opacity(0.12))
-            )
 
         case .active, .disabled:
             EmptyView()
@@ -231,26 +152,16 @@ public struct WindowSnapPopoverView: View {
         }
     }
 
-    private var footerRow: some View {
-        HStack {
-            Text("\(utility.configuration.dragModifierPreset.compactSymbol) drag")
-                .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(Color.primary.opacity(0.06))
-                )
-
-            Spacer()
-
-            Button("Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5))
-        }
+    private var modifierChip: some View {
+        Text("\(utility.configuration.dragModifierPreset.compactSymbol) drag")
+            .font(.system(size: 10.5, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(OrviosSurface.subtleFill)
+            )
     }
 
     private func shortcutTooltip(for action: WindowSnapAction) -> String {

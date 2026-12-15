@@ -11,7 +11,7 @@ public struct USBCableSettingsView: View {
     public var body: some View {
         Form {
             headerSection
-            UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
+            menuBarSection
             displaySection
             diagnosticsSection
             hardwareSection
@@ -27,47 +27,32 @@ public struct USBCableSettingsView: View {
     // MARK: - Sections
 
     private var headerSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(headerTint.opacity(0.16))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: utility.menuBarSymbolName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(headerTint)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(utility.descriptor.name)
-                        .font(.headline)
-                    Text(utility.statusLine)
-                        .font(.subheadline)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Toggle("Enabled", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-            .padding(.vertical, 2)
-        }
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        )
     }
 
-    private var displaySection: some View {
-        Section("Menu Bar & Popover") {
-            Picker("Menu Bar Readout", selection: $utility.configuration.menuBarStyle) {
+    private var menuBarSection: some View {
+        UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name) {
+            Picker("Menu Bar Display", selection: $utility.configuration.menuBarStyle) {
                 ForEach(USBCableMenuBarStyle.allCases) { style in
                     Text(style.displayName).tag(style)
                 }
             }
+            .disabled(!utility.isEnabled)
+
             Text("Displayed next to the icon when USB-C Cables is pinned directly to the macOS menu bar.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
 
+    private var displaySection: some View {
+        Section("Popover & Refresh") {
             Picker("Live Refresh Interval", selection: $utility.configuration.refreshIntervalSeconds) {
                 ForEach(USBCableConfiguration.supportedRefreshIntervals, id: \.self) { interval in
                     Text("Every \(Int(interval)) second\(interval == 1 ? "" : "s")").tag(interval)

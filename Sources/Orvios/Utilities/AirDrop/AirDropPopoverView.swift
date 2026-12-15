@@ -15,12 +15,43 @@ public struct AirDropPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            headerAccessory: {
+                if utility.isEnabled {
+                    refreshButton
+                }
+            },
+            content: {
+                popoverContent
+            },
+            footerLeading: {
+                Button("Open AirDrop") {
+                    utility.openFinderAirDrop()
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 11.5, weight: .medium))
+            }
+        )
+        .onAppear {
+            utility.setPopoverVisible(true)
+        }
+        .onDisappear {
+            utility.setPopoverVisible(false)
+        }
+    }
 
-            if !utility.isEnabled {
-                disabledCard
-            } else {
+    @ViewBuilder
+    private var popoverContent: some View {
+        if !utility.isEnabled {
+            disabledCard
+        } else {
+            VStack(alignment: .leading, spacing: 11) {
                 if utility.snapshot.isRestrictedByPolicy {
                     policyBanner
                 } else if let radioWarning = utility.snapshot.missingRadioWarning {
@@ -42,126 +73,72 @@ public struct AirDropPopoverView: View {
                     feedbackBanner(message)
                 }
             }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 304)
-        .onAppear {
-            utility.setPopoverVisible(true)
-        }
-        .onDisappear {
-            utility.setPopoverVisible(false)
         }
     }
 
     // MARK: - Header
 
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.menuBarSymbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 4)
-
-            if utility.isEnabled {
-                Button {
-                    utility.refreshStatus()
-                    utility.refreshClipboardKind()
-                } label: {
-                    Group {
-                        if utility.isBusy {
-                            ProgressView()
-                                .controlSize(.small)
-                                .scaleEffect(0.75)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                    }
-                    .frame(width: 22, height: 22)
+    private var refreshButton: some View {
+        Button {
+            utility.refreshStatus()
+            utility.refreshClipboardKind()
+        } label: {
+            Group {
+                if utility.isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.75)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .medium))
                 }
-                .buttonStyle(.borderless)
-                .disabled(utility.isBusy)
-                .help("Refresh AirDrop status")
             }
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+            .frame(width: 22, height: 22)
         }
+        .buttonStyle(.borderless)
+        .disabled(utility.isBusy)
+        .help("Refresh AirDrop status")
     }
 
     // MARK: - Disabled / Warnings
 
     private var disabledCard: some View {
-        Text("Turn on AirDrop above to switch discoverability, auto-revert Everyone mode for privacy, and send files or clipboard items instantly.")
-            .font(.system(size: 11.5))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
-            )
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10) {
+            Text("Turn on AirDrop above to switch discoverability, auto-revert Everyone mode for privacy, and send files or clipboard items instantly.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var policyBanner: some View {
-        HStack(alignment: .top, spacing: 7) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(.orange)
-                .padding(.top, 1)
-            Text("AirDrop is disabled by a macOS configuration profile on this Mac.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        OrviosBanner(tint: .orange, padding: 8) {
+            HStack(alignment: .top, spacing: 7) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+                    .padding(.top, 1)
+                Text("AirDrop is disabled by a macOS configuration profile on this Mac.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.orange.opacity(0.11))
-        )
     }
 
     private func radioWarningBanner(_ warning: String) -> some View {
-        HStack(alignment: .top, spacing: 7) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(.orange)
-                .padding(.top, 1)
-            Text(warning)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        OrviosBanner(tint: .orange, padding: 8) {
+            HStack(alignment: .top, spacing: 7) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+                    .padding(.top, 1)
+                Text(warning)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.orange.opacity(0.11))
-        )
     }
 
     // MARK: - Discoverability Switcher
@@ -263,7 +240,7 @@ public struct AirDropPopoverView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: OrviosMetrics.innerCornerRadius, style: .continuous)
                 .fill(Color.blue.opacity(0.10))
         )
     }
@@ -392,38 +369,15 @@ public struct AirDropPopoverView: View {
     // MARK: - Banner & Footer
 
     private func feedbackBanner(_ text: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "info.circle.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-            Text(text)
-                .font(.system(size: 11))
-                .lineLimit(2)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.primary.opacity(0.08))
-        )
-    }
-
-    private var footerRow: some View {
-        HStack {
-            Button("Open AirDrop") {
-                utility.openFinderAirDrop()
+        OrviosCard(horizontalPadding: 8, verticalPadding: 5, cornerRadius: 7, fill: OrviosSurface.elevatedFill) {
+            HStack(spacing: 6) {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Text(text)
+                    .font(.system(size: 11))
+                    .lineLimit(2)
             }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5, weight: .medium))
-
-            Spacer()
-
-            Button("Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5, weight: .medium))
         }
     }
 

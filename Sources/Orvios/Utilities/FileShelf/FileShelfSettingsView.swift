@@ -25,33 +25,13 @@ public struct FileShelfSettingsView: View {
     // MARK: - Sections
 
     private var headerSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(headerTint.opacity(0.16))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: utility.descriptor.symbolName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(headerTint)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(utility.descriptor.name)
-                        .font(.headline)
-                    Text(utility.statusLine)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Toggle("Enabled", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-            .padding(.vertical, 2)
-        }
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        )
     }
 
     private var shortcutSection: some View {
@@ -105,20 +85,13 @@ public struct FileShelfSettingsView: View {
                 .foregroundStyle(.secondary)
 
             if utility.configuration.revealOnEdgeHoverDuringDrag {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Edge Trigger Zone")
-                        Spacer()
-                        Text("\(Int(utility.configuration.edgeHoverThresholdPoints.rounded())) pt")
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Slider(
-                        value: $utility.configuration.edgeHoverThresholdPoints,
-                        in: FileShelfConfiguration.minEdgeHoverThresholdPoints...FileShelfConfiguration.maxEdgeHoverThresholdPoints,
-                        step: 2
-                    )
-                }
+                LabeledSliderRow(
+                    "Edge Trigger Zone",
+                    valueText: "\(Int(utility.configuration.edgeHoverThresholdPoints.rounded())) pt",
+                    value: $utility.configuration.edgeHoverThresholdPoints,
+                    in: FileShelfConfiguration.minEdgeHoverThresholdPoints...FileShelfConfiguration.maxEdgeHoverThresholdPoints,
+                    step: 2
+                )
             }
         }
         .disabled(!utility.isEnabled)
@@ -216,7 +189,7 @@ public struct FileShelfSettingsView: View {
                     Spacer()
 
                     if utility.configuration.quickSendActions != ShelfQuickAction.defaultActions {
-                        Button("Reset Defaults") {
+                        Button("Reset to Defaults") {
                             utility.resetQuickSendActions()
                         }
                         .controlSize(.small)

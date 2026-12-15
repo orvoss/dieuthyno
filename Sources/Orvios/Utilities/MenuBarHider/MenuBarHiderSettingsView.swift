@@ -27,33 +27,13 @@ public struct MenuBarHiderSettingsView: View {
     // MARK: - Header
 
     private var headerSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(headerTint.opacity(0.16))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: utility.descriptor.symbolName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(headerTint)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(utility.descriptor.name)
-                        .font(.headline)
-                    Text(utility.statusLine)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Toggle("Enabled", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-            .padding(.vertical, 2)
-
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        ) {
             Text("Adds a lightweight menu bar toggle and divider so you can tuck third-party icons out of sight until needed.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -91,15 +71,9 @@ public struct MenuBarHiderSettingsView: View {
             Toggle("Auto-Rehide Expanded Icons", isOn: $utility.configuration.autoRehideEnabled)
 
             if utility.configuration.autoRehideEnabled {
-                HStack {
-                    Text("Auto-Rehide Delay")
-                    Spacer()
-                    Text("\(Int(utility.configuration.autoRehideDelaySeconds.rounded()))s")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-
-                Slider(
+                LabeledSliderRow(
+                    "Auto-Rehide Delay",
+                    valueText: "\(Int(utility.configuration.autoRehideDelaySeconds.rounded()))s",
                     value: $utility.configuration.autoRehideDelaySeconds,
                     in: MenuBarHiderConfiguration.minAutoRehideDelaySeconds...MenuBarHiderConfiguration.maxAutoRehideDelaySeconds,
                     step: 1

@@ -14,40 +14,50 @@ public struct TailscalePopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            width: OrviosMetrics.popoverWidth,
+            openSettings: openSettings,
+            headerAccessory: {
+                headerAccessory
+            },
+            content: {
+                if !utility.isEnabled {
+                    disabledCard
+                } else if !utility.isInstalled {
+                    notInstalledCard
+                } else {
+                    connectionCard
 
-            if !utility.isEnabled {
-                disabledCard
-            } else if !utility.isInstalled {
-                notInstalledCard
-            } else {
-                connectionCard
+                    if let banner = feedbackBannerText {
+                        feedbackBanner(banner.text, isCopied: banner.isCopied)
+                    }
 
-                if let banner = feedbackBannerText {
-                    feedbackBanner(banner.text, isCopied: banner.isCopied)
+                    if utility.isConnected && (!utility.snapshot.exitNodeOptions.isEmpty || utility.snapshot.activeExitNode != nil) {
+                        exitNodeSection
+                    }
+
+                    if utility.isConnected {
+                        peersSection
+                    }
+
+                    if !utility.snapshot.healthWarnings.isEmpty {
+                        healthWarningsSection
+                    }
                 }
-
-                if utility.isConnected && (!utility.snapshot.exitNodeOptions.isEmpty || utility.snapshot.activeExitNode != nil) {
-                    exitNodeSection
+            },
+            footerLeading: {
+                Button("Admin Console") {
+                    utility.openAdminConsole()
                 }
-
-                if utility.isConnected {
-                    peersSection
-                }
-
-                if !utility.snapshot.healthWarnings.isEmpty {
-                    healthWarningsSection
-                }
+                .buttonStyle(.link)
+                .font(.system(size: 11.5, weight: .medium))
             }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 312)
+        )
         .onAppear {
             utility.setPopoverVisible(true)
         }
@@ -58,89 +68,58 @@ public struct TailscalePopoverView: View {
 
     // MARK: - Header
 
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.menuBarSymbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
+    @ViewBuilder
+    private var headerAccessory: some View {
+        if let tailnet = utility.snapshot.tailnetName, utility.isConnected {
+            Text(tailnet)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: 90)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(
+                    Capsule()
+                        .fill(OrviosSurface.subtleFill)
+                )
+        }
 
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(utility.descriptor.name)
-                        .font(.system(size: 13, weight: .semibold))
-
-                    if let tailnet = utility.snapshot.tailnetName, utility.isConnected {
-                        Text(tailnet)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(
-                                Capsule()
-                                    .fill(Color.primary.opacity(0.07))
-                            )
+        if utility.isEnabled && utility.isInstalled {
+            Button {
+                utility.refreshStatus()
+            } label: {
+                Group {
+                    if utility.isRefreshing || utility.isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                            .scaleEffect(0.75)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .medium))
                     }
                 }
-
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                .frame(width: 22, height: 22)
             }
-
-            Spacer(minLength: 4)
-
-            if utility.isEnabled && utility.isInstalled {
-                Button {
-                    utility.refreshStatus()
-                } label: {
-                    Group {
-                        if utility.isRefreshing || utility.isBusy {
-                            ProgressView()
-                                .controlSize(.small)
-                                .scaleEffect(0.75)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                    }
-                    .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.borderless)
-                .disabled(utility.isRefreshing || utility.isBusy)
-                .help("Refresh Tailscale status")
-            }
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+            .buttonStyle(.borderless)
+            .disabled(utility.isRefreshing || utility.isBusy)
+            .help("Refresh Tailscale status")
         }
     }
 
     // MARK: - Empty / Disabled States
 
     private var disabledCard: some View {
-        Text("Turn on Tailscale above to monitor your Tailnet, switch exit nodes, and copy device addresses.")
-            .font(.system(size: 11.5))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
-            )
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10) {
+            Text("Turn on Tailscale above to monitor your Tailnet, switch exit nodes, and copy device addresses.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var notInstalledCard: some View {
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10) {
         VStack(alignment: .leading, spacing: 8) {
             Text("Tailscale was not found on this Mac.")
                 .font(.system(size: 12, weight: .medium))
@@ -163,12 +142,7 @@ public struct TailscalePopoverView: View {
                 .controlSize(.small)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+        }
     }
 
     // MARK: - Connection & Self Node
@@ -221,6 +195,7 @@ public struct TailscalePopoverView: View {
             }
 
             if let selfNode = utility.snapshot.selfNode, utility.isConnected {
+                OrviosCard(horizontalPadding: 8, verticalPadding: 6, cornerRadius: 7) {
                 HStack(spacing: 8) {
                     Image(systemName: "laptopcomputer")
                         .font(.system(size: 11.5))
@@ -264,12 +239,7 @@ public struct TailscalePopoverView: View {
                         .help("Copy MagicDNS name (\(selfNode.dnsName))")
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                )
+                }
             }
         }
     }
@@ -551,65 +521,36 @@ public struct TailscalePopoverView: View {
     }
 
     private func feedbackBanner(_ text: String, isCopied: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: isCopied ? "checkmark.circle.fill" : "info.circle.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(isCopied ? .green : .secondary)
-            Text(text)
-                .font(.system(size: 11))
-                .lineLimit(2)
+        OrviosBanner(tint: isCopied ? .green : .secondary, padding: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: isCopied ? "checkmark.circle.fill" : "info.circle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(isCopied ? .green : .secondary)
+                Text(text)
+                    .font(.system(size: 11))
+                    .lineLimit(2)
+            }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill((isCopied ? Color.green : Color.primary).opacity(0.09))
-        )
     }
 
     private var healthWarningsSection: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(Array(utility.snapshot.healthWarnings.prefix(2)), id: \.self) { warning in
-                HStack(alignment: .top, spacing: 5) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.orange)
-                        .padding(.top, 1)
-                    Text(warning)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+        OrviosBanner(tint: .orange, padding: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(Array(utility.snapshot.healthWarnings.prefix(2)), id: \.self) { warning in
+                    HStack(alignment: .top, spacing: 5) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.orange)
+                            .padding(.top, 1)
+                        Text(warning)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.orange.opacity(0.10))
-        )
     }
-
-    private var footerRow: some View {
-        HStack {
-            Button("Admin Console") {
-                utility.openAdminConsole()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5, weight: .medium))
-
-            Spacer()
-
-            Button("More Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5, weight: .medium))
-        }
-    }
-
-    // MARK: - Helpers
 
     private var filteredPeers: [TailscalePeer] {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

@@ -20,33 +20,13 @@ public struct AudioControlSettingsView: View {
     }
 
     private var headerSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(headerTint.opacity(0.16))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: utility.menuBarSymbolName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(headerTint)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(utility.descriptor.name)
-                        .font(.headline)
-                    Text(utility.statusLine)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Toggle("Enabled", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-            .padding(.vertical, 2)
-
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        ) {
             Text("Uses CoreAudio property listeners with zero background polling and no extra macOS permissions.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -150,9 +130,7 @@ public struct AudioControlSettingsView: View {
     }
 
     private var menuBarSection: some View {
-        Section("Menu Bar") {
-            UtilityMenuBarPinToggle(utilityID: utility.id, utilityName: utility.descriptor.name)
-
+        UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name) {
             Toggle(
                 "Show Muted Badge When Pinned",
                 isOn: $utility.configuration.showStatusInMenuBarWhenPinned

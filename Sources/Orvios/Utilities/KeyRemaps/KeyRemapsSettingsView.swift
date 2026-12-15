@@ -38,33 +38,13 @@ public struct KeyRemapsSettingsView: View {
     // MARK: - Header
 
     private var headerSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(headerTint.opacity(0.16))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: utility.descriptor.symbolName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(headerTint)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(utility.descriptor.name)
-                        .font(.headline)
-                    Text(utility.statusLine)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Toggle("Enabled", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-            .padding(.vertical, 2)
-
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        ) {
             Text("Hardware 1-to-1 HID key remaps run directly in macOS HID with zero permissions or background overhead. Accessibility permission is only required when dual-role Hyper Key mode is enabled.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -87,48 +67,13 @@ public struct KeyRemapsSettingsView: View {
 
             if utility.configuration.capsLockPreset == .hyperKey {
                 if !utility.permissionManager.isTrusted {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Accessibility permission is required so Hyper Key can inject ⌃⌥⇧⌘ on held chords and emit Escape on quick taps.")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-
-                        if let resetError = utility.permissionManager.lastResetError {
-                            Text(resetError)
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                        }
-
-                        HStack(spacing: 8) {
-                            let isResetting = utility.permissionManager.isResettingPermission
-                            let primaryTitle = utility.permissionManager.didUpdateSinceLastTrust
-                                ? (isResetting ? "Resetting…" : "Reset & Grant")
-                                : "Grant Access"
-
-                            Button(primaryTitle) {
-                                utility.requestAccessibilityPermission()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                            .disabled(isResetting)
-
-                            if !utility.permissionManager.didUpdateSinceLastTrust {
-                                Button(isResetting ? "Resetting…" : "Reset Entry") {
-                                    utility.resetAndRequestAccessibilityPermission()
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .disabled(isResetting)
-                            }
-
-                            Button("Check") {
-                                utility.refreshPermissions()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(isResetting)
-                        }
-                    }
-                    .padding(.vertical, 2)
+                    AccessibilityPermissionRow(
+                        permissionManager: utility.permissionManager,
+                        grantedDetail: "Hyper Key can inject ⌃⌥⇧⌘ on held chords and emit Escape on quick taps.",
+                        deniedDetail: "Accessibility permission is required so Hyper Key can inject ⌃⌥⇧⌘ on held chords and emit Escape on quick taps.",
+                        onGrant: { utility.requestAccessibilityPermission() },
+                        onReset: { utility.resetAndRequestAccessibilityPermission() }
+                    )
                 } else if !utility.isHyperTapRunning && utility.isEnabled {
                     HStack {
                         Text("Hyper Key event tap is currently paused.")
@@ -145,15 +90,9 @@ public struct KeyRemapsSettingsView: View {
                 Toggle("Tap for Escape, Hold for Hyper (⌃⌥⇧⌘)", isOn: $utility.configuration.hyperTapForEscape)
 
                 if utility.configuration.hyperTapForEscape {
-                    HStack {
-                        Text("Tap Threshold")
-                        Spacer()
-                        Text("\(utility.configuration.hyperTapThresholdMs) ms")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Slider(
+                    LabeledSliderRow(
+                        "Tap Threshold",
+                        valueText: "\(utility.configuration.hyperTapThresholdMs) ms",
                         value: Binding(
                             get: { Double(utility.configuration.hyperTapThresholdMs) },
                             set: { utility.configuration.hyperTapThresholdMs = Int(($0 / 10.0).rounded() * 10.0) }
@@ -438,7 +377,7 @@ public struct KeyRemapsSettingsView: View {
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 10) {
-                Button("Reset Presets") {
+                Button("Reset to Defaults") {
                     utility.resetPresets()
                 }
                 .controlSize(.small)

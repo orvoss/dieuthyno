@@ -11,204 +11,161 @@ public struct BatteryLimitPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: utility.snapshot.hasBattery ? $utility.isEnabled : nil,
+            openSettings: openSettings,
+            content: {
+                VStack(alignment: .leading, spacing: OrviosMetrics.popoverSectionSpacing) {
+                    statusBanner
 
-            statusBanner
+                    if utility.snapshot.hasBattery {
+                        Divider()
+                            .opacity(0.6)
 
-            if utility.snapshot.hasBattery {
-                Divider()
-                    .opacity(0.6)
-
-                limitControls
-
-                Divider()
-                    .opacity(0.6)
-
-                footerRow
+                        limitControls
+                    }
+                }
+            },
+            footerLeading: {
+                if utility.snapshot.hasBattery {
+                    Text(utility.enforcesHardwareTarget ? "Firmware-enforced limit" : "Resumes at \(utility.configuration.resumeThresholdPercent)%")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
             }
-        }
-        .padding(14)
-        .frame(width: 288)
+        )
         .onAppear {
             utility.refreshPermissions()
-        }
-    }
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            if utility.snapshot.hasBattery {
-                Toggle("", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
         }
     }
 
     @ViewBuilder
     private var statusBanner: some View {
         if !utility.snapshot.hasBattery {
-            HStack(spacing: 8) {
-                Image(systemName: "desktopcomputer")
-                    .foregroundStyle(.secondary)
-                    .font(.system(size: 12))
-                Text("No internal battery detected on this Mac.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
-            )
-        } else if utility.isFirmwareBlocked {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .font(.system(size: 12))
-                    Text("Controlled by macOS")
-                        .font(.system(size: 11.5, weight: .semibold))
-                }
-                Text(utility.lastErrorMessage ?? "This Mac's firmware blocks direct SMC charge-limit writes.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Open Battery Settings") {
-                    utility.openBatterySettings()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.orange.opacity(0.11))
-            )
-        } else if utility.isEnabled && (!utility.isHelperInstalled || utility.helperNeedsUpdate) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "lock.shield.fill")
-                        .foregroundStyle(.orange)
-                        .font(.system(size: 12))
-                    Text(utility.helperNeedsUpdate ? "Update Battery Helper" : "One-Time Setup Required")
-                        .font(.system(size: 11.5, weight: .semibold))
-                }
-                Text("Install the small root-owned battery helper so orvios can enforce your \(utility.configuration.limitPercent)% limit without asking for your password again.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
+            OrviosCard(horizontalPadding: 10, verticalPadding: 8) {
                 HStack(spacing: 8) {
-                    Button(utility.isBusyWithHelper ? "Installing…" : (utility.helperNeedsUpdate ? "Update Helper" : "Set Up Battery Control")) {
-                        utility.installHelper()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(utility.isBusyWithHelper)
+                    Image(systemName: "desktopcomputer")
+                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12))
+                    Text("No internal battery detected on this Mac.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                    Spacer()
                 }
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.orange.opacity(0.11))
-            )
-        } else if let error = utility.lastErrorMessage, utility.isEnabled {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: "bolt.slash.fill")
-                        .foregroundStyle(.orange)
-                        .font(.system(size: 12))
-                    Text("Charge limit paused")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Spacer()
-                    Button("Retry") {
-                        utility.retryApply()
+        } else if utility.isFirmwareBlocked {
+            OrviosBanner(tint: .orange) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .font(.system(size: 12))
+                        Text("Controlled by macOS")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    Text(utility.lastErrorMessage ?? "This Mac's firmware blocks direct SMC charge-limit writes.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Open Battery Settings") {
+                        utility.openBatterySettings()
                     }
                     .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .controlSize(.small)
                 }
-                Text(error)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.orange.opacity(0.11))
-            )
+        } else if utility.isEnabled && (!utility.isHelperInstalled || utility.helperNeedsUpdate) {
+            OrviosBanner(tint: .orange) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.shield.fill")
+                            .foregroundStyle(.orange)
+                            .font(.system(size: 12))
+                        Text(utility.helperNeedsUpdate ? "Update Battery Helper" : "One-Time Setup Required")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    Text("Install the small root-owned battery helper so orvios can enforce your \(utility.configuration.limitPercent)% limit without asking for your password again.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(spacing: 8) {
+                        Button(utility.isBusyWithHelper ? "Installing…" : (utility.helperNeedsUpdate ? "Update Helper" : "Set Up Battery Control")) {
+                            utility.installHelper()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(utility.isBusyWithHelper)
+                    }
+                }
+            }
+        } else if let error = utility.lastErrorMessage, utility.isEnabled {
+            OrviosBanner(tint: .orange) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bolt.slash.fill")
+                            .foregroundStyle(.orange)
+                            .font(.system(size: 12))
+                        Text("Charge limit paused")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Spacer()
+                        Button("Retry") {
+                            utility.retryApply()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                    Text(error)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         } else if utility.isEnabled {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(utility.isTopUpActive ? Color.blue : Color.green)
-                    .frame(width: 7, height: 7)
-                Text(activeBadgeText)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text("\(utility.snapshot.levelPercent)%")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule()
-                            .fill(Color.primary.opacity(0.06))
-                    )
+            OrviosCard(
+                horizontalPadding: 10,
+                verticalPadding: 7,
+                fill: (utility.isTopUpActive ? Color.blue : Color.green).opacity(0.09)
+            ) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(utility.isTopUpActive ? Color.blue : Color.green)
+                        .frame(width: 7, height: 7)
+                    Text(activeBadgeText)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(utility.snapshot.levelPercent)%")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule()
+                                .fill(Color.primary.opacity(0.06))
+                        )
+                }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill((utility.isTopUpActive ? Color.blue : Color.green).opacity(0.09))
-            )
         } else {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(Color.secondary.opacity(0.45))
-                    .frame(width: 7, height: 7)
-                Text("Charge limit is off")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text("\(utility.snapshot.levelPercent)%")
-                    .font(.system(size: 11, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+            OrviosCard(horizontalPadding: 10, verticalPadding: 7) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color.secondary.opacity(0.45))
+                        .frame(width: 7, height: 7)
+                    Text("Charge limit is off")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(utility.snapshot.levelPercent)%")
+                        .font(.system(size: 11, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
-            )
         }
     }
 
@@ -229,17 +186,9 @@ public struct BatteryLimitPopoverView: View {
 
     private var limitControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Maximum Charge")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text("\(utility.configuration.limitPercent)%")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-            }
-
-            Slider(
+            LabeledSliderRow(
+                "Maximum Charge",
+                valueText: "\(utility.configuration.limitPercent)%",
                 value: Binding(
                     get: { Double(utility.configuration.limitPercent) },
                     set: { utility.setLimitPercent(Int($0.rounded())) }
@@ -247,6 +196,7 @@ public struct BatteryLimitPopoverView: View {
                 in: Double(BatteryLimitConfiguration.minLimitPercent)...Double(BatteryLimitConfiguration.maxLimitPercent),
                 step: 1
             )
+            .font(.system(size: 11.5, weight: .medium))
             .controlSize(.small)
 
             HStack(spacing: 6) {
@@ -298,22 +248,6 @@ public struct BatteryLimitPopoverView: View {
             return false
         }
         return utility.isTopUpActive || utility.canStartTopUp
-    }
-
-    private var footerRow: some View {
-        HStack {
-            Text(utility.enforcesHardwareTarget ? "Firmware-enforced limit" : "Resumes at \(utility.configuration.resumeThresholdPercent)%")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
-            Button("Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5, weight: .medium))
-        }
     }
 
     private var iconTint: Color {

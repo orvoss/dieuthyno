@@ -11,13 +11,28 @@ public struct AudioControlPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            content: {
+                popoverContent
+            },
+            footerLeading: {
+                Text("Event-driven · 0% idle")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
+        )
+    }
 
-            Divider()
-                .opacity(0.6)
-
-            if utility.isEnabled {
+    @ViewBuilder
+    private var popoverContent: some View {
+        if utility.isEnabled {
+            VStack(alignment: .leading, spacing: 11) {
                 micMuteBar
 
                 btLockRow
@@ -52,48 +67,14 @@ public struct AudioControlPopoverView: View {
                 ) { device in
                     utility.selectInput(device)
                 }
-            } else {
+            }
+        } else {
+            OrviosCard(horizontalPadding: 10, verticalPadding: 10) {
                 Text("Turn on Audio & Mic Lock to switch devices quickly, mute your microphone globally, and block Bluetooth mic hijacks.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 288)
-    }
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.menuBarSymbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
         }
     }
 
@@ -241,22 +222,6 @@ public struct AudioControlPopoverView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private var footerRow: some View {
-        HStack {
-            Text("Event-driven · 0% idle")
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
-            Button("Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5))
-        }
     }
 
     private var iconTint: Color {

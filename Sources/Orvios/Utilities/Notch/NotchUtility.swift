@@ -99,30 +99,17 @@ private struct NotchUtilityPopoverView: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(utility.isEnabled ? Color.accentColor : .secondary)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Notch")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text(utility.isEnabled ? "Active inside orvios" : "Disabled")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Toggle("", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
-
+        UtilityPopoverShell(
+            title: "Notch",
+            subtitle: utility.isEnabled ? "Active inside orvios" : "Disabled",
+            symbolName: utility.descriptor.symbolName,
+            tint: utility.isEnabled ? Color.accentColor : .secondary,
+            isEnabled: $utility.isEnabled,
+            width: OrviosMetrics.popoverWidth,
+            openSettings: openSettings
+        ) {
             if utility.isEnabled {
-                HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 10) {
                     Button {
                         NotificationCenter.default.post(name: .orviosRequestDismissPopover, object: nil)
                         NotchController.shared.toggleNotch()
@@ -132,58 +119,40 @@ private struct NotchUtilityPopoverView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                }
 
-                let tabs = NotchController.shared.availableQuickTabs
-                if !tabs.isEmpty {
-                    LazyVGrid(columns: columns, spacing: 6) {
-                        ForEach(tabs) { tab in
-                            Button {
-                                NotificationCenter.default.post(name: .orviosRequestDismissPopover, object: nil)
-                                NotchController.shared.openNotch(tab: tab)
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: tab.symbolName)
-                                        .font(.system(size: 11, weight: .medium))
-                                    Text(tab.title)
-                                        .font(.system(size: 11.5, weight: .medium))
-                                        .lineLimit(1)
-                                    Spacer(minLength: 0)
+                    let tabs = NotchController.shared.availableQuickTabs
+                    if !tabs.isEmpty {
+                        LazyVGrid(columns: columns, spacing: 6) {
+                            ForEach(tabs) { tab in
+                                Button {
+                                    NotificationCenter.default.post(name: .orviosRequestDismissPopover, object: nil)
+                                    NotchController.shared.openNotch(tab: tab)
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: tab.symbolName)
+                                            .font(.system(size: 11, weight: .medium))
+                                        Text(tab.title)
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: OrviosMetrics.innerCornerRadius, style: .continuous)
+                                            .fill(OrviosSurface.subtleFill)
+                                    )
                                 }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(Color.primary.opacity(0.06))
-                                )
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 }
-            }
-
-            Divider()
-
-            HStack {
-                Button("Onboarding…") {
-                    NotificationCenter.default.post(name: .orviosRequestDismissPopover, object: nil)
-                    NotchController.shared.showOnboarding()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-
-                Spacer()
-
-                Button("Settings…") {
-                    openSettings()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+            } else {
+                Text("Turn on Notch to show the dynamic notch overlay.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
             }
         }
-        .padding(12)
-        .frame(width: 268)
     }
 }

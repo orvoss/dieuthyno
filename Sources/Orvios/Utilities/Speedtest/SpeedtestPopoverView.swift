@@ -11,70 +11,42 @@ public struct SpeedtestPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            content: {
+                VStack(alignment: .leading, spacing: OrviosMetrics.popoverSectionSpacing) {
+                    if utility.isEnabled {
+                        readoutSection
 
-            Divider()
-                .opacity(0.6)
+                        if let message = utility.phase.failureMessage {
+                            errorBanner(message)
+                        }
 
-            if utility.isEnabled {
-                readoutSection
+                        runButton
 
-                if let message = utility.phase.failureMessage {
-                    errorBanner(message)
+                        if !utility.history.isEmpty {
+                            Divider()
+                                .opacity(0.6)
+
+                            recentResults
+                        }
+                    } else {
+                        disabledBanner
+                    }
                 }
-
-                runButton
-
-                if !utility.history.isEmpty {
-                    Divider()
-                        .opacity(0.6)
-
-                    recentResults
-                }
-            } else {
-                disabledBanner
-            }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 288)
-    }
-
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
+            },
+            footerLeading: {
+                Text(footerDetail)
                     .font(.system(size: 11))
-                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-        }
+        )
     }
 
     // MARK: - Readout
@@ -182,44 +154,36 @@ public struct SpeedtestPopoverView: View {
     }
 
     private func errorBanner(_ message: String) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-                .font(.system(size: 12))
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Speedtest failed")
-                    .font(.system(size: 11.5, weight: .semibold))
-                Text(message)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        OrviosBanner(tint: .orange) {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.system(size: 12))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Speedtest failed")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text(message)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.orange.opacity(0.11))
-        )
     }
 
     private var disabledBanner: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(Color.secondary.opacity(0.45))
-                .frame(width: 7, height: 7)
-            Text("Speedtest is off")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-            Spacer()
+        OrviosCard(horizontalPadding: 10, verticalPadding: 7) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(Color.secondary.opacity(0.45))
+                    .frame(width: 7, height: 7)
+                Text("Speedtest is off")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
     }
 
     // MARK: - Run button
@@ -273,23 +237,6 @@ public struct SpeedtestPopoverView: View {
     }
 
     // MARK: - Footer
-
-    private var footerRow: some View {
-        HStack {
-            Text(footerDetail)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
-            Spacer()
-
-            Button("More Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5, weight: .medium))
-        }
-    }
 
     private var footerDetail: String {
         if utility.configuration.usesCustomEndpoint {

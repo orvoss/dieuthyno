@@ -22,43 +22,21 @@ public struct DisplayControlSettingsView: View {
     }
 
     private var headerSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill((utility.isEnabled ? Color.accentColor : Color.secondary).opacity(0.16))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: utility.descriptor.symbolName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(utility.isEnabled ? Color.accentColor : .secondary)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(utility.descriptor.name)
-                        .font(.headline)
-                    Text(utility.statusLine)
-                        .font(.subheadline)
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: utility.isEnabled ? .accentColor : .secondary,
+            isEnabled: $utility.isEnabled
+        ) {
+            ForEach(utility.externalDisplays) { display in
+                HStack {
+                    Text(display.name)
+                    Spacer()
+                    Text("\(display.controlMode.badgeLabel) · \(Int((display.brightness * 100).rounded()))%")
+                        .font(.caption)
+                        .monospacedDigit()
                         .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Toggle("Enabled", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-            .padding(.vertical, 2)
-
-            if !utility.externalDisplays.isEmpty {
-                ForEach(utility.externalDisplays) { display in
-                    HStack {
-                        Text(display.name)
-                        Spacer()
-                        Text("\(display.controlMode.badgeLabel) · \(Int((display.brightness * 100).rounded()))%")
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
 
@@ -99,18 +77,14 @@ public struct DisplayControlSettingsView: View {
 
             Toggle("Show On-Screen Display (OSD) Feedback", isOn: $utility.configuration.showOSD)
 
-            if utility.configuration.interceptsAnyMediaKey && !utility.permissionManager.isTrusted {
-                HStack {
-                    Label("Accessibility permission is required to intercept media keys.", systemImage: "exclamationmark.shield.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                    Spacer()
-                    Button("Grant Access") {
-                        utility.requestAccessibilityPermission()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                }
+            if utility.configuration.interceptsAnyMediaKey {
+                AccessibilityPermissionRow(
+                    permissionManager: utility.permissionManager,
+                    grantedDetail: "Media keys can be intercepted.",
+                    deniedDetail: "Accessibility permission is required to intercept media keys.",
+                    onGrant: { utility.requestAccessibilityPermission() },
+                    onReset: { utility.resetAndRequestAccessibilityPermission() }
+                )
             }
         }
         .disabled(!utility.isEnabled)
@@ -134,9 +108,7 @@ public struct DisplayControlSettingsView: View {
     }
 
     private var menuBarSection: some View {
-        Section("Menu Bar") {
-            UtilityMenuBarPinToggle(utilityID: utility.id, utilityName: utility.descriptor.name)
-
+        UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name) {
             Toggle(
                 "Show Brightness Percentage When Pinned",
                 isOn: $utility.configuration.showBrightnessInMenuBarWhenPinned

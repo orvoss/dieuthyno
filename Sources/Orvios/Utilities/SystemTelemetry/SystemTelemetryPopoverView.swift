@@ -11,31 +11,53 @@ public struct SystemTelemetryPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            headerRow
-
-            Divider()
-                .opacity(0.6)
-
-            if !utility.isEnabled {
-                disabledBanner
-            } else if let snapshot = utility.latestSnapshot {
-                if snapshot.battery.hasBattery {
-                    batteryPowerSection(snapshot.battery)
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            width: OrviosMetrics.widePopoverWidth,
+            spacing: 11,
+            openSettings: openSettings,
+            headerAccessory: {
+                if utility.isEnabled {
+                    Button {
+                        utility.refreshNow()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22, height: 22)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(OrviosSurface.subtleFill)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Refresh telemetry now")
                 }
+            },
+            content: {
+                if !utility.isEnabled {
+                    disabledBanner
+                } else if let snapshot = utility.latestSnapshot {
+                    if snapshot.battery.hasBattery {
+                        batteryPowerSection(snapshot.battery)
+                    }
 
-                metricsStack(snapshot)
-            } else {
-                waitingBanner
+                    metricsStack(snapshot)
+                } else {
+                    waitingBanner
+                }
+            },
+            footerLeading: {
+                Text(footerSamplingStatus)
+                    .font(.system(size: 10.5))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
             }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 316)
+        )
         .onAppear {
             utility.setPopoverVisible(true)
         }
@@ -44,58 +66,10 @@ public struct SystemTelemetryPopoverView: View {
         }
     }
 
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 4)
-
-            if utility.isEnabled {
-                Button {
-                    utility.refreshNow()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Refresh telemetry now")
-            }
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-        }
-    }
-
     // MARK: - Battery & Power Section
 
     private func batteryPowerSection(_ battery: BatteryTelemetry) -> some View {
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: OrviosMetrics.tileCornerRadius) {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: batterySymbolName(for: battery))
@@ -183,11 +157,7 @@ public struct SystemTelemetryPopoverView: View {
                 .padding(.top, 1)
             }
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+        }
     }
 
     private func detailCell(label: String, value: String) -> some View {
@@ -219,6 +189,7 @@ public struct SystemTelemetryPopoverView: View {
     }
 
     private func cpuCard(_ cpu: CPUTelemetry) -> some View {
+        OrviosCard(horizontalPadding: 9, verticalPadding: 9, cornerRadius: OrviosMetrics.tileCornerRadius) {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 Image(systemName: "cpu")
@@ -250,15 +221,11 @@ public struct SystemTelemetryPopoverView: View {
             .monospacedDigit()
             .foregroundStyle(.secondary)
         }
-        .padding(9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+        }
     }
 
     private func memoryCard(_ memory: MemoryTelemetry) -> some View {
+        OrviosCard(horizontalPadding: 9, verticalPadding: 9, cornerRadius: OrviosMetrics.tileCornerRadius) {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 Image(systemName: "memorychip")
@@ -294,15 +261,11 @@ public struct SystemTelemetryPopoverView: View {
                     .foregroundStyle(pressureTint(memory.pressureLevel))
             }
         }
-        .padding(9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+        }
     }
 
     private func networkCard(_ network: NetworkTelemetry) -> some View {
+        OrviosCard(horizontalPadding: 9, verticalPadding: 9, cornerRadius: OrviosMetrics.tileCornerRadius) {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 HStack(spacing: 5) {
@@ -348,68 +311,38 @@ public struct SystemTelemetryPopoverView: View {
                 .frame(height: 22)
             }
         }
-        .padding(9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+        }
     }
 
     // MARK: - Banners & Footer
 
     private var disabledBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "pause.circle")
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Telemetry Paused")
-                    .font(.system(size: 12, weight: .semibold))
-                Text("Turn on to sample live battery wattage, CPU, memory, and network.")
-                    .font(.system(size: 10.5))
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: OrviosMetrics.tileCornerRadius) {
+            HStack(spacing: 8) {
+                Image(systemName: "pause.circle")
+                    .font(.system(size: 14))
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Telemetry Paused")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("Turn on to sample live battery wattage, CPU, memory, and network.")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
     }
 
     private var waitingBanner: some View {
-        HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-            Text("Collecting initial telemetry sample…")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
-    }
-
-    private var footerRow: some View {
-        HStack {
-            Text(footerSamplingStatus)
-                .font(.system(size: 10.5))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
-            Button("Settings…") {
-                openSettings()
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: OrviosMetrics.tileCornerRadius) {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Collecting initial telemetry sample…")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5))
         }
     }
 

@@ -11,71 +11,47 @@ public struct MaccyPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            content: {
+                VStack(alignment: .leading, spacing: OrviosMetrics.popoverSectionSpacing) {
+                    statusBanner
 
-            statusBanner
+                    if utility.isInstalled {
+                        openHistoryButton
 
-            if utility.isInstalled {
-                openHistoryButton
+                        runningRow
 
-                runningRow
+                        Divider()
+                            .opacity(0.6)
 
-                Divider()
-                    .opacity(0.6)
+                        quickControls
 
-                quickControls
+                        menuBarIconRow
 
-                menuBarIconRow
-
-                if let message = utility.lastActionMessage {
-                    Text(message)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
+                        if let message = utility.lastActionMessage {
+                            Text(message)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
-            }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 288)
-        .onAppear {
-            utility.refreshPermissions()
-        }
-    }
-
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
+            },
+            footerLeading: {
+                Text(shortcutFooterText)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+        )
+        .onAppear {
+            utility.refreshPermissions()
         }
     }
 
@@ -93,6 +69,7 @@ public struct MaccyPopoverView: View {
     }
 
     private var notInstalledBanner: some View {
+        OrviosBanner(tint: .blue) {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.down.app.fill")
@@ -120,78 +97,20 @@ public struct MaccyPopoverView: View {
                 .controlSize(.small)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.blue.opacity(0.10))
-        )
+        }
     }
 
     private var permissionBanner: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .font(.system(size: 12))
-                Text("Accessibility Permission Required")
-                    .font(.system(size: 11.5, weight: .semibold))
-            }
-            Text(
-                utility.permissionManager.didUpdateSinceLastTrust
-                    ? "macOS kept a stale Accessibility entry from a previous build. Click below (requires admin authorization) to clear it and re-enable orvios."
-                    : "Allow orvios in Accessibility settings so it can press Maccy's shortcut for you."
-            )
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-
-            if let resetError = utility.permissionManager.lastResetError {
-                Text(resetError)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack(spacing: 6) {
-                let isResetting = utility.permissionManager.isResettingPermission
-                let primaryTitle = utility.permissionManager.didUpdateSinceLastTrust
-                    ? (isResetting ? "Resetting…" : "Reset & Grant")
-                    : "Grant Accessibility"
-
-                Button(primaryTitle) {
-                    utility.requestAccessibilityPermission()
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(isResetting)
-
-                if !utility.permissionManager.didUpdateSinceLastTrust {
-                    Button(isResetting ? "Resetting…" : "Reset Entry") {
-                        utility.resetAndRequestAccessibilityPermission()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(isResetting)
-                }
-
-                Button("Check") {
-                    utility.refreshPermissions()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(isResetting)
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.orange.opacity(0.11))
+        AccessibilityPermissionBanner(
+            permissionManager: utility.permissionManager,
+            reason: "Allow orvios in Accessibility settings so it can press Maccy's shortcut for you.",
+            onGrant: { utility.requestAccessibilityPermission() },
+            onReset: { utility.resetAndRequestAccessibilityPermission() }
         )
     }
 
     private var preferencesBlockedBanner: some View {
+        OrviosBanner(tint: .orange) {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "lock.shield.fill")
@@ -220,12 +139,7 @@ public struct MaccyPopoverView: View {
                 .controlSize(.small)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.orange.opacity(0.11))
-        )
+        }
     }
 
     // MARK: - Main Controls
@@ -262,6 +176,11 @@ public struct MaccyPopoverView: View {
     }
 
     private var runningRow: some View {
+        OrviosCard(
+            horizontalPadding: 10,
+            verticalPadding: 7,
+            fill: utility.isRunning ? Color.green.opacity(0.09) : OrviosSurface.subtleFill
+        ) {
         HStack(spacing: 6) {
             Circle()
                 .fill(utility.isRunning ? Color.green : Color.secondary.opacity(0.45))
@@ -287,12 +206,7 @@ public struct MaccyPopoverView: View {
                 .disabled(utility.isBusyWithMaccy)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(utility.isRunning ? Color.green.opacity(0.09) : Color.primary.opacity(0.05))
-        )
+        }
     }
 
     private var quickControls: some View {
@@ -341,7 +255,8 @@ public struct MaccyPopoverView: View {
 
     private var menuBarIconRow: some View {
         let iconVisible = utility.maccyPreferences.showInStatusBar
-        return VStack(alignment: .leading, spacing: 6) {
+        return OrviosCard(horizontalPadding: 10, verticalPadding: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             if utility.isMaccyPreferencesBlocked {
                 HStack(spacing: 6) {
                     Image(systemName: "menubar.rectangle")
@@ -397,30 +312,6 @@ public struct MaccyPopoverView: View {
                 }
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
-    }
-
-    // MARK: - Footer
-
-    private var footerRow: some View {
-        HStack {
-            Text(shortcutFooterText)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
-            Spacer()
-
-            Button("More Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5, weight: .medium))
         }
     }
 

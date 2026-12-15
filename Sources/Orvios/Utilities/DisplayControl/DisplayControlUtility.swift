@@ -222,6 +222,10 @@ public final class DisplayControlUtility: OrviosUtility {
         permissionManager.requestPermissionPrompt()
     }
 
+    public func resetAndRequestAccessibilityPermission() {
+        permissionManager.resetAndRequestPermission()
+    }
+
     /// Re-enumerates connected external displays and probes DDC/CI support asynchronously.
     public func refreshDisplays() {
         reconfigDebounceTask?.cancel()

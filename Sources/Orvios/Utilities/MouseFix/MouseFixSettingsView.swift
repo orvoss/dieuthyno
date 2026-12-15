@@ -5,9 +5,6 @@ import UniformTypeIdentifiers
 
 public struct MouseFixSettingsView: View {
     @Bindable var utility: MouseFixUtility
-    @State private var manualBundleID: String = ""
-    @State private var appMetadataCache: [String: CachedAppMetadata] = [:]
-
     public init(utility: MouseFixUtility) {
         self.utility = utility
     }
@@ -26,68 +23,26 @@ public struct MouseFixSettingsView: View {
         .formStyle(.grouped)
         .onAppear {
             utility.refreshPermissions()
-            refreshAppMetadataCache()
-        }
-        .onChange(of: utility.configuration.excludedBundleIdentifiers) { _, _ in
-            refreshAppMetadataCache()
         }
     }
 
     // MARK: - Status & Connected Devices
 
     private var statusSection: some View {
-        Section("Mouse Fix") {
-            Toggle("Enable Mouse Fix", isOn: $utility.isEnabled)
-
-            HStack {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Accessibility Permission")
-                        Text(accessibilityStatusSubtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        if let resetError = utility.permissionManager.lastResetError {
-                            Text(resetError)
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                } icon: {
-                    Image(systemName: utility.permissionManager.isTrusted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                        .foregroundStyle(utility.permissionManager.isTrusted ? .green : .orange)
-                }
-
-                Spacer()
-
-                if !utility.permissionManager.isTrusted {
-                    let isResetting = utility.permissionManager.isResettingPermission
-                    let primaryTitle = utility.permissionManager.didUpdateSinceLastTrust
-                        ? (isResetting ? "Resetting…" : "Reset & Grant")
-                        : "Grant Access"
-
-                    HStack(spacing: 6) {
-                        Button(primaryTitle) {
-                            utility.requestAccessibilityPermission()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .disabled(isResetting)
-
-                        if !utility.permissionManager.didUpdateSinceLastTrust {
-                            Button(isResetting ? "Resetting…" : "Reset Entry") {
-                                utility.resetAndRequestAccessibilityPermission()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(isResetting)
-                        }
-                    }
-                } else {
-                    Text("Granted")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                }
-            }
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.popoverSubtitle,
+            symbolName: utility.descriptor.symbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        ) {
+            AccessibilityPermissionRow(
+                permissionManager: utility.permissionManager,
+                grantedDetail: "Granted — orvios can smooth scrolling and remap mouse buttons.",
+                deniedDetail: "Required to intercept mouse wheel scrolling and extra mouse buttons.",
+                onGrant: { utility.requestAccessibilityPermission() },
+                onReset: { utility.resetAndRequestAccessibilityPermission() }
+            )
 
             if utility.connectedMice.isEmpty {
                 HStack {
@@ -121,14 +76,15 @@ public struct MouseFixSettingsView: View {
         }
     }
 
-    private var accessibilityStatusSubtitle: String {
-        if utility.permissionManager.isTrusted {
-            return "Granted — orvios can smooth scrolling and remap mouse buttons."
+    private var headerTint: Color {
+        switch utility.healthState {
+        case .active:
+            return .accentColor
+        case .needsPermission, .error:
+            return .orange
+        case .disabled:
+            return .secondary
         }
-        if utility.permissionManager.didUpdateSinceLastTrust {
-            return "macOS kept a stale Accessibility entry from a previous build. Click Reset & Grant (requires admin authorization) to clear it and re-enable orvios."
-        }
-        return "Required to intercept mouse wheel scrolling and extra mouse buttons. If already toggled on in Settings, click Reset Entry."
     }
 
     // MARK: - Scrolling
@@ -172,64 +128,41 @@ public struct MouseFixSettingsView: View {
                 .foregroundStyle(.secondary)
 
             if utility.configuration.smoothnessPreset == .custom {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Smoothness Duration")
-                        Spacer()
-                        Text("\(Int(utility.configuration.smoothnessDurationMs.rounded())) ms")
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Slider(
-                        value: Binding(
-                            get: { utility.configuration.smoothnessDurationMs },
-                            set: { utility.configuration.smoothnessDurationMs = MouseFixConfiguration.clampSmoothnessDurationMs($0) }
-                        ),
-                        in: MouseFixConfiguration.minSmoothnessDurationMs...MouseFixConfiguration.maxSmoothnessDurationMs,
-                        step: 10
-                    )
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Scroll Speed")
-                    Spacer()
-                    Text(String(format: "%.2g×", utility.configuration.scrollSpeedMultiplier))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                Slider(
+                LabeledSliderRow(
+                    "Smoothness Duration",
+                    valueText: "\(Int(utility.configuration.smoothnessDurationMs.rounded())) ms",
                     value: Binding(
-                        get: { utility.configuration.scrollSpeedMultiplier },
-                        set: { utility.configuration.scrollSpeedMultiplier = MouseFixConfiguration.clampScrollSpeed($0) }
+                        get: { utility.configuration.smoothnessDurationMs },
+                        set: { utility.configuration.smoothnessDurationMs = MouseFixConfiguration.clampSmoothnessDurationMs($0) }
                     ),
-                    in: MouseFixConfiguration.minScrollSpeed...MouseFixConfiguration.maxScrollSpeed,
-                    step: 0.05
+                    in: MouseFixConfiguration.minSmoothnessDurationMs...MouseFixConfiguration.maxSmoothnessDurationMs,
+                    step: 10
                 )
             }
 
+            LabeledSliderRow(
+                "Scroll Speed",
+                valueText: String(format: "%.2g×", utility.configuration.scrollSpeedMultiplier),
+                value: Binding(
+                    get: { utility.configuration.scrollSpeedMultiplier },
+                    set: { utility.configuration.scrollSpeedMultiplier = MouseFixConfiguration.clampScrollSpeed($0) }
+                ),
+                in: MouseFixConfiguration.minScrollSpeed...MouseFixConfiguration.maxScrollSpeed,
+                step: 0.05
+            )
+
             if utility.configuration.smoothnessPreset != .off {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Rapid-Spin Acceleration")
-                        Spacer()
-                        Text(String(format: "%.2g×", utility.configuration.scrollAcceleration))
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Slider(
-                        value: Binding(
-                            get: { utility.configuration.scrollAcceleration },
-                            set: { utility.configuration.scrollAcceleration = MouseFixConfiguration.clampScrollAcceleration($0) }
-                        ),
-                        in: MouseFixConfiguration.minScrollAcceleration...MouseFixConfiguration.maxScrollAcceleration,
-                        step: 0.05
-                    )
-                    Text("Accelerates fast wheel flicks while keeping slow single notches precise.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                LabeledSliderRow(
+                    "Rapid-Spin Acceleration",
+                    valueText: String(format: "%.2g×", utility.configuration.scrollAcceleration),
+                    value: Binding(
+                        get: { utility.configuration.scrollAcceleration },
+                        set: { utility.configuration.scrollAcceleration = MouseFixConfiguration.clampScrollAcceleration($0) }
+                    ),
+                    in: MouseFixConfiguration.minScrollAcceleration...MouseFixConfiguration.maxScrollAcceleration,
+                    step: 0.05,
+                    subtitle: "Accelerates fast wheel flicks while keeping slow single notches precise."
+                )
             }
 
             Picker("Shift + Scroll", selection: $utility.configuration.shiftScrollAction) {
@@ -298,7 +231,7 @@ public struct MouseFixSettingsView: View {
 
                     Spacer()
 
-                    Button("Reset Defaults") {
+                    Button("Reset to Defaults") {
                         utility.resetDefaultBindings()
                     }
                     .controlSize(.small)
@@ -318,80 +251,52 @@ public struct MouseFixSettingsView: View {
                 }
 
                 if utility.configuration.dragToScrollButton != nil {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("Drag-to-Scroll Speed")
-                            Spacer()
-                            Text(String(format: "%.2g×", utility.configuration.dragToScrollSpeed))
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                        Slider(
-                            value: Binding(
-                                get: { utility.configuration.dragToScrollSpeed },
-                                set: { utility.configuration.dragToScrollSpeed = MouseFixConfiguration.clampDragToScrollSpeed($0) }
-                            ),
-                            in: MouseFixConfiguration.minDragToScrollSpeed...MouseFixConfiguration.maxDragToScrollSpeed,
-                            step: 0.1
-                        )
-                    }
+                    LabeledSliderRow(
+                        "Drag-to-Scroll Speed",
+                        valueText: String(format: "%.2g×", utility.configuration.dragToScrollSpeed),
+                        value: Binding(
+                            get: { utility.configuration.dragToScrollSpeed },
+                            set: { utility.configuration.dragToScrollSpeed = MouseFixConfiguration.clampDragToScrollSpeed($0) }
+                        ),
+                        in: MouseFixConfiguration.minDragToScrollSpeed...MouseFixConfiguration.maxDragToScrollSpeed,
+                        step: 0.1
+                    )
 
                     Toggle("Invert Drag-to-Scroll Direction", isOn: $utility.configuration.dragToScrollInvert)
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Drag Gesture Threshold")
-                        Spacer()
-                        Text("\(Int(utility.configuration.dragThresholdPoints.rounded())) pt")
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Slider(
-                        value: Binding(
-                            get: { utility.configuration.dragThresholdPoints },
-                            set: { utility.configuration.dragThresholdPoints = MouseFixConfiguration.clampDragThresholdPoints($0) }
-                        ),
-                        in: MouseFixConfiguration.minDragThresholdPoints...MouseFixConfiguration.maxDragThresholdPoints,
-                        step: 2
-                    )
-                }
+                LabeledSliderRow(
+                    "Drag Gesture Threshold",
+                    valueText: "\(Int(utility.configuration.dragThresholdPoints.rounded())) pt",
+                    value: Binding(
+                        get: { utility.configuration.dragThresholdPoints },
+                        set: { utility.configuration.dragThresholdPoints = MouseFixConfiguration.clampDragThresholdPoints($0) }
+                    ),
+                    in: MouseFixConfiguration.minDragThresholdPoints...MouseFixConfiguration.maxDragThresholdPoints,
+                    step: 2
+                )
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Click & Hold Duration")
-                        Spacer()
-                        Text("\(Int(utility.configuration.holdDurationMs.rounded())) ms")
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Slider(
-                        value: Binding(
-                            get: { utility.configuration.holdDurationMs },
-                            set: { utility.configuration.holdDurationMs = MouseFixConfiguration.clampHoldDurationMs($0) }
-                        ),
-                        in: MouseFixConfiguration.minHoldDurationMs...MouseFixConfiguration.maxHoldDurationMs,
-                        step: 20
-                    )
-                }
+                LabeledSliderRow(
+                    "Click & Hold Duration",
+                    valueText: "\(Int(utility.configuration.holdDurationMs.rounded())) ms",
+                    value: Binding(
+                        get: { utility.configuration.holdDurationMs },
+                        set: { utility.configuration.holdDurationMs = MouseFixConfiguration.clampHoldDurationMs($0) }
+                    ),
+                    in: MouseFixConfiguration.minHoldDurationMs...MouseFixConfiguration.maxHoldDurationMs,
+                    step: 20
+                )
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Double-Click Window")
-                        Spacer()
-                        Text("\(Int(utility.configuration.doubleClickWindowMs.rounded())) ms")
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Slider(
-                        value: Binding(
-                            get: { utility.configuration.doubleClickWindowMs },
-                            set: { utility.configuration.doubleClickWindowMs = MouseFixConfiguration.clampDoubleClickWindowMs($0) }
-                        ),
-                        in: MouseFixConfiguration.minDoubleClickWindowMs...MouseFixConfiguration.maxDoubleClickWindowMs,
-                        step: 20
-                    )
-                }
+                LabeledSliderRow(
+                    "Double-Click Window",
+                    valueText: "\(Int(utility.configuration.doubleClickWindowMs.rounded())) ms",
+                    value: Binding(
+                        get: { utility.configuration.doubleClickWindowMs },
+                        set: { utility.configuration.doubleClickWindowMs = MouseFixConfiguration.clampDoubleClickWindowMs($0) }
+                    ),
+                    in: MouseFixConfiguration.minDoubleClickWindowMs...MouseFixConfiguration.maxDoubleClickWindowMs,
+                    step: 20
+                )
             }
         } header: {
             Text("Buttons & Click-and-Drag Gestures")
@@ -426,23 +331,16 @@ public struct MouseFixSettingsView: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Pointer Sensitivity")
-                        Spacer()
-                        Text(String(format: "%.2g×", utility.configuration.pointerSensitivity))
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Slider(
-                        value: Binding(
-                            get: { utility.configuration.pointerSensitivity },
-                            set: { utility.configuration.pointerSensitivity = MouseFixConfiguration.clampPointerSensitivity($0) }
-                        ),
-                        in: MouseFixConfiguration.minPointerSensitivity...MouseFixConfiguration.maxPointerSensitivity,
-                        step: 0.05
-                    )
-                }
+                LabeledSliderRow(
+                    "Pointer Sensitivity",
+                    valueText: String(format: "%.2g×", utility.configuration.pointerSensitivity),
+                    value: Binding(
+                        get: { utility.configuration.pointerSensitivity },
+                        set: { utility.configuration.pointerSensitivity = MouseFixConfiguration.clampPointerSensitivity($0) }
+                    ),
+                    in: MouseFixConfiguration.minPointerSensitivity...MouseFixConfiguration.maxPointerSensitivity,
+                    step: 0.05
+                )
 
                 HStack {
                     Text(utility.pointerStatusDescription)
@@ -497,86 +395,16 @@ public struct MouseFixSettingsView: View {
     // MARK: - Excluded Apps
 
     private var excludedAppsSection: some View {
-        Section {
-            if utility.configuration.excludedBundleIdentifiers.isEmpty {
-                Text("No excluded applications. Mouse Fix is active everywhere.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(utility.configuration.excludedBundleIdentifiers, id: \.self) { bundleID in
-                    let meta = appMetadataCache[bundleID]
-                    HStack(spacing: 10) {
-                        if let icon = meta?.icon {
-                            Image(nsImage: icon)
-                                .resizable()
-                                .frame(width: 20, height: 20)
-                        } else {
-                            Image(systemName: "app.dashed")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 20, height: 20)
-                        }
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(meta?.displayName ?? bundleID)
-                                .font(.body)
-                            Text(bundleID)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(role: .destructive) {
-                            utility.removeExcludedBundle(bundleID)
-                        } label: {
-                            Image(systemName: "minus.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Remove exclusion")
-                    }
-                }
-            }
-
-            HStack(spacing: 8) {
-                Button("Choose App…") {
-                    chooseApplicationToExclude()
-                }
-                .controlSize(.small)
-
-                Menu("Running App") {
-                    let apps = runningRegularApps()
-                    if apps.isEmpty {
-                        Text("No running apps available")
-                    } else {
-                        ForEach(apps) { item in
-                            Button(item.name) {
-                                utility.addExcludedBundle(item.bundleID)
-                            }
-                            .disabled(utility.configuration.isBundleExcluded(item.bundleID))
-                        }
-                    }
-                }
-                .controlSize(.small)
-
-                TextField("Or bundle ID (e.g. com.microsoft.rdc.macos)", text: $manualBundleID)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit {
-                        addManualBundleID()
-                    }
-
-                Button("Add") {
-                    addManualBundleID()
-                }
-                .disabled(manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .controlSize(.small)
-            }
-        } header: {
-            Text("Excluded Applications")
-        } footer: {
-            Text("Mouse scrolling and buttons pass through untouched in excluded apps (useful for games, CAD tools, or Remote Desktop).")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
+        AppExclusionListSection(
+            emptyMessage: "No excluded applications. Mouse Fix is active everywhere.",
+            footerText: "Mouse scrolling and buttons pass through untouched in excluded apps (useful for games, CAD tools, or Remote Desktop).",
+            choosePanelTitle: "Choose Application to Exclude",
+            choosePanelPrompt: "Exclude",
+            removeTooltip: "Remove exclusion",
+            bundleIdentifiers: utility.configuration.excludedBundleIdentifiers,
+            onAdd: { utility.addExcludedBundle($0) },
+            onRemove: { utility.removeExcludedBundle($0) }
+        )
     }
 
     // MARK: - Diagnostics & Interactive Test Pad
@@ -619,80 +447,6 @@ public struct MouseFixSettingsView: View {
 
             MouseFixTestPadView()
         }
-    }
-
-    // MARK: - App Picker Helpers
-
-    private func addManualBundleID() {
-        let trimmed = manualBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        utility.addExcludedBundle(trimmed)
-        manualBundleID = ""
-    }
-
-    private func chooseApplicationToExclude() {
-        let panel = NSOpenPanel()
-        panel.title = "Choose Application to Exclude"
-        panel.prompt = "Exclude"
-        panel.allowedContentTypes = [.application]
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-
-        guard panel.runModal() == .OK else { return }
-        for url in panel.urls {
-            if let bundleID = Bundle(url: url)?.bundleIdentifier, !bundleID.isEmpty {
-                utility.addExcludedBundle(bundleID)
-            }
-        }
-    }
-
-    private func refreshAppMetadataCache() {
-        let currentIDs = Set(utility.configuration.excludedBundleIdentifiers)
-        appMetadataCache = appMetadataCache.filter { currentIDs.contains($0.key) }
-
-        for bundleID in currentIDs where appMetadataCache[bundleID] == nil {
-            if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-                let bundle = Bundle(url: appURL)
-                let name = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
-                    ?? (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String)
-                    ?? appURL.deletingPathExtension().lastPathComponent
-                let icon = NSWorkspace.shared.icon(forFile: appURL.path)
-                appMetadataCache[bundleID] = CachedAppMetadata(displayName: name, icon: icon)
-            } else {
-                appMetadataCache[bundleID] = CachedAppMetadata(displayName: bundleID, icon: nil)
-            }
-        }
-    }
-
-    private struct CachedAppMetadata {
-        let displayName: String
-        let icon: NSImage?
-    }
-
-    private struct RunningAppItem: Identifiable {
-        let name: String
-        let bundleID: String
-        var id: String { bundleID }
-    }
-
-    private func runningRegularApps() -> [RunningAppItem] {
-        let ownBundleID = Bundle.main.bundleIdentifier
-        var seen = Set<String>()
-        return NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular }
-            .compactMap { app -> RunningAppItem? in
-                guard let bundleID = app.bundleIdentifier,
-                      bundleID != ownBundleID,
-                      seen.insert(bundleID).inserted
-                else {
-                    return nil
-                }
-                let name = app.localizedName ?? bundleID
-                return RunningAppItem(name: name, bundleID: bundleID)
-            }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }
 

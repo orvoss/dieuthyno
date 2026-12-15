@@ -12,69 +12,49 @@ public struct FileShelfPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.descriptor.symbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            headerAccessory: {
+                if let shortcut = utility.configuration.toggleShortcut {
+                    Text(shortcut.displayString)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(
+                            Capsule()
+                                .fill(Color.primary.opacity(0.07))
+                        )
+                }
+            },
+            content: {
+                toggleShelfButton
 
-            toggleShelfButton
+                stagedItemsSection
 
-            Divider()
-                .opacity(0.6)
+                actionRow
 
-            stagedItemsSection
-
-            actionRow
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 296)
-    }
-
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.descriptor.symbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(utility.descriptor.name)
-                        .font(.system(size: 13, weight: .semibold))
-                    if let shortcut = utility.configuration.toggleShortcut {
-                        Text(shortcut.displayString)
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                if utility.hotkeyRegistrationFailed {
+                    OrviosBanner(tint: .orange, padding: 8) {
+                        Text("That shortcut is already in use by another app or macOS.")
+                            .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(
-                                Capsule()
-                                    .fill(Color.primary.opacity(0.07))
-                            )
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Text(utility.statusLine)
+            },
+            footerLeading: {
+                Text("\(utility.configuration.preferredEdge.displayName) · \(utility.configuration.sizePreset.displayName)")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-        }
+        )
     }
 
     private var toggleShelfButton: some View {
@@ -103,7 +83,8 @@ public struct FileShelfPopoverView: View {
     // MARK: - Staged Items Summary
 
     private var stagedItemsSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10) {
+          VStack(alignment: .leading, spacing: 6) {
             if utility.items.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("No files staged")
@@ -157,13 +138,8 @@ public struct FileShelfPopoverView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+          }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
     }
 
     // MARK: - Actions
@@ -191,32 +167,6 @@ public struct FileShelfPopoverView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(utility.items.isEmpty)
-        }
-    }
-
-    private var footerRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if utility.hotkeyRegistrationFailed {
-                Text("That shortcut is already in use by another app or macOS.")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack {
-                Text("\(utility.configuration.preferredEdge.displayName) · \(utility.configuration.sizePreset.displayName)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-
-                Spacer()
-
-                Button("More Settings…") {
-                    openSettings()
-                }
-                .buttonStyle(.link)
-                .font(.system(size: 11.5, weight: .medium))
-            }
         }
     }
 

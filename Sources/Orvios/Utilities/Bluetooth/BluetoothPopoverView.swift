@@ -13,16 +13,47 @@ public struct BluetoothPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            headerAccessory: {
+                if utility.isEnabled && !utility.snapshot.authorization.needsUserPermissionSettings {
+                    refreshButton
+                }
+            },
+            content: {
+                popoverContent
+            },
+            footerLeading: {
+                Button("Bluetooth Settings…") {
+                    utility.openBluetoothSettings()
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 11.5, weight: .medium))
+            }
+        )
+        .onAppear {
+            utility.setPopoverVisible(true)
+        }
+        .onDisappear {
+            utility.setPopoverVisible(false)
+        }
+    }
 
-            if !utility.isEnabled {
-                disabledCard
-            } else if utility.snapshot.authorization.needsUserPermissionSettings {
-                permissionCard
-            } else if !utility.snapshot.isHardwareAvailable {
-                unavailableCard
-            } else {
+    @ViewBuilder
+    private var popoverContent: some View {
+        if !utility.isEnabled {
+            disabledCard
+        } else if utility.snapshot.authorization.needsUserPermissionSettings {
+            permissionCard
+        } else if !utility.snapshot.isHardwareAvailable {
+            unavailableCard
+        } else {
+            VStack(alignment: .leading, spacing: 11) {
                 powerToggleBar
 
                 if let message = utility.lastActionMessage {
@@ -35,144 +66,84 @@ public struct BluetoothPopoverView: View {
                     poweredOffCard
                 }
             }
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 308)
-        .onAppear {
-            utility.setPopoverVisible(true)
-        }
-        .onDisappear {
-            utility.setPopoverVisible(false)
         }
     }
 
     // MARK: - Header
 
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                BluetoothRuneView(
-                    isOff: !utility.isEnabled || !utility.snapshot.isPoweredOn,
-                    isConnected: utility.snapshot.connectedCount > 0
-                )
-                .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(utility.statusLine)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 4)
-
-            if utility.isEnabled && !utility.snapshot.authorization.needsUserPermissionSettings {
-                Button {
-                    utility.refreshStatus(allowAuthorizationPrompt: true)
-                } label: {
-                    Group {
-                        if utility.isPowerBusy {
-                            ProgressView()
-                                .controlSize(.small)
-                                .scaleEffect(0.75)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                    }
-                    .frame(width: 22, height: 22)
+    private var refreshButton: some View {
+        Button {
+            utility.refreshStatus(allowAuthorizationPrompt: true)
+        } label: {
+            Group {
+                if utility.isPowerBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.75)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .medium))
                 }
-                .buttonStyle(.borderless)
-                .disabled(utility.isPowerBusy)
-                .help("Refresh Bluetooth devices and battery levels")
             }
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+            .frame(width: 22, height: 22)
         }
+        .buttonStyle(.borderless)
+        .disabled(utility.isPowerBusy)
+        .help("Refresh Bluetooth devices and battery levels")
     }
 
     // MARK: - State Cards
 
     private var disabledCard: some View {
-        Text("Turn on Bluetooth above to toggle radio power, connect or disconnect paired devices, and view AirPods and accessory battery levels.")
-            .font(.system(size: 11.5))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
-            )
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10) {
+            Text("Turn on Bluetooth above to toggle radio power, connect or disconnect paired devices, and view AirPods and accessory battery levels.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var permissionCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.orange)
-                Text("Bluetooth Permission Required")
-                    .font(.system(size: 12, weight: .semibold))
-            }
+        OrviosBanner(tint: .orange) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.orange)
+                    Text("Bluetooth Permission Required")
+                        .font(.system(size: 12, weight: .semibold))
+                }
 
-            Text("Allow orvios in System Settings → Privacy & Security → Bluetooth to list paired devices and manage connections.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                Text("Allow orvios in System Settings → Privacy & Security → Bluetooth to list paired devices and manage connections.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-            Button("Open Bluetooth Privacy Settings…") {
-                utility.openBluetoothPrivacySettings()
+                Button("Open Bluetooth Privacy Settings…") {
+                    utility.openBluetoothPrivacySettings()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.orange.opacity(0.10))
-        )
     }
 
     private var unavailableCard: some View {
-        Text("No Bluetooth hardware controller was detected on this Mac.")
-            .font(.system(size: 11.5))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
-            )
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10) {
+            Text("No Bluetooth hardware controller was detected on this Mac.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var poweredOffCard: some View {
-        Text("Bluetooth is turned off. Turn it back on above to reconnect your paired devices.")
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.045))
-            )
+        OrviosCard(horizontalPadding: 10, verticalPadding: 10) {
+            Text("Bluetooth is turned off. Turn it back on above to reconnect your paired devices.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     // MARK: - Power Control Bar
@@ -380,38 +351,15 @@ public struct BluetoothPopoverView: View {
     // MARK: - Banner & Footer
 
     private func feedbackBanner(_ text: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "info.circle.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-            Text(text)
-                .font(.system(size: 11))
-                .lineLimit(2)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.primary.opacity(0.08))
-        )
-    }
-
-    private var footerRow: some View {
-        HStack {
-            Button("Bluetooth Settings…") {
-                utility.openBluetoothSettings()
+        OrviosCard(horizontalPadding: 8, verticalPadding: 5, cornerRadius: 7, fill: OrviosSurface.elevatedFill) {
+            HStack(spacing: 6) {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Text(text)
+                    .font(.system(size: 11))
+                    .lineLimit(2)
             }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5, weight: .medium))
-
-            Spacer()
-
-            Button("Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5, weight: .medium))
         }
     }
 

@@ -11,85 +11,47 @@ public struct KeepAwakePopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            headerRow
+        UtilityPopoverShell(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: iconTint,
+            isEnabled: $utility.isEnabled,
+            openSettings: openSettings,
+            content: {
+                if utility.assertionFailed {
+                    assertionErrorBanner
+                }
 
-            Divider()
-                .opacity(0.6)
+                if utility.status.isSessionActive {
+                    activeSessionCard
+                }
 
-            if utility.assertionFailed {
-                assertionErrorBanner
+                presetsSection
+
+                sleepModeSection
+            },
+            footerLeading: {
+                if let shortcut = utility.configuration.toggleShortcut {
+                    Text(shortcut.displayString)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        )
+                }
             }
-
-            if utility.status.isSessionActive {
-                activeSessionCard
-            }
-
-            presetsSection
-
-            sleepModeSection
-
-            Divider()
-                .opacity(0.6)
-
-            footerRow
-        }
-        .padding(14)
-        .frame(width: 288)
-    }
-
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(iconTint.opacity(0.16))
-                    .frame(width: 30, height: 30)
-                Image(systemName: utility.menuBarSymbolName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(iconTint)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(utility.descriptor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                headerStatusText
-            }
-
-            Spacer()
-
-            Toggle("", isOn: $utility.isEnabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-        }
-    }
-
-    @ViewBuilder
-    private var headerStatusText: some View {
-        if case .activeTimed(let expiresAt, _) = utility.status, !utility.assertionFailed {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let liveRemaining = max(0, expiresAt.timeIntervalSince(context.date))
-                Text("\(KeepAwakeStateMachine.formatCountdown(seconds: liveRemaining)) remaining")
-                    .font(.system(size: 11))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        } else {
-            Text(utility.statusLine)
-                .font(.system(size: 11))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
+        )
     }
 
     // MARK: - Active Session
 
     private var assertionErrorBanner: some View {
-        HStack(alignment: .top, spacing: 8) {
+        OrviosBanner(tint: .orange) {
+          HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(.orange)
@@ -105,13 +67,8 @@ public struct KeepAwakePopoverView: View {
             }
 
             Spacer(minLength: 4)
+          }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.orange.opacity(0.12))
-        )
     }
 
     @ViewBuilder
@@ -120,7 +77,8 @@ public struct KeepAwakePopoverView: View {
         case .activeTimed(let expiresAt, _):
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let liveRemaining = max(0, expiresAt.timeIntervalSince(context.date))
-                VStack(alignment: .leading, spacing: 8) {
+                OrviosCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: OrviosMetrics.tileCornerRadius, fill: Color.accentColor.opacity(0.09)) {
+                  VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(KeepAwakeStateMachine.formatCountdown(seconds: liveRemaining))
                             .font(.system(size: 28, weight: .semibold, design: .rounded))
@@ -152,15 +110,12 @@ public struct KeepAwakePopoverView: View {
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                     }
+                  }
                 }
-                .padding(10)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.09))
-                )
             }
 
         case .activeIndefinite(let trigger):
+          OrviosCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: OrviosMetrics.tileCornerRadius, fill: Color.green.opacity(0.1)) {
             HStack(spacing: 8) {
                 Image(systemName: trigger == .manual ? "infinity" : "app.badge.checkmark")
                     .font(.system(size: 13, weight: .semibold))
@@ -183,13 +138,10 @@ public struct KeepAwakePopoverView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.green.opacity(0.1))
-            )
+          }
 
         case .pausedLowBattery(let percent, let threshold, _):
+          OrviosBanner(tint: .orange) {
             HStack(spacing: 8) {
                 Image(systemName: "battery.25percent")
                     .font(.system(size: 13, weight: .semibold))
@@ -212,11 +164,7 @@ public struct KeepAwakePopoverView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.orange.opacity(0.12))
-            )
+          }
 
         case .inactive:
             EmptyView()
@@ -292,32 +240,6 @@ public struct KeepAwakePopoverView: View {
             .labelsHidden()
             .pickerStyle(.segmented)
             .controlSize(.small)
-        }
-    }
-
-    // MARK: - Footer
-
-    private var footerRow: some View {
-        HStack {
-            if let shortcut = utility.configuration.toggleShortcut {
-                Text(shortcut.displayString)
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(Color.primary.opacity(0.06))
-                    )
-            }
-
-            Spacer()
-
-            Button("Settings…") {
-                openSettings()
-            }
-            .buttonStyle(.link)
-            .font(.system(size: 11.5))
         }
     }
 

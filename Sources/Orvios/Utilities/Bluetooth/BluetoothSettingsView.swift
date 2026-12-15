@@ -11,7 +11,17 @@ public struct BluetoothSettingsView: View {
     public var body: some View {
         Form {
             headerSection
-            UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
+            UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name) {
+                Picker("Menu Bar Display", selection: $utility.configuration.menuBarStyle) {
+                    ForEach(BluetoothMenuBarStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .disabled(!utility.isEnabled)
+                Text("Shows icon only, connected device count, or live battery readout when Bluetooth is pinned to the menu bar.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             behaviorSection
             shortcutSection
             systemSection
@@ -25,48 +35,17 @@ public struct BluetoothSettingsView: View {
     // MARK: - Sections
 
     private var headerSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(headerTint.opacity(0.16))
-                        .frame(width: 38, height: 38)
-                    BluetoothRuneView(
-                        isOff: !utility.isEnabled || !utility.snapshot.isPoweredOn,
-                        isConnected: utility.snapshot.connectedCount > 0
-                    )
-                    .foregroundStyle(headerTint)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(utility.descriptor.name)
-                        .font(.headline)
-                    Text(utility.statusLine)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Toggle("Enabled", isOn: $utility.isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-            .padding(.vertical, 2)
-        }
+        UtilitySettingsHeader(
+            title: utility.descriptor.name,
+            subtitle: utility.statusLine,
+            symbolName: utility.menuBarSymbolName,
+            tint: headerTint,
+            isEnabled: $utility.isEnabled
+        )
     }
 
     private var behaviorSection: some View {
-        Section("Menu Bar & Behavior") {
-            Picker("Menu Bar Style", selection: $utility.configuration.menuBarStyle) {
-                ForEach(BluetoothMenuBarStyle.allCases) { style in
-                    Text(style.displayName).tag(style)
-                }
-            }
-            Text("Shows icon only, connected device count, or live battery readout when Bluetooth is pinned to the menu bar.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
+        Section("Behavior") {
             Picker("Low Battery Warning", selection: $utility.configuration.lowBatteryWarningThreshold) {
                 ForEach(BluetoothConfiguration.supportedLowBatteryThresholds, id: \.self) { threshold in
                     Text("\(threshold)%").tag(threshold)
