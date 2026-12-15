@@ -175,7 +175,10 @@ public final class KeyboardLockUtility: OrviosUtility {
         for observer in distributedObservers {
             distributedCenter.removeObserver(observer)
         }
-        eventTap.stop()
+        let tap = eventTap
+        Task { @MainActor in
+            tap.stop()
+        }
     }
 
     public func start() {

@@ -705,7 +705,7 @@ public final class MouseFixEventTap {
 
     private func resolveScrollTargetBundle(at point: CGPoint) -> String? {
         guard !configuration.excludedBundleIdentifiers.isEmpty else {
-            return .consume
+            return nil
         }
 
         // Throttle WindowServer window-list IPC during rapid wheel spins (cache for 350ms).
@@ -745,7 +745,7 @@ public final class MouseFixEventTap {
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
         ) as? [[String: Any]] else {
-            return .consume
+            return nil
         }
 
         let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -777,7 +777,7 @@ public final class MouseFixEventTap {
             }
         }
 
-        return .consume
+        return nil
     }
 }
 
