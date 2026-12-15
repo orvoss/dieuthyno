@@ -1190,7 +1190,7 @@ final class ProtonPassFuzzySearchTests: XCTestCase {
 
     func testEmptyQueryFrontmostAppBoost() {
         XCTAssertEqual(rank(orderDocs, app: "Alpha"), ["alpha", "gamma", "beta", "delta"])
-        XCTAssertEqual(rank(orderDocs, app: "  ALPHA  ", recent: ["beta"]), ["alpha", "beta", "gamma", "delta"])
+        XCTAssertEqual(rank(orderDocs, recent: ["beta"], app: "  ALPHA  "), ["alpha", "beta", "gamma", "delta"])
     }
 
     func testEmptyQueryIgnoresBrowserAndSystemAppNames() {

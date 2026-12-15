@@ -27,7 +27,7 @@ final class AIUsageManager: ObservableObject {
     @Published var cliProxyStatus: String?
     @Published var cliProxyError: String?
     /// True while the shown data is last-known-good because a refresh failed (fully or partially).
-    @Published private(set) var isStale: Bool = false
+    @Published var isStale: Bool = false
     /// Expanded view: also list accounts the user has hidden.
     @Published var showHidden: Bool = false
     @Published var isCodexBarAppInstalled: Bool = false

@@ -27,14 +27,13 @@ final class USBCableTests: XCTestCase {
         // - EPR capable = 1 -> bit 17 = 1 << 17
         // - plug = 2 (Type-C) -> bits 19..18 = 2 << 18
         // - VDO version = 0 -> bits 23..21 = 0
-        let cableWord: UInt32 =
-            4
-            | (2 << 5)
-            | (3 << 9)
-            | (1 << 11)
-            | (1 << 13)
-            | (1 << 17)
-            | (2 << 18)
+        var cableWord: UInt32 = 4
+        cableWord |= (2 << 5)
+        cableWord |= (3 << 9)
+        cableWord |= (1 << 11)
+        cableWord |= (1 << 13)
+        cableWord |= (1 << 17)
+        cableWord |= (2 << 18)
 
         let identity = USBCableIdentity.from(
             vendorID: 0x05AC,
@@ -72,15 +71,14 @@ final class USBCableTests: XCTestCase {
         // - latency = 9 (1000ns optical -> bits 16..13 = 9)
         // - plug = 2 (Type-C -> bits 19..18 = 2)
         // - VDO version = 3 (v1.3 -> bits 23..21 = 3)
-        let cableVDO1: UInt32 =
-            3
-            | (1 << 3)
-            | (1 << 4)
-            | (2 << 5)
-            | (3 << 11)
-            | (9 << 13)
-            | (2 << 18)
-            | (3 << 21)
+        var cableVDO1: UInt32 = 3
+        cableVDO1 |= (1 << 3)
+        cableVDO1 |= (1 << 4)
+        cableVDO1 |= (2 << 5)
+        cableVDO1 |= (3 << 11)
+        cableVDO1 |= (9 << 13)
+        cableVDO1 |= (2 << 18)
+        cableVDO1 |= (3 << 21)
 
         // Active Cable VDO2:
         // - maxOperatingTemp = 55 (bits 31..24)
@@ -92,14 +90,13 @@ final class USBCableTests: XCTestCase {
         // - USB3.2 supported = 0 (bit 4, inverted!)
         // - 2 lanes = 1 (bit 3)
         // - Gen2+ = 1 (bit 0)
-        let cableVDO2: UInt32 =
-            (55 << 24)
-            | (75 << 16)
-            | (1 << 10)
-            | (1 << 9)
-            | (1 << 5)
-            | (1 << 3)
-            | 1
+        var cableVDO2: UInt32 = (55 << 24)
+        cableVDO2 |= (75 << 16)
+        cableVDO2 |= (1 << 10)
+        cableVDO2 |= (1 << 9)
+        cableVDO2 |= (1 << 5)
+        cableVDO2 |= (1 << 3)
+        cableVDO2 |= 1
 
         let identity = USBCableIdentity.from(
             vendorID: 0x2188,
@@ -132,16 +129,15 @@ final class USBCableTests: XCTestCase {
         // Passive cable with VID 0x0000, EPR bit set with 20V maxV, reserved speed 7,
         // latency 0 (invalid), active termination 0b11, and SOP'' bit set.
         let idHeaderWord: UInt32 = (3 << 27) | 0x0000
-        let suspectCableVDO: UInt32 =
-            7
-            | (1 << 3)
-            | (1 << 5)
-            | (0 << 9)
-            | (3 << 11)
-            | (0 << 13)
-            | (1 << 17)
-            | (2 << 18)
-            | (2 << 21)
+        var suspectCableVDO: UInt32 = 7
+        suspectCableVDO |= (1 << 3)
+        suspectCableVDO |= (1 << 5)
+        suspectCableVDO |= (0 << 9)
+        suspectCableVDO |= (3 << 11)
+        suspectCableVDO |= (0 << 13)
+        suspectCableVDO |= (1 << 17)
+        suspectCableVDO |= (2 << 18)
+        suspectCableVDO |= (2 << 21)
 
         let identity = USBCableIdentity.from(
             vendorID: 0x0000,
