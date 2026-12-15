@@ -59,6 +59,10 @@ public struct MaccyConfiguration: Codable, Equatable, Sendable {
         case dieuthynoTriggerShortcut
     }
 
+    private enum LegacyCodingKeys: String, CodingKey {
+        case orviosTriggerShortcut
+    }
+
     /// Tolerant decoding: any missing key falls back to its default so older or partial
     /// stored configurations never reset the whole utility.
     public init(from decoder: Decoder) throws {
@@ -67,7 +71,12 @@ public struct MaccyConfiguration: Codable, Equatable, Sendable {
         self.openMaccyOnTileClick = try container.decodeIfPresent(Bool.self, forKey: .openMaccyOnTileClick) ?? false
         self.autoLaunchMaccyIfNotRunning = try container.decodeIfPresent(Bool.self, forKey: .autoLaunchMaccyIfNotRunning) ?? true
         self.customPopupShortcut = try container.decodeIfPresent(GlobalHotkey.self, forKey: .customPopupShortcut)
-        self.dieuthynoTriggerShortcut = try container.decodeIfPresent(GlobalHotkey.self, forKey: .dieuthynoTriggerShortcut)
+        if let trigger = try container.decodeIfPresent(GlobalHotkey.self, forKey: .dieuthynoTriggerShortcut) {
+            self.dieuthynoTriggerShortcut = trigger
+        } else {
+            let legacyContainer = try decoder.container(keyedBy: LegacyCodingKeys.self)
+            self.dieuthynoTriggerShortcut = try legacyContainer.decodeIfPresent(GlobalHotkey.self, forKey: .orviosTriggerShortcut)
+        }
     }
 
     /// Resolves which shortcut dieuthyno should synthesize: custom override, then the shortcut

@@ -411,4 +411,26 @@ final class MaccyTests: XCTestCase {
         config.dieuthynoTriggerShortcut = custom
         XCTAssertTrue(config.hasTriggerShortcutConflict(detected: detected))
     }
+
+    func testDecodesLegacyOrviosTriggerShortcutAndReencodesAsDieuthyno() throws {
+        let trigger = GlobalHotkey(keyCode: 9, modifiers: [.option, .command])
+        let triggerJSON = String(data: try JSONEncoder().encode(trigger), encoding: .utf8)!
+        let legacyJSON = """
+        {
+            "isEnabled": true,
+            "openMaccyOnTileClick": true,
+            "autoLaunchMaccyIfNotRunning": false,
+            "orviosTriggerShortcut": \(triggerJSON)
+        }
+        """
+
+        let decoded = try JSONDecoder().decode(MaccyConfiguration.self, from: Data(legacyJSON.utf8))
+        XCTAssertTrue(decoded.openMaccyOnTileClick)
+        XCTAssertFalse(decoded.autoLaunchMaccyIfNotRunning)
+        XCTAssertEqual(decoded.dieuthynoTriggerShortcut, trigger)
+
+        let reencoded = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(decoded)) as? [String: Any]
+        XCTAssertNotNil(reencoded?["dieuthynoTriggerShortcut"])
+        XCTAssertNil(reencoded?["orviosTriggerShortcut"])
+    }
 }

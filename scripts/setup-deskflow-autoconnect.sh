@@ -8,7 +8,7 @@ set -euo pipefail
 #      user Deskflow LaunchAgents so dieuthyno controls when Deskflow runs
 #   4. Launches dieuthyno and prints the one-time macOS Location Services finish step
 
-REPO_SLUG="orvoss/orvios"
+REPO_SLUG="orvoss/dieuthyno"
 BUNDLE_ID="com.orvoss.dieuthyno"
 CONFIG_KEY="dieuthyno.utility.deskflow.configuration"
 APP_DEST="/Applications/dieuthyno.app"

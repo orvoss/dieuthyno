@@ -48,6 +48,11 @@ public final class BatteryHelperManager: Sendable {
     /// Previous install location, removed on install/uninstall.
     public static let legacyInstalledHelperPath = "/usr/local/libexec/dieuthyno-smc"
     public static let sudoersPath = "/etc/sudoers.d/dieuthyno-smc"
+    private static let legacyOrviosCleanupPaths = [
+        "/Library/PrivilegedHelperTools/com.orvoss.orvios-smc",
+        "/usr/local/libexec/orvios-smc",
+        "/etc/sudoers.d/orvios-smc"
+    ]
 
     private struct FileFingerprint: Equatable, Sendable {
         let modificationDate: Date
@@ -311,6 +316,9 @@ public final class BatteryHelperManager: Sendable {
         let helperDest = PrivilegedScriptRunner.shellSingleQuoted(Self.installedHelperPath)
         let sudoersDest = PrivilegedScriptRunner.shellSingleQuoted(Self.sudoersPath)
         let legacyDest = PrivilegedScriptRunner.shellSingleQuoted(Self.legacyInstalledHelperPath)
+        let legacyOrviosCleanup = Self.legacyOrviosCleanupPaths
+            .map(PrivilegedScriptRunner.shellSingleQuoted)
+            .joined(separator: " ")
         let helperDir = PrivilegedScriptRunner.shellSingleQuoted(
             (Self.installedHelperPath as NSString).deletingLastPathComponent
         )
@@ -351,7 +359,7 @@ public final class BatteryHelperManager: Sendable {
             "helper_tmp=''",
             "/bin/mv -f \"$sudoers_tmp\" \(sudoersDest)",
             "sudoers_tmp=''",
-            "/bin/rm -f \(legacyDest)"
+            "/bin/rm -f \(legacyDest) \(legacyOrviosCleanup)"
         ]
         let script = scriptLines.joined(separator: "\n")
 
@@ -364,10 +372,13 @@ public final class BatteryHelperManager: Sendable {
     public func uninstallHelper() async throws {
         let helperDest = PrivilegedScriptRunner.shellSingleQuoted(Self.installedHelperPath)
         let legacyDest = PrivilegedScriptRunner.shellSingleQuoted(Self.legacyInstalledHelperPath)
+        let legacyOrviosCleanup = Self.legacyOrviosCleanupPaths
+            .map(PrivilegedScriptRunner.shellSingleQuoted)
+            .joined(separator: " ")
         let sudoersDest = PrivilegedScriptRunner.shellSingleQuoted(Self.sudoersPath)
 
         let script = "( [ ! -x \(helperDest) ] || \(helperDest) --allow >/dev/null 2>&1 || true ) && " +
-            "/bin/rm -f \(sudoersDest) \(helperDest) \(legacyDest)"
+            "/bin/rm -f \(sudoersDest) \(helperDest) \(legacyDest) \(legacyOrviosCleanup)"
 
         try await runPrivilegedShellScript(script)
         versionCache.invalidate()

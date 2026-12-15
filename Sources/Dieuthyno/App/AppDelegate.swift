@@ -4,17 +4,23 @@ import DieuthynoNotch
 
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let preferences = AppPreferences()
-    private let permissionManager = AccessibilityPermissionManager()
-    private let launchAtLogin = LaunchAtLoginManager()
-    private let updateManager = AppUpdateManager()
-    private let registry = UtilityRegistry()
+    private let preferences: AppPreferences
+    private let permissionManager: AccessibilityPermissionManager
+    private let launchAtLogin: LaunchAtLoginManager
+    private let updateManager: AppUpdateManager
+    private let registry: UtilityRegistry
 
     private var boringNotchBridge: BoringNotchBridge?
     private var statusBarController: StatusBarController?
     private var settingsWindowController: SettingsWindowController?
 
     public override init() {
+        LegacyOrviosMigration.migrateIfNeeded()
+        self.preferences = AppPreferences()
+        self.permissionManager = AccessibilityPermissionManager()
+        self.launchAtLogin = LaunchAtLoginManager()
+        self.updateManager = AppUpdateManager()
+        self.registry = UtilityRegistry()
         super.init()
     }
 

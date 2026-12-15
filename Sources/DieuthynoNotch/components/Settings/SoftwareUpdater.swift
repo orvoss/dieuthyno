@@ -158,9 +158,9 @@ struct UpdaterSettingsView: View {
                 }
             }
         } header: {
-            Text("Software Updates (orvoss/orvios)")
+            Text("Software Updates (orvoss/dieuthyno)")
         } footer: {
-            Text("Notch is built into dieuthyno and updates automatically through orvoss/orvios releases.")
+            Text("Notch is built into dieuthyno and updates automatically through orvoss/dieuthyno releases.")
         }
     }
 }

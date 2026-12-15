@@ -178,15 +178,15 @@ final class AppUpdateManagerParsingTests: XCTestCase {
     // MARK: Constants
 
     func testStaticConstants() {
-        XCTAssertEqual(AppUpdateManager.repository, "orvoss/orvios")
+        XCTAssertEqual(AppUpdateManager.repository, "orvoss/dieuthyno")
         XCTAssertEqual(AppUpdateManager.releaseTag, "latest")
         XCTAssertEqual(
             AppUpdateManager.manifestBaseURL,
-            "https://github.com/orvoss/orvios/releases/download/latest/release.json"
+            "https://github.com/orvoss/dieuthyno/releases/download/latest/release.json"
         )
         XCTAssertEqual(
             AppUpdateManager.releasesPageURL,
-            "https://github.com/orvoss/orvios/releases/tag/latest"
+            "https://github.com/orvoss/dieuthyno/releases/tag/latest"
         )
         XCTAssertNotNil(URL(string: AppUpdateManager.manifestBaseURL))
         XCTAssertNotNil(URL(string: AppUpdateManager.releasesPageURL))
