@@ -19,7 +19,7 @@ public final class MouseFixUtility: OrviosUtility {
     public let requiresAccessibilityPermission = true
     public var onStateChange: (() -> Void)?
     @ObservationIgnored
-    public var onHotkeyToggled: ((Bool) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public let permissionManager: AccessibilityPermissionManager
 
@@ -54,7 +54,7 @@ public final class MouseFixUtility: OrviosUtility {
     public private(set) var hotkeyRegistrationFailed: Bool = false
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let store: CodableDefaultsStore<MouseFixConfiguration>
     @ObservationIgnored
     private let eventTap: MouseFixEventTap
     @ObservationIgnored
@@ -86,6 +86,8 @@ public final class MouseFixUtility: OrviosUtility {
         return .active
     }
 
+    public var statusLine: String { popoverSubtitle }
+
     public var popoverSubtitle: String {
         guard configuration.isEnabled else {
             return "Mouse enhancements off"
@@ -112,8 +114,13 @@ public final class MouseFixUtility: OrviosUtility {
         defaults: UserDefaults = .standard
     ) {
         self.permissionManager = permissionManager
-        self.defaults = defaults
-        let initialConfig = Self.loadConfiguration(from: defaults)
+        let store = CodableDefaultsStore<MouseFixConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "MouseFix"
+        )
+        self.store = store
+        let initialConfig = store.load(default: MouseFixConfiguration())
         self.configuration = initialConfig
         self.eventTap = MouseFixEventTap(configuration: initialConfig)
         self.connectedMice = initialConfig.isEnabled ? MouseDeviceMonitor.enumerateConnectedExternalMice() : []
@@ -141,7 +148,14 @@ public final class MouseFixUtility: OrviosUtility {
         self.hotkeyManager.onHotKeyPressed = { [weak self] in
             guard let self else { return }
             self.toggle()
-            self.onHotkeyToggled?(self.isEnabled)
+            self.onHUDEvent?(
+                OrviosBridgePolicy.hudEventForUtilityToggle(
+                    utilityID: self.id,
+                    name: self.descriptor.name,
+                    symbolName: self.descriptor.symbolName,
+                    isEnabled: self.isEnabled
+                )
+            )
         }
     }
 
@@ -316,17 +330,6 @@ public final class MouseFixUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> MouseFixConfiguration {
-        guard let data = defaults.data(forKey: Self.configStorageKey),
-              let decoded = try? JSONDecoder().decode(MouseFixConfiguration.self, from: data)
-        else {
-            return MouseFixConfiguration()
-        }
-        return decoded
+        store.save(configuration)
     }
 }

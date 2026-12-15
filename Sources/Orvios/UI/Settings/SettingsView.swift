@@ -58,7 +58,7 @@ public struct SettingsView: View {
     private var isSearching: Bool { !trimmedSearch.isEmpty }
 
     public var body: some View {
-        let _ = registry.stateRevision
+        let _ = registry.metadataRevision
 
         NavigationSplitView {
             List(selection: $navigation.selection) {

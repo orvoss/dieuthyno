@@ -37,7 +37,7 @@ public final class WindowSwitcherHUDController {
     public var currentColumnCount: Int { model.columnCount }
 
     private let model = WindowSwitcherHUDModel()
-    private var panel: NSPanel?
+    private var panel: FloatingOverlayPanel?
     private var hostingView: NSHostingView<WindowSwitcherHUDView>?
     private nonisolated(unsafe) var outsideClickMonitor: Any?
     private nonisolated(unsafe) var localClickMonitor: Any?
@@ -159,24 +159,12 @@ public final class WindowSwitcherHUDController {
 
     // MARK: - Panel Construction & Layout
 
-    private func ensurePanel(frame: NSRect) -> NSPanel {
+    private func ensurePanel(frame: NSRect) -> FloatingOverlayPanel {
         if let existing = panel {
             return existing
         }
 
-        let newPanel = NSPanel(
-            contentRect: frame,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        newPanel.isOpaque = false
-        newPanel.backgroundColor = .clear
-        newPanel.hasShadow = true
-        newPanel.ignoresMouseEvents = false
-        newPanel.level = .popUpMenu
-        newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        newPanel.hidesOnDeactivate = false
+        let newPanel = FloatingOverlayPanel(contentRect: frame, level: .popUpMenu, ignoresMouseEvents: false)
 
         let rootView = WindowSwitcherHUDView(
             model: model,

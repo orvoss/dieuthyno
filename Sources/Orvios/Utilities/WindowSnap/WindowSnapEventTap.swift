@@ -54,7 +54,7 @@ private final class AXUpdateWorker: @unchecked Sendable {
     }
 }
 
-/// Self-healing `CGEventTap` powering EasyMove+Resize modifier window dragging/resizing
+/// `EventTapHub`-backed pointer handler powering EasyMove+Resize modifier window dragging/resizing
 /// and optional drag-to-edge snapping. Listens ONLY to mouse button/drag events (never `mouseMoved`).
 @MainActor
 public final class WindowSnapEventTap {
@@ -107,8 +107,8 @@ public final class WindowSnapEventTap {
     }
 
     private let windowController: AccessibilityWindowController
-    private nonisolated(unsafe) var eventTap: CFMachPort?
-    private nonisolated(unsafe) var runLoopSource: CFRunLoopSource?
+    /// Stable `EventTapHub` registration identifier (unique per instance).
+    private nonisolated let hubID = "windowSnap.\(UUID().uuidString)"
     private var activeGesture: ActiveGesture?
     private var lastEdgeCheckUptime: Double = 0
     private var lastResizeUpdateUptime: Double = 0
@@ -125,12 +125,10 @@ public final class WindowSnapEventTap {
     }
 
     deinit {
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
+        // `EventTapHub` is main-actor isolated; hop with a Sendable copy of the id only.
+        let id = hubID
+        Task { @MainActor in
+            EventTapHub.shared.unregister(channel: .pointer, id: id)
         }
     }
 
@@ -140,76 +138,61 @@ public final class WindowSnapEventTap {
             return true
         }
 
+        // Mouse button / drag events only (never `mouseMoved`) on the shared pointer channel.
         let mask: CGEventMask =
-            (1 << UInt64(CGEventType.leftMouseDown.rawValue)) |
-            (1 << UInt64(CGEventType.leftMouseUp.rawValue)) |
-            (1 << UInt64(CGEventType.leftMouseDragged.rawValue)) |
-            (1 << UInt64(CGEventType.rightMouseDown.rawValue)) |
-            (1 << UInt64(CGEventType.rightMouseUp.rawValue)) |
-            (1 << UInt64(CGEventType.rightMouseDragged.rawValue))
+            (CGEventMask(1) << UInt64(CGEventType.leftMouseDown.rawValue)) |
+            (CGEventMask(1) << UInt64(CGEventType.leftMouseUp.rawValue)) |
+            (CGEventMask(1) << UInt64(CGEventType.leftMouseDragged.rawValue)) |
+            (CGEventMask(1) << UInt64(CGEventType.rightMouseDown.rawValue)) |
+            (CGEventMask(1) << UInt64(CGEventType.rightMouseUp.rawValue)) |
+            (CGEventMask(1) << UInt64(CGEventType.rightMouseDragged.rawValue))
 
-        let userInfo = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: Self.eventTapCallback,
-            userInfo: userInfo
-        ) else {
+        let running = EventTapHub.shared.register(
+            channel: .pointer,
+            id: hubID,
+            priority: 40,
+            eventMask: mask,
+            passesSyntheticEvents: false,
+            onTapRunningChanged: { [weak self] running in
+                self?.hubTapRunningChanged(running)
+            },
+            handler: { [weak self] type, event in
+                self?.handleEvent(type: type, event: event) ?? .passThrough
+            }
+        )
+
+        guard running else {
+            EventTapHub.shared.unregister(channel: .pointer, id: hubID)
             isRunning = false
             return false
         }
 
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CFMachPortInvalidate(tap)
-            isRunning = false
-            return false
-        }
-
-        eventTap = tap
-        runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
         isRunning = true
         return true
     }
 
     public func stop() {
         cancelActiveGesture()
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            runLoopSource = nil
+        EventTapHub.shared.unregister(channel: .pointer, id: hubID)
+        isRunning = false
+    }
+
+    /// Called by `EventTapHub` when the shared pointer tap is created, lost, or recovered.
+    private func hubTapRunningChanged(_ running: Bool) {
+        if running {
+            isRunning = true
+            return
         }
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-            eventTap = nil
-        }
+        guard isRunning else { return }
+        cancelActiveGesture()
         isRunning = false
     }
 
     // MARK: - Event Handling
 
-    private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap = eventTap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-                if !CGEvent.tapIsEnabled(tap: tap) {
-                    stop()
-                    return Unmanaged.passUnretained(event)
-                }
-            }
-            cancelActiveGesture()
-            return Unmanaged.passUnretained(event)
-        }
-
-        if event.getIntegerValueField(.eventSourceUserData) == OrviosSyntheticEvent.tag {
-            return Unmanaged.passUnretained(event)
-        }
-
+    private func handleEvent(type: CGEventType, event: CGEvent) -> EventTapHub.Disposition {
         guard configuration.isEnabled else {
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
         let location = event.location
@@ -219,36 +202,36 @@ public final class WindowSnapEventTap {
         switch type {
         case .leftMouseDown:
             if case .modifierResize(_, .right, _, _, _, _) = activeGesture {
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
             if configuration.modifierResizeEnabled, isLeftResizeChord(modifiers) {
                 if beginModifierResize(at: location, pointer: pointer, button: .left) {
-                    return nil
+                    return .consume
                 }
             } else if configuration.modifierMoveEnabled, modifiers == configuration.dragModifierPreset.modifiers {
                 if beginModifierMove(at: location, pointer: pointer) {
-                    return nil
+                    return .consume
                 }
             } else if configuration.dragToEdgeEnabled, modifiers.isEmpty {
                 cancelActiveGesture()
                 activeGesture = .pendingWindowDrag(startPointer: pointer)
                 lastEdgeCheckUptime = 0
             }
-            return Unmanaged.passUnretained(event)
+            return .passThrough
 
         case .rightMouseDown:
             if case .modifierMove = activeGesture {
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
             if case .modifierResize(_, .left, _, _, _, _) = activeGesture {
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
             if configuration.modifierResizeEnabled, isRightResizeChord(modifiers) {
                 if beginModifierResize(at: location, pointer: pointer, button: .right) {
-                    return nil
+                    return .consume
                 }
             }
-            return Unmanaged.passUnretained(event)
+            return .passThrough
 
         case .leftMouseDragged:
             switch activeGesture {
@@ -259,7 +242,7 @@ public final class WindowSnapEventTap {
                     WindowPoint(x: initialFrame.x + dx, y: initialFrame.y + dy),
                     on: window
                 )
-                return nil
+                return .consume
 
             case .modifierResize(let window, .left, let anchor, let initialPointer, let initialFrame, _):
                 applyModifierResize(
@@ -270,23 +253,23 @@ public final class WindowSnapEventTap {
                     pointer: pointer,
                     force: false
                 )
-                return nil
+                return .consume
 
             case .modifierResize(_, .right, _, _, _, _):
-                return Unmanaged.passUnretained(event)
+                return .passThrough
 
             case .pendingWindowDrag(let startPointer):
                 if abs(pointer.x - startPointer.x) > 4 || abs(pointer.y - startPointer.y) > 4 {
                     resolveWindowForDrag()
                 }
-                return Unmanaged.passUnretained(event)
+                return .passThrough
 
             case .watchingWindowDrag:
                 updateWindowDragEdgeSnap(pointer: pointer)
-                return Unmanaged.passUnretained(event)
+                return .passThrough
 
             case nil:
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
 
         case .rightMouseDragged:
@@ -299,15 +282,15 @@ public final class WindowSnapEventTap {
                     pointer: pointer,
                     force: false
                 )
-                return nil
+                return .consume
             }
-            return Unmanaged.passUnretained(event)
+            return .passThrough
 
         case .leftMouseUp:
             switch activeGesture {
             case .modifierMove:
                 endGesture()
-                return nil
+                return .consume
 
             case .modifierResize(let window, .left, let anchor, let initialPointer, let initialFrame, let enhancedUIApp):
                 applyModifierResize(
@@ -322,14 +305,14 @@ public final class WindowSnapEventTap {
                     enqueueRestoreEnhancedUI(on: enhancedUIApp)
                 }
                 endGesture()
-                return nil
+                return .consume
 
             case .modifierResize(_, .right, _, _, _, _):
-                return Unmanaged.passUnretained(event)
+                return .passThrough
 
             case .pendingWindowDrag:
                 endGesture()
-                return Unmanaged.passUnretained(event)
+                return .passThrough
 
             case .watchingWindowDrag(let window, let pid, _, let initialFrame, let didMove, _, let zone, let targetRect):
                 endGesture()
@@ -341,10 +324,10 @@ public final class WindowSnapEventTap {
                         self?.onEdgeSnapCommitted?(windowBox.element, pid, zone, initialFrame, targetRect)
                     }
                 }
-                return Unmanaged.passUnretained(event)
+                return .passThrough
 
             case nil:
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
 
         case .rightMouseUp:
@@ -361,12 +344,12 @@ public final class WindowSnapEventTap {
                     enqueueRestoreEnhancedUI(on: enhancedUIApp)
                 }
                 endGesture()
-                return nil
+                return .consume
             }
-            return Unmanaged.passUnretained(event)
+            return .passThrough
 
         default:
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
     }
 
@@ -699,15 +682,5 @@ public final class WindowSnapEventTap {
         if flags.contains(.maskControl)   { result.insert(.control) }
         if flags.contains(.maskShift)     { result.insert(.shift) }
         return result
-    }
-
-    private nonisolated static let eventTapCallback: CGEventTapCallBack = { _, type, event, userInfo in
-        guard let userInfo else {
-            return Unmanaged.passUnretained(event)
-        }
-        let tap = Unmanaged<WindowSnapEventTap>.fromOpaque(userInfo).takeUnretainedValue()
-        return MainActor.assumeIsolated {
-            tap.handleEvent(type: type, event: event)
-        }
     }
 }

@@ -6,6 +6,8 @@
 //
 
 import Cocoa
+import OSLog
+import OrviosCore
 
 class ShareServiceFinder: NSObject, NSSharingServicePickerDelegate {
 
@@ -40,7 +42,7 @@ class ShareServiceFinder: NSObject, NSSharingServicePickerDelegate {
                 try? await Task.sleep(for: .seconds(timeout))
                 guard !didResume else { return }
                 didResume = true
-                print("Warning: timed out waiting for sharing services")
+                OrviosLog.notch.warning("Warning: timed out waiting for sharing services")
                 continuation.resume(returning: [])
             }
         }

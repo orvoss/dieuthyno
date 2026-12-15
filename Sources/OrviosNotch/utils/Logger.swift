@@ -1,4 +1,5 @@
 import Foundation
+import OrviosCore
 import SwiftUI
 
 enum LogCategory: String {
@@ -22,8 +23,15 @@ struct Logger {
         line: Int = #line
     ) {
         let fileName = (file as NSString).lastPathComponent
-        let timestamp = ISO8601DateFormatter().string(from: Date())
-        print("\(category.rawValue) [\(timestamp)] [\(fileName):\(line)] \(function) - \(message)")
+        let logger = OrviosLog.notch
+        switch category {
+        case .error:
+            logger.error("[\(fileName, privacy: .public):\(line)] \(function, privacy: .public) - \(message, privacy: .public)")
+        case .warning:
+            logger.warning("[\(fileName, privacy: .public):\(line)] \(function, privacy: .public) - \(message, privacy: .public)")
+        default:
+            logger.debug("[\(fileName, privacy: .public):\(line)] \(function, privacy: .public) - \(message, privacy: .public)")
+        }
     }
     
     static func trackMemory(

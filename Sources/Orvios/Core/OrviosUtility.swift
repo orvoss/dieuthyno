@@ -35,11 +35,29 @@ public protocol OrviosUtility: AnyObject {
     /// immediately instead of opening its popover (right-click or Option-click still opens controls).
     var prefersDirectTileAction: Bool { get }
 
+    /// Concise status description displayed in the Notch bridge and summary views.
+    var statusLine: String { get }
+
+    /// Optional badge text displayed in the Notch bridge (defaults to `menuBarTitle`).
+    var bridgeBadgeText: String? { get }
+
+    /// Optional label for the utility's primary quick action in the Notch bridge (e.g. `"Run"`, `"Top Up"`).
+    var directActionLabel: String? { get }
+
+    /// Indicates whether the utility is currently performing an asynchronous operation.
+    var isBusy: Bool { get }
+
+    /// Optional callback for emitting transient closed-notch HUD toast events.
+    var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)? { get set }
+
     func start()
     func stop()
     func toggle()
     func refreshPermissions()
     func performDirectAction()
+    func performBridgeDirectAction()
+    func setMenuBarPinned(_ pinned: Bool)
+    func makeBridgeSummary() -> OrviosBridgeUtilitySummary
 
     func makePopoverView(openSettings: @escaping () -> Void) -> AnyView
     func makeSettingsView() -> AnyView
@@ -52,10 +70,55 @@ public extension OrviosUtility {
     var menuBarImage: NSImage? { nil }
     var menuBarImageKey: String? { nil }
     var prefersDirectTileAction: Bool { false }
+    var statusLine: String { healthState.statusLabel }
+    var bridgeBadgeText: String? { menuBarTitle }
+    var directActionLabel: String? {
+        (prefersDirectTileAction && isEnabled) ? "Open" : nil
+    }
+    var isBusy: Bool { false }
+    var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)? {
+        get { nil }
+        set {}
+    }
 
     func toggle() {
         isEnabled.toggle()
     }
 
     func performDirectAction() {}
+
+    func performBridgeDirectAction() {
+        performDirectAction()
+    }
+
+    func setMenuBarPinned(_ pinned: Bool) {}
+
+    func makeBridgeSummary() -> OrviosBridgeUtilitySummary {
+        let mappedHealth: OrviosBridgeHealth
+        switch healthState {
+        case .active:
+            mappedHealth = .active
+        case .disabled:
+            mappedHealth = .disabled
+        case .needsPermission:
+            mappedHealth = .needsPermission
+        case .error:
+            mappedHealth = .error
+        }
+
+        return OrviosBridgeUtilitySummary(
+            id: id,
+            name: descriptor.name,
+            shortName: descriptor.shortName,
+            symbolName: menuBarSymbolName,
+            isEnabled: isEnabled,
+            health: mappedHealth,
+            healthLabel: healthState.statusLabel,
+            statusText: statusLine,
+            badgeText: bridgeBadgeText,
+            directActionLabel: directActionLabel,
+            canToggle: true,
+            isBusy: isBusy
+        )
+    }
 }

@@ -117,13 +117,14 @@ public final class WindowEnumerator {
 
     /// Non-prompting preflight check for macOS Screen Recording permission.
     public static var hasScreenRecordingPermission: Bool {
-        CGPreflightScreenCaptureAccess()
+        ScreenRecordingPermissionManager.preflight()
     }
 
     /// Explicitly prompts macOS for Screen Recording permission. Only call in response to a user action.
+    @MainActor
     @discardableResult
     public static func requestScreenRecordingPermission() -> Bool {
-        CGRequestScreenCaptureAccess()
+        ScreenRecordingPermissionManager.shared.requestAccess()
     }
 
     /// Opens System Settings directly to Privacy & Security -> Screen & System Audio Recording.
@@ -406,14 +407,14 @@ public final class WindowEnumerator {
     /// `TaskGroup` (max 6 concurrent captures), skipping fresh cache hits and streaming each image
     /// back on `@MainActor` as it completes.
     ///
-    /// Strictly guarded by `CGPreflightScreenCaptureAccess()` before touching `SCShareableContent`
+    /// Strictly guarded by `ScreenRecordingPermissionManager.preflight()` before touching `SCShareableContent`
     /// so macOS never triggers an unrequested Screen Recording permission dialog.
     public func streamThumbnails(
         for requests: [ThumbnailRequest],
         maxWidth: Int = 360,
         onThumbnail: @escaping @MainActor @Sendable (CGWindowID, NSImage) -> Void
     ) async {
-        guard !requests.isEmpty, CGPreflightScreenCaptureAccess() else {
+        guard !requests.isEmpty, ScreenRecordingPermissionManager.preflight() else {
             return
         }
 
@@ -463,7 +464,7 @@ public final class WindowEnumerator {
 
     /// Captures scaled preview thumbnails for the given `windowIDs` using ScreenCaptureKit.
     ///
-    /// Strictly guarded by `CGPreflightScreenCaptureAccess()` before touching `SCShareableContent`
+    /// Strictly guarded by `ScreenRecordingPermissionManager.preflight()` before touching `SCShareableContent`
     /// so macOS never triggers an unrequested Screen Recording permission dialog.
     public func captureThumbnails(
         for windowIDs: [CGWindowID],
@@ -504,7 +505,7 @@ public final class WindowEnumerator {
         maxConcurrency: Int,
         onCaptured: @escaping @Sendable (CapturedThumbnailFrame) async -> Void
     ) async {
-        guard !requests.isEmpty, CGPreflightScreenCaptureAccess() else {
+        guard !requests.isEmpty, ScreenRecordingPermissionManager.preflight() else {
             return
         }
 

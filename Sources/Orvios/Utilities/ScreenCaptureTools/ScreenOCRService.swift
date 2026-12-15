@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import OrviosCore
 import ScreenCaptureKit
 import Vision
 
@@ -32,14 +33,15 @@ public enum ScreenOCRError: LocalizedError, Sendable, Equatable {
 public enum ScreenOCRService {
     /// Returns `true` when Screen Recording permission is currently granted. Never prompts the user.
     public static var hasScreenRecordingPermission: Bool {
-        CGPreflightScreenCaptureAccess()
+        ScreenRecordingPermissionManager.preflight()
     }
 
     /// Triggers the macOS Screen Recording permission prompt if not yet granted.
     /// Call lazily only when the user initiates an OCR action.
+    @MainActor
     @discardableResult
     public static func requestScreenRecordingPermission() -> Bool {
-        CGRequestScreenCaptureAccess()
+        ScreenRecordingPermissionManager.shared.requestAccess()
     }
 
     /// Opens macOS System Settings directly to Privacy & Security > Screen Recording.
@@ -57,7 +59,7 @@ public enum ScreenOCRService {
         usesLanguageCorrection: Bool
     ) async throws -> [String] {
         if !hasScreenRecordingPermission {
-            let granted = requestScreenRecordingPermission()
+            let granted = await requestScreenRecordingPermission()
             if !granted {
                 throw ScreenOCRError.permissionDenied
             }

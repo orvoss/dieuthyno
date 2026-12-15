@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import OrviosCore
 import SwiftUI
 
 @MainActor
@@ -18,7 +19,7 @@ public final class HoldCmdQHUDController {
     private static let panelSize = NSSize(width: 248, height: 74)
 
     private let model = HoldCmdQHUDModel()
-    private var panel: NSPanel?
+    private var panel: FloatingOverlayPanel?
     private nonisolated(unsafe) var dismissTask: Task<Void, Never>?
     private var fadeGeneration: UInt64 = 0
 
@@ -136,25 +137,13 @@ public final class HoldCmdQHUDController {
         return NSRect(origin: origin, size: size)
     }
 
-    private func ensurePanel() -> NSPanel {
+    private func ensurePanel() -> FloatingOverlayPanel {
         if let existing = panel {
             return existing
         }
 
         let initialFrame = preferredPanelFrame() ?? NSRect(origin: .zero, size: Self.panelSize)
-        let newPanel = NSPanel(
-            contentRect: initialFrame,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        newPanel.isOpaque = false
-        newPanel.backgroundColor = .clear
-        newPanel.hasShadow = true
-        newPanel.ignoresMouseEvents = true
-        newPanel.level = .statusBar
-        newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        newPanel.hidesOnDeactivate = false
+        let newPanel = FloatingOverlayPanel(contentRect: initialFrame, level: .statusBar, ignoresMouseEvents: true)
         newPanel.contentView = NSHostingView(rootView: HoldCmdQHUDView(model: model))
 
         self.panel = newPanel

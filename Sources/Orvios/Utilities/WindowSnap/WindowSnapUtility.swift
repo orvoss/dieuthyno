@@ -40,7 +40,7 @@ public final class WindowSnapUtility: OrviosUtility {
     public private(set) var failedShortcutActions: Set<WindowSnapAction> = []
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configStore: CodableDefaultsStore<WindowSnapConfiguration>
     @ObservationIgnored
     private let windowController = AccessibilityWindowController()
     @ObservationIgnored
@@ -102,8 +102,13 @@ public final class WindowSnapUtility: OrviosUtility {
         defaults: UserDefaults = .standard
     ) {
         self.permissionManager = permissionManager
-        self.defaults = defaults
-        let loaded = Self.loadConfiguration(from: defaults)
+        let configStore = CodableDefaultsStore<WindowSnapConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "WindowSnap"
+        )
+        self.configStore = configStore
+        let loaded = configStore.load(default: WindowSnapConfiguration())
         self.configuration = loaded
         self.eventTap = WindowSnapEventTap(configuration: loaded, windowController: windowController)
 
@@ -380,17 +385,6 @@ public final class WindowSnapUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> WindowSnapConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(WindowSnapConfiguration.self, from: data)
-        else {
-            return WindowSnapConfiguration()
-        }
-        return decoded
+        configStore.save(configuration)
     }
 }

@@ -40,7 +40,7 @@ public final class WindowSwitcherUtility: OrviosUtility {
     public private(set) var lastEnumeratedWindowCount: Int = 0
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configStore: CodableDefaultsStore<WindowSwitcherConfiguration>
     @ObservationIgnored
     private let windowEnumerator = WindowEnumerator()
     @ObservationIgnored
@@ -93,13 +93,26 @@ public final class WindowSwitcherUtility: OrviosUtility {
         return "\(configuration.triggerShortcut.displayString) · \(configuration.filterScope.displayName)"
     }
 
+    public var directActionLabel: String? {
+        isEnabled ? "Switch" : nil
+    }
+
+    public func performBridgeDirectAction() {
+        openSwitcherNow()
+    }
+
     public init(
         permissionManager: AccessibilityPermissionManager,
         defaults: UserDefaults = .standard
     ) {
         self.permissionManager = permissionManager
-        self.defaults = defaults
-        let loaded = Self.loadConfiguration(from: defaults)
+        let configStore = CodableDefaultsStore<WindowSwitcherConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "WindowSwitcher"
+        )
+        self.configStore = configStore
+        let loaded = configStore.load(default: WindowSwitcherConfiguration())
         self.configuration = loaded
         self.eventTap = WindowSwitcherEventTap(configuration: loaded)
 
@@ -572,17 +585,6 @@ public final class WindowSwitcherUtility: OrviosUtility {
     // MARK: - Persistence
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> WindowSwitcherConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(WindowSwitcherConfiguration.self, from: data)
-        else {
-            return WindowSwitcherConfiguration()
-        }
-        return decoded
+        configStore.save(configuration)
     }
 }

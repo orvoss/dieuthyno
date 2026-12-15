@@ -77,16 +77,24 @@ public final class NotchController: NSObject, ObservableObject {
     private var shortcutsRegistered: Bool = false
     private var isShortcutRecordingSuspended: Bool = false
     private var shortcutSuspensionObserver: NSObjectProtocol?
+    private var shortcutChangeObserver: NSObjectProtocol?
 
-    /// Every global shortcut handler registered by `registerKeyboardShortcutsIfNeeded()`.
-    private static let managedShortcutNames: [KeyboardShortcuts.Name] = [
-        .toggleSneakPeek,
-        .toggleNotchOpen,
-        .openOmniaNotch,
-        .clipboardHistoryPanel,
-        .openProtonPass,
-        .openAIUsage
+    private static let registryPrefix = "notch."
+    /// Posted by the KeyboardShortcuts package whenever any named shortcut is changed or reset.
+    private static let shortcutChangeNotification = Notification.Name("KeyboardShortcuts_shortcutByNameDidChange")
+
+    /// Every global shortcut handler registered by `registerKeyboardShortcutsIfNeeded()`,
+    /// with the label shown in `ShortcutRegistry` conflict warnings.
+    private static let managedShortcuts: [(name: KeyboardShortcuts.Name, actionName: String)] = [
+        (.toggleSneakPeek, "Toggle Sneak Peek"),
+        (.toggleNotchOpen, "Toggle Notch"),
+        (.openOmniaNotch, "Open omnia"),
+        (.clipboardHistoryPanel, "Clipboard History"),
+        (.openProtonPass, "Open Proton Pass"),
+        (.openAIUsage, "Open AI Usage")
     ]
+
+    private static let managedShortcutNames: [KeyboardShortcuts.Name] = managedShortcuts.map(\.name)
 
     public var isNotchOpen: Bool {
         if Defaults[.showOnAllDisplays] {
@@ -139,6 +147,7 @@ public final class NotchController: NSObject, ObservableObject {
         installObservers()
         registerKeyboardShortcutsIfNeeded()
         applyShortcutEnablement()
+        startShortcutRegistrySync()
 
         OmniaManager.shared.startIfEnabled()
         OrviosManager.shared.startIfEnabled()
@@ -185,6 +194,7 @@ public final class NotchController: NSObject, ObservableObject {
         guard isRunning else { return }
         isRunning = false
         applyShortcutEnablement()
+        stopShortcutRegistrySync()
 
         closeNotchTask?.cancel()
         closeNotchTask = nil
@@ -417,6 +427,58 @@ public final class NotchController: NSObject, ObservableObject {
         guard suspended != isShortcutRecordingSuspended else { return }
         isShortcutRecordingSuspended = suspended
         applyShortcutEnablement()
+    }
+
+    // MARK: Shortcut Registry Sync
+
+    /// Mirrors the notch's `KeyboardShortcuts` into `ShortcutRegistry` and keeps them live
+    /// while the user rebinds them, so conflicts with other orvios shortcuts show up immediately.
+    private func startShortcutRegistrySync() {
+        if shortcutChangeObserver == nil {
+            shortcutChangeObserver = NotificationCenter.default.addObserver(
+                forName: Self.shortcutChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.syncShortcutRegistry()
+                }
+            }
+        }
+        syncShortcutRegistry()
+    }
+
+    private func stopShortcutRegistrySync() {
+        if let observer = shortcutChangeObserver {
+            NotificationCenter.default.removeObserver(observer)
+            shortcutChangeObserver = nil
+        }
+        ShortcutRegistry.shared.removeBindings(withPrefix: Self.registryPrefix)
+    }
+
+    private func syncShortcutRegistry() {
+        guard isRunning else { return }
+        let registry = ShortcutRegistry.shared
+        registry.removeBindings(withPrefix: Self.registryPrefix)
+        for entry in Self.managedShortcuts {
+            guard let shortcut = KeyboardShortcuts.getShortcut(for: entry.name) else { continue }
+            registry.setBinding(
+                id: Self.registryPrefix + entry.name.rawValue,
+                ownerName: "Notch",
+                actionName: entry.actionName,
+                shortcut: Self.globalHotkey(from: shortcut)
+            )
+        }
+    }
+
+    private static func globalHotkey(from shortcut: KeyboardShortcuts.Shortcut) -> GlobalHotkey {
+        var modifiers: GlobalHotkey.Modifiers = []
+        let flags = shortcut.modifiers
+        if flags.contains(.command) { modifiers.insert(.command) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.control) { modifiers.insert(.control) }
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        return GlobalHotkey(keyCode: UInt32(max(0, shortcut.carbonKeyCode)), modifiers: modifiers)
     }
 
     /// Notch global hotkeys are active only while the notch runs and no shortcut is being recorded.

@@ -20,9 +20,7 @@ public final class BatteryLimitUtility: OrviosUtility {
     public let requiresAccessibilityPermission = false
     public var onStateChange: (() -> Void)?
     @ObservationIgnored
-    public var onHotkeyToggled: ((Bool) -> Void)?
-    @ObservationIgnored
-    public var onTopUpChanged: ((Bool, Int) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public var configuration: BatteryLimitConfiguration {
         didSet {
@@ -52,7 +50,7 @@ public final class BatteryLimitUtility: OrviosUtility {
     public private(set) var hotkeyRegistrationFailed: Bool = false
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let store: CodableDefaultsStore<BatteryLimitConfiguration>
     @ObservationIgnored
     private let powerMonitor = BatteryPowerMonitor()
     @ObservationIgnored
@@ -150,9 +148,29 @@ public final class BatteryLimitUtility: OrviosUtility {
         }
     }
 
+    public var bridgeBadgeText: String? {
+        snapshot.hasBattery ? "\(configuration.limitPercent)%" : nil
+    }
+
+    public var directActionLabel: String? {
+        guard isEnabled, isHelperInstalled, snapshot.isPluggedIn else { return nil }
+        return isTopUpActive ? "Cancel Top Up" : "Top Up"
+    }
+
+    public var isBusy: Bool { isBusyWithHelper }
+
+    public func performBridgeDirectAction() {
+        toggleTopUp()
+    }
+
     public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        self.configuration = Self.loadConfiguration(from: defaults)
+        let store = CodableDefaultsStore<BatteryLimitConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "BatteryLimit"
+        )
+        self.store = store
+        self.configuration = store.load(default: BatteryLimitConfiguration())
         self.snapshot = BatteryPowerMonitor.readCurrentSnapshot()
         refreshHelperInstallFlags(triggerAsyncVersionCheck: false)
 
@@ -173,7 +191,14 @@ public final class BatteryLimitUtility: OrviosUtility {
         self.hotkeyManager.onHotKeyPressed = { [weak self] in
             guard let self else { return }
             self.toggle()
-            self.onHotkeyToggled?(self.isEnabled)
+            self.onHUDEvent?(
+                OrviosBridgePolicy.hudEventForUtilityToggle(
+                    utilityID: self.id,
+                    name: self.descriptor.name,
+                    symbolName: self.descriptor.symbolName,
+                    isEnabled: self.isEnabled
+                )
+            )
         }
     }
 
@@ -269,7 +294,12 @@ public final class BatteryLimitUtility: OrviosUtility {
         stateMachine.setTopUpActive(next)
         isTopUpActive = next
         scheduleEvaluation(debounceMilliseconds: 0)
-        onTopUpChanged?(next, configuration.limitPercent)
+        onHUDEvent?(
+            OrviosBridgePolicy.hudEventForTopUpChange(
+                isTopUpActive: next,
+                limitPercent: configuration.limitPercent
+            )
+        )
         onStateChange?()
     }
 
@@ -684,17 +714,6 @@ public final class BatteryLimitUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> BatteryLimitConfiguration {
-        guard let data = defaults.data(forKey: Self.configStorageKey),
-              let decoded = try? JSONDecoder().decode(BatteryLimitConfiguration.self, from: data)
-        else {
-            return BatteryLimitConfiguration()
-        }
-        return decoded
+        store.save(configuration)
     }
 }

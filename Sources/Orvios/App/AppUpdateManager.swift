@@ -368,7 +368,14 @@ public final class AppUpdateManager {
             let siblingStaging = URL(fileURLWithPath: parentDir, isDirectory: true)
                 .appendingPathComponent(".orvios-update-\(UUID().uuidString)", isDirectory: true)
             let stagingDir: URL
-            if (try? FileManager.default.createDirectory(at: siblingStaging, withIntermediateDirectories: true)) != nil {
+            var siblingStagingCreated = false
+            do {
+                try FileManager.default.createDirectory(at: siblingStaging, withIntermediateDirectories: true)
+                siblingStagingCreated = true
+            } catch {
+                OrviosLog.updater.warning("Could not create sibling staging directory, falling back to temp directory: \(error.localizedDescription, privacy: .public)")
+            }
+            if siblingStagingCreated {
                 stagingDir = siblingStaging
             } else {
                 stagingDir = FileManager.default.temporaryDirectory
@@ -439,7 +446,11 @@ public final class AppUpdateManager {
                     try Self.verifyCodeSignature(of: appURL)
 
                     // Best-effort clear quarantine attribute on extracted bundle.
-                    _ = try? Self.runProcess("/usr/bin/xattr", arguments: ["-dr", "com.apple.quarantine", appURL.path])
+                    do {
+                        _ = try Self.runProcess("/usr/bin/xattr", arguments: ["-dr", "com.apple.quarantine", appURL.path])
+                    } catch {
+                        OrviosLog.updater.warning("Failed to clear quarantine attribute on extracted bundle: \(error.localizedDescription, privacy: .public)")
+                    }
                     return appURL
                 }
 
@@ -466,11 +477,21 @@ public final class AppUpdateManager {
                 try? await Task.sleep(for: .milliseconds(150))
                 NSApplication.shared.terminate(nil)
             } catch is CancellationError {
-                try? FileManager.default.removeItem(at: stagingDir)
+                OrviosLog.updater.info("Update install cancelled")
+                do {
+                    try FileManager.default.removeItem(at: stagingDir)
+                } catch {
+                    OrviosLog.updater.warning("Failed to remove staging directory after cancellation: \(error.localizedDescription, privacy: .public)")
+                }
                 self.activeDownloadTask = nil
                 self.status = self.hasUpdate ? .updateAvailable : .idle
             } catch {
-                try? FileManager.default.removeItem(at: stagingDir)
+                OrviosLog.updater.error("Update install failed: \(error.localizedDescription, privacy: .public)")
+                do {
+                    try FileManager.default.removeItem(at: stagingDir)
+                } catch {
+                    OrviosLog.updater.warning("Failed to remove staging directory after failure: \(error.localizedDescription, privacy: .public)")
+                }
                 self.activeDownloadTask = nil
                 self.status = .failed(error.localizedDescription)
             }
@@ -584,7 +605,13 @@ public final class AppUpdateManager {
 
     private nonisolated static func sha256Hex(of fileURL: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: fileURL)
-        defer { try? handle.close() }
+        defer {
+            do {
+                try handle.close()
+            } catch {
+                OrviosLog.updater.debug("Failed to close file handle after hashing: \(error.localizedDescription, privacy: .public)")
+            }
+        }
 
         var hasher = SHA256()
         while true {
@@ -806,10 +833,16 @@ public final class AppUpdateManager {
         if !FileManager.default.fileExists(atPath: logURL.path) {
             FileManager.default.createFile(atPath: logURL.path, contents: nil)
         }
-        if let logHandle = try? FileHandle(forWritingTo: logURL) {
-            _ = try? logHandle.seekToEnd()
+        do {
+            let logHandle = try FileHandle(forWritingTo: logURL)
+            do {
+                _ = try logHandle.seekToEnd()
+            } catch {
+                OrviosLog.updater.warning("Failed to seek swap helper log to end: \(error.localizedDescription, privacy: .public)")
+            }
             process.standardError = logHandle
-        } else {
+        } catch {
+            OrviosLog.updater.warning("Failed to open swap helper log file, discarding helper stderr: \(error.localizedDescription, privacy: .public)")
             process.standardError = FileHandle.nullDevice
         }
 

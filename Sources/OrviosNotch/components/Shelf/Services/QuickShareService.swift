@@ -8,6 +8,8 @@
 import AppKit
 import Foundation
 import UniformTypeIdentifiers
+import OSLog
+import OrviosCore
 
 /// Dynamic representation of a sharing provider discovered at runtime
 struct QuickShareProvider: Identifiable, Hashable, Sendable {
@@ -77,7 +79,7 @@ class QuickShareService: ObservableObject {
     @MainActor
     func showFilePicker(for provider: QuickShareProvider, from view: NSView?) async {
         guard !isPickerOpen else {
-            print("⚠️ QuickShareService: File picker already open")
+            OrviosLog.notch.warning("QuickShareService: File picker already open")
             return
         }
 
@@ -192,7 +194,7 @@ private class SharingServiceDelegate: NSObject {}
                 }
             }
         }
-        print("❌ Failed to resolve bookmark for shelf item")
+        OrviosLog.notch.error("Failed to resolve bookmark for shelf item")
         return nil
     }
 }

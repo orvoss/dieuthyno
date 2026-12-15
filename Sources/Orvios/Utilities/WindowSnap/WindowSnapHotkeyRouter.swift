@@ -7,6 +7,7 @@ import OrviosCore
 @MainActor
 public final class WindowSnapHotkeyRouter {
     private nonisolated static let signature: OSType = 0x4F525657 // "ORVW"
+    private nonisolated static let registryPrefix = "window-snap."
 
     public var onActionTriggered: ((WindowSnapAction) -> Void)?
     public private(set) var failedActions: Set<WindowSnapAction> = []
@@ -45,10 +46,15 @@ public final class WindowSnapHotkeyRouter {
         if let eventHandlerRef {
             RemoveEventHandler(eventHandlerRef)
         }
+        let prefix = Self.registryPrefix
+        Task { @MainActor in
+            ShortcutRegistry.shared.removeBindings(withPrefix: prefix)
+        }
     }
 
     public func register(shortcuts: [WindowSnapAction: GlobalHotkey]) {
         activeShortcuts = shortcuts
+        syncRegistryBindings()
         unregisterCarbonHotKeys()
         guard !isSuspended else { return }
         registerCarbonHotKeys()
@@ -56,7 +62,23 @@ public final class WindowSnapHotkeyRouter {
 
     public func unregisterAll() {
         activeShortcuts.removeAll()
+        syncRegistryBindings()
         unregisterCarbonHotKeys()
+    }
+
+    /// Mirrors `activeShortcuts` into `ShortcutRegistry`, dropping stale `window-snap.` bindings first.
+    private func syncRegistryBindings() {
+        let registry = ShortcutRegistry.shared
+        registry.removeBindings(withPrefix: Self.registryPrefix)
+        for action in WindowSnapAction.allCases {
+            guard let hotkey = activeShortcuts[action], hotkey.isValidGlobalShortcut else { continue }
+            registry.setBinding(
+                id: Self.registryPrefix + action.rawValue,
+                ownerName: "Window Snap",
+                actionName: action.displayName,
+                shortcut: hotkey
+            )
+        }
     }
 
     private func setSuspended(_ suspended: Bool) {

@@ -8,6 +8,8 @@ import AppKit
 import Combine
 import Defaults
 import SwiftUI
+import OSLog
+import OrviosCore
 
 let defaultImage: NSImage = .init(
     systemSymbolName: "heart.fill",
@@ -82,9 +84,9 @@ class MusicManager: ObservableObject {
         Task { @MainActor in
             do {
                 self.isNowPlayingDeprecated = try await self.mediaChecker.checkDeprecationStatus()
-                print("Deprecation check completed: \(self.isNowPlayingDeprecated)")
+                OrviosLog.notch.debug("Deprecation check completed: \(String(describing: self.isNowPlayingDeprecated), privacy: .public)")
             } catch {
-                print("Failed to check deprecation status: \(error). Defaulting to false.")
+                OrviosLog.notch.error("Failed to check deprecation status: \(error.localizedDescription, privacy: .public). Defaulting to false.")
                 self.isNowPlayingDeprecated = false
             }
             
@@ -151,7 +153,7 @@ class MusicManager: ObservableObject {
 
     private func setActiveControllerBasedOnPreference() {
         let preferredType = Defaults[.mediaController]
-        print("Preferred Media Controller: \(preferredType)")
+        OrviosLog.notch.debug("Preferred Media Controller: \(String(describing: preferredType), privacy: .public)")
 
         // If NowPlaying is deprecated but that's the preference, use Apple Music instead
         let controllerType = (self.isNowPlayingDeprecated && preferredType == .nowPlaying)
@@ -668,7 +670,7 @@ class MusicManager: ObservableObject {
     }
     func openMusicApp() {
         guard let bundleID = bundleIdentifier else {
-            print("Error: appBundleIdentifier is nil")
+            OrviosLog.notch.error("appBundleIdentifier is nil")
             return
         }
 
@@ -677,13 +679,13 @@ class MusicManager: ObservableObject {
             let configuration = NSWorkspace.OpenConfiguration()
             workspace.openApplication(at: appURL, configuration: configuration) { (app, error) in
                 if let error = error {
-                    print("Failed to launch app with bundle ID: \(bundleID), error: \(error)")
+                    OrviosLog.notch.error("Failed to launch app with bundle ID: \(bundleID, privacy: .public), error: \(error.localizedDescription, privacy: .public)")
                 } else {
-                    print("Launched app with bundle ID: \(bundleID)")
+                    OrviosLog.notch.info("Launched app with bundle ID: \(bundleID, privacy: .public)")
                 }
             }
         } else {
-            print("Failed to find app with bundle ID: \(bundleID)")
+            OrviosLog.notch.error("Failed to find app with bundle ID: \(bundleID, privacy: .public)")
         }
     }
 

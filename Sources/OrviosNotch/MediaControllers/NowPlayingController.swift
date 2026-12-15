@@ -9,6 +9,8 @@ import AppKit
 import Combine
 import Defaults
 import Foundation
+import OSLog
+import OrviosCore
 
 enum NowPlayingMediaPriority {
     static let browserBundleIdentifiers: Set<String> = [
@@ -784,7 +786,7 @@ actor JSONLinesPipeHandler {
                 await onLine(decodedObject)
             }
         } catch {
-            print("Error processing JSON stream: \(error)")
+            OrviosLog.notch.error("Error processing JSON stream: \(error.localizedDescription, privacy: .public)")
         }
     }
     
@@ -847,7 +849,7 @@ actor JSONLinesPipeHandler {
             try fileHandle.close()
             try pipe.fileHandleForWriting.close()
         } catch {
-            print("Error closing pipe handler: \(error)")
+            OrviosLog.notch.error("Error closing pipe handler: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

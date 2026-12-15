@@ -9,6 +9,8 @@
 import AppKit
 import Foundation
 import UniformTypeIdentifiers
+import OSLog
+import OrviosCore
 
 extension NSItemProvider {
     
@@ -32,7 +34,7 @@ extension NSItemProvider {
         return await withCheckedContinuation { (cont: CheckedContinuation<Data?, Never>) in
             loadItem(forTypeIdentifier: UTType.data.identifier, options: nil) { item, error in
                 if let error = error {
-                    print("Error loading data for type \(UTType.data.identifier): \(error.localizedDescription)")
+                    OrviosLog.notch.error("Error loading data for type \(UTType.data.identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
                     cont.resume(returning: nil)
                     return
                 }
@@ -49,19 +51,19 @@ extension NSItemProvider {
                     do {
                         // Delete the file first
                         try fileManager.removeItem(at: url)
-                        print("Deleted file: \(url.path)")
+                        OrviosLog.notch.debug("Deleted file: \(url.path, privacy: .private)")
 
                         // Check folder contents
                         let contents = try fileManager.contentsOfDirectory(atPath: folderURL.path)
                         if contents.isEmpty {
                             try fileManager.removeItem(at: folderURL)
-                            print("Folder was empty, deleted folder: \(folderURL.path)")
+                            OrviosLog.notch.debug("Folder was empty, deleted folder: \(folderURL.path, privacy: .private)")
                         } else {
-                            print("Folder not deleted — it still contains \(contents.count) item(s).")
+                            OrviosLog.notch.debug("Folder not deleted — it still contains \(contents.count) item(s).")
                         }
 
                     } catch {
-                        print("Error: \(error.localizedDescription)")
+                        OrviosLog.notch.error("Failed to clean up temporary file: \(error.localizedDescription, privacy: .public)")
                     }
                     
                     cont.resume(returning: data)
@@ -104,7 +106,7 @@ extension NSItemProvider {
         await withCheckedContinuation { (cont: CheckedContinuation<URL?, Never>) in
             self.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, error in
                 if let error = error {
-                    print("❌ Error loading item for type \(typeIdentifier): \(error.localizedDescription)")
+                    OrviosLog.notch.error("Error loading item for type \(typeIdentifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
                     cont.resume(returning: nil)
                     return
                 }

@@ -20,7 +20,7 @@ public final class KeepAwakeUtility: OrviosUtility {
     public let requiresAccessibilityPermission = false
     public var onStateChange: (() -> Void)?
     @ObservationIgnored
-    public var onHotkeyToggled: ((Bool) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public var configuration: KeepAwakeConfiguration {
         didSet {
@@ -74,7 +74,7 @@ public final class KeepAwakeUtility: OrviosUtility {
     }
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configStore: CodableDefaultsStore<KeepAwakeConfiguration>
     @ObservationIgnored
     private let assertionManager = PowerAssertionManager()
     @ObservationIgnored
@@ -152,8 +152,13 @@ public final class KeepAwakeUtility: OrviosUtility {
     }
 
     public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        self.configuration = Self.loadConfiguration(from: defaults)
+        let configStore = CodableDefaultsStore<KeepAwakeConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "KeepAwake"
+        )
+        self.configStore = configStore
+        self.configuration = configStore.load(default: KeepAwakeConfiguration())
 
         self.batteryMonitor.onSnapshotChanged = { [weak self] snapshot in
             Task { @MainActor [weak self] in
@@ -166,7 +171,14 @@ public final class KeepAwakeUtility: OrviosUtility {
         self.hotkeyManager.onHotKeyPressed = { [weak self] in
             guard let self else { return }
             self.toggle()
-            self.onHotkeyToggled?(self.isEnabled)
+            self.onHUDEvent?(
+                OrviosBridgePolicy.hudEventForUtilityToggle(
+                    utilityID: self.id,
+                    name: self.descriptor.name,
+                    symbolName: self.menuBarSymbolName,
+                    isEnabled: self.isEnabled
+                )
+            )
         }
     }
 
@@ -487,17 +499,6 @@ public final class KeepAwakeUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> KeepAwakeConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(KeepAwakeConfiguration.self, from: data)
-        else {
-            return KeepAwakeConfiguration()
-        }
-        return decoded
+        configStore.save(configuration)
     }
 }

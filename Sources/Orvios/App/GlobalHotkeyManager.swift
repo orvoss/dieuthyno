@@ -25,9 +25,29 @@ public final class GlobalHotkeyManager {
     private nonisolated(unsafe) var hotKeyRef: EventHotKeyRef?
     private var registeredHotkey: GlobalHotkey?
 
-    public init() {
+    /// Stable `ShortcutRegistry` binding ID and human-readable labels for conflict reporting.
+    public nonisolated let bindingID: String
+    public nonisolated let ownerName: String
+    public nonisolated let actionName: String
+
+    /// - Parameters:
+    ///   - ownerName: Utility name shown in conflict messages. Derived from the calling file when `nil`
+    ///     (e.g. `ForceClickUtility.swift` → "Force Click").
+    ///   - actionName: Action name shown in conflict messages. Derived from the calling property when `nil`
+    ///     (e.g. `ocrHotkeyManager` → "OCR"; plain `hotkeyManager` → "Toggle Shortcut").
+    ///   - bindingID: Explicit registry ID. Defaults to one derived from the call site, which is stable across launches.
+    public init(
+        ownerName: String? = nil,
+        actionName: String? = nil,
+        bindingID: String? = nil,
+        file: String = #fileID,
+        property: String = #function
+    ) {
         self.hotKeyID = Self.nextHotKeyID
         Self.nextHotKeyID &+= 1
+        self.ownerName = ownerName ?? Self.derivedOwnerName(fromFile: file)
+        self.actionName = actionName ?? Self.derivedActionName(fromProperty: property)
+        self.bindingID = bindingID ?? "hotkey.\(Self.fileStem(of: file)).\(property)"
         Self.ensureSharedEventHandlerInstalled()
         Self.registeredManagers[hotKeyID] = WeakBox(self)
     }
@@ -37,9 +57,71 @@ public final class GlobalHotkeyManager {
             UnregisterEventHotKey(hotKeyRef)
         }
         let id = hotKeyID
+        let bindingID = bindingID
         Task { @MainActor in
             GlobalHotkeyManager.registeredManagers.removeValue(forKey: id)
+            // Only drop the binding if no live manager has taken over the same ID.
+            let stillOwned = GlobalHotkeyManager.registeredManagers.values.contains {
+                $0.value?.bindingID == bindingID
+            }
+            if !stillOwned {
+                ShortcutRegistry.shared.removeBinding(id: bindingID)
+            }
         }
+    }
+
+    // MARK: - Registry metadata
+
+    private nonisolated static func fileStem(of fileID: String) -> String {
+        let name = fileID.split(separator: "/").last.map(String.init) ?? fileID
+        return name.hasSuffix(".swift") ? String(name.dropLast(".swift".count)) : name
+    }
+
+    private nonisolated static func derivedOwnerName(fromFile fileID: String) -> String {
+        var stem = fileStem(of: fileID)
+        if stem.hasSuffix("Utility") { stem = String(stem.dropLast("Utility".count)) }
+        guard !stem.isEmpty else { return "Utility" }
+        let spaced = humanized(stem)
+        return spaced == "Air Drop" ? "AirDrop" : spaced
+    }
+
+    private nonisolated static func derivedActionName(fromProperty property: String) -> String {
+        var base = property
+        for suffix in ["HotkeyManager", "HotKeyManager", "Manager"] where base.hasSuffix(suffix) {
+            base = String(base.dropLast(suffix.count))
+            break
+        }
+        // Not a plain identifier (e.g. `init()` when created from an initializer body).
+        guard base.allSatisfy({ $0.isLetter || $0.isNumber }) else { return "Shortcut" }
+        if base.isEmpty || base.lowercased() == "hotkey" || base.lowercased() == "toggle" {
+            return "Toggle Shortcut"
+        }
+        let words = humanized(base)
+        return words.count <= 3 ? words.uppercased() : words
+    }
+
+    /// Splits camelCase / PascalCase into capitalised words ("colorPicker" → "Color Picker").
+    private nonisolated static func humanized(_ identifier: String) -> String {
+        var result = ""
+        var previousWasLower = false
+        for character in identifier {
+            if character.isUppercase, previousWasLower {
+                result.append(" ")
+            }
+            result.append(character)
+            previousWasLower = character.isLowercase || character.isNumber
+        }
+        guard let first = result.first else { return result }
+        return first.uppercased() + result.dropFirst()
+    }
+
+    private func syncRegistryBinding() {
+        ShortcutRegistry.shared.setBinding(
+            id: bindingID,
+            ownerName: ownerName,
+            actionName: actionName,
+            shortcut: registeredHotkey
+        )
     }
 
     /// Temporarily suspends all registered Carbon hotkeys while the user records a new shortcut
@@ -88,6 +170,9 @@ public final class GlobalHotkeyManager {
         }
 
         registeredHotkey = hotkey
+        // Publish the binding even if Carbon registration fails below, so the colliding
+        // owners still show up in conflict warnings.
+        syncRegistryBinding()
         guard Self.suspensionCount == 0 else {
             return true
         }
@@ -102,6 +187,7 @@ public final class GlobalHotkeyManager {
     public func unregister() {
         unregisterCarbonHandleOnly()
         registeredHotkey = nil
+        ShortcutRegistry.shared.removeBinding(id: bindingID)
     }
 
     private func registerCarbonHandle(for hotkey: GlobalHotkey) -> Bool {

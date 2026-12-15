@@ -9,6 +9,8 @@
 import Foundation
 import Combine
 import SwiftUI
+import OSLog
+import OrviosCore
 
 final class YouTubeMusicController: MediaControllerProtocol {
     // MARK: - Published Properties
@@ -41,7 +43,7 @@ final class YouTubeMusicController: MediaControllerProtocol {
             try? await Task.sleep(for: .milliseconds(150))
             await updatePlaybackInfo()
         } catch {
-            print("[YouTubeMusicController] Failed to set favorite: \(error)")
+            OrviosLog.notch.error("[YouTubeMusicController] Failed to set favorite: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -148,7 +150,7 @@ final class YouTubeMusicController: MediaControllerProtocol {
         } catch YouTubeMusicError.authenticationRequired {
             await authManager.invalidateToken()
         } catch {
-            print("[YouTubeMusicController] Failed to update playback info: \(error)")
+            OrviosLog.notch.error("[YouTubeMusicController] Failed to update playback info: \(error.localizedDescription, privacy: .public)")
         }
     }
     
@@ -215,14 +217,14 @@ final class YouTubeMusicController: MediaControllerProtocol {
             await startPeriodicUpdates()
             await updatePlaybackInfo()
         } catch {
-            print("[YouTubeMusicController] Failed to initialize: \(error)")
+            OrviosLog.notch.error("[YouTubeMusicController] Failed to initialize: \(error.localizedDescription, privacy: .public)")
             await scheduleReconnect()
         }
     }
     
     private func setupWebSocketIfPossible(token: String) async {
         guard let wsURL = WebSocketURLBuilder.buildURL(from: configuration.baseURL) else {
-            print("[YouTubeMusicController] Failed to build WebSocket URL")
+            OrviosLog.notch.error("[YouTubeMusicController] Failed to build WebSocket URL")
             return
         }
         
@@ -241,7 +243,7 @@ final class YouTubeMusicController: MediaControllerProtocol {
             stopPeriodicUpdates() // WebSocket will provide real-time updates
             reconnectDelay = configuration.reconnectDelay.lowerBound
         } catch {
-            print("[YouTubeMusicController] WebSocket connection failed: \(error)")
+            OrviosLog.notch.error("[YouTubeMusicController] WebSocket connection failed: \(error.localizedDescription, privacy: .public)")
             await scheduleReconnect()
         }
     }
@@ -401,7 +403,7 @@ final class YouTubeMusicController: MediaControllerProtocol {
         } catch YouTubeMusicError.authenticationRequired {
             await authManager.invalidateToken()
         } catch {
-            print("[YouTubeMusicController] Command failed: \(error)")
+            OrviosLog.notch.error("[YouTubeMusicController] Command failed: \(error.localizedDescription, privacy: .public)")
         }
     }
     

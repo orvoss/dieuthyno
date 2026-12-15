@@ -25,9 +25,9 @@ public final class DeskflowUtility: OrviosUtility {
     @ObservationIgnored
     public var onStateChange: (() -> Void)?
     /// Emitted when sharing is started, stopped, restarted, or toggled so `AppDelegate` can
-    /// forward a `BoringNotchBridge` HUD event. Parameters: `(isActive, detailText)`.
+    /// forward the event to the `BoringNotchBridge` closed-notch HUD.
     @ObservationIgnored
-    public var onSharingToggled: ((Bool, String) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
     /// Invoked when the user clicks "Configure Menu Bar Hider" in the popover or settings.
     @ObservationIgnored
     public var onOpenMenuBarHiderSettings: (() -> Void)?
@@ -65,7 +65,7 @@ public final class DeskflowUtility: OrviosUtility {
     public private(set) var locationAuthorization: DeskflowLocationAuthorization = .notDetermined
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configurationStore: CodableDefaultsStore<DeskflowConfiguration>
     @ObservationIgnored
     private let bridge: DeskflowBridge
     @ObservationIgnored
@@ -164,17 +164,25 @@ public final class DeskflowUtility: OrviosUtility {
         DeskflowConfigParser.formatStatusLine(snapshot: snapshot, configuration: configuration)
     }
 
+    public var directActionLabel: String? {
+        isEnabled ? (isSharingActive ? "Stop" : "Start") : nil
+    }
+
     // MARK: - Lifecycle
 
     public init(defaults: UserDefaults = .standard) {
         let bridge = DeskflowBridge()
         let initialSnapshot = bridge.initialSnapshot()
-        self.defaults = defaults
+        let configurationStore = CodableDefaultsStore<DeskflowConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "Deskflow"
+        )
+        self.configurationStore = configurationStore
         self.bridge = bridge
         self.snapshot = initialSnapshot
-        self.configuration = Self.loadConfiguration(
-            from: defaults,
-            defaultEnabled: initialSnapshot.isInstalled
+        self.configuration = configurationStore.load(
+            default: DeskflowConfiguration(isEnabled: initialSnapshot.isInstalled)
         )
 
         self.hotkeyManager.onHotKeyPressed = { [weak self] in
@@ -313,7 +321,7 @@ public final class DeskflowUtility: OrviosUtility {
             utility.snapshot = updated
             utility.evaluateAutoConnect(allowActions: false)
             if started {
-                utility.onSharingToggled?(true, utility.statusLine)
+                utility.emitSharingHUD(isActive: true, detail: utility.statusLine)
             }
         }
     }
@@ -336,7 +344,7 @@ public final class DeskflowUtility: OrviosUtility {
             utility.snapshot = updated
             utility.evaluateAutoConnect(allowActions: false)
             if wasRunning && !updated.isSharingActive {
-                utility.onSharingToggled?(false, utility.statusLine)
+                utility.emitSharingHUD(isActive: false, detail: utility.statusLine)
             }
         }
     }
@@ -365,7 +373,7 @@ public final class DeskflowUtility: OrviosUtility {
             utility.snapshot = updated
             utility.evaluateAutoConnect(allowActions: false)
             if started {
-                utility.onSharingToggled?(true, utility.statusLine)
+                utility.emitSharingHUD(isActive: true, detail: utility.statusLine)
             }
         }
     }
@@ -582,7 +590,7 @@ public final class DeskflowUtility: OrviosUtility {
             }
             utility.evaluateAutoConnect(allowActions: false)
             if started && updated.isSharingActive {
-                utility.onSharingToggled?(true, "Connected on \(reasonSSID)")
+                utility.emitSharingHUD(isActive: true, detail: "Connected on \(reasonSSID)")
             }
         }
     }
@@ -597,7 +605,7 @@ public final class DeskflowUtility: OrviosUtility {
             utility.snapshot = updated
             utility.evaluateAutoConnect(allowActions: false)
             if wasRunning && !updated.isSharingActive {
-                utility.onSharingToggled?(false, "Stopped (off trusted Wi-Fi)")
+                utility.emitSharingHUD(isActive: false, detail: "Stopped (off trusted Wi-Fi)")
             }
         }
     }
@@ -777,17 +785,19 @@ public final class DeskflowUtility: OrviosUtility {
     // MARK: - Persistence
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
+        configurationStore.save(configuration)
     }
 
-    private static func loadConfiguration(from defaults: UserDefaults, defaultEnabled: Bool) -> DeskflowConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(DeskflowConfiguration.self, from: data)
-        else {
-            return DeskflowConfiguration(isEnabled: defaultEnabled)
-        }
-        return decoded
+    private func emitSharingHUD(isActive: Bool, detail: String) {
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: isActive ? "Deskflow Active" : "Deskflow Stopped",
+                subtitle: detail,
+                symbolName: menuBarSymbolName,
+                accent: isActive ? .green : .gray,
+                duration: 1.8
+            )
+        )
     }
 }

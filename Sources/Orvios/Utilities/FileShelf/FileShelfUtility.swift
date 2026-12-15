@@ -29,7 +29,7 @@ public final class FileShelfUtility: OrviosUtility {
     public var onStateChange: (() -> Void)?
 
     @ObservationIgnored
-    public var onShelfVisibilityChanged: ((Bool) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public var configuration: FileShelfConfiguration {
         didSet {
@@ -45,7 +45,7 @@ public final class FileShelfUtility: OrviosUtility {
     public private(set) var hotkeyRegistrationFailed: Bool = false
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configurationStore: CodableDefaultsStore<FileShelfConfiguration>
     @ObservationIgnored
     private let persistenceURL: URL
     @ObservationIgnored
@@ -117,13 +117,22 @@ public final class FileShelfUtility: OrviosUtility {
         return "\(stagedItemCount)"
     }
 
+    public var directActionLabel: String? {
+        isEnabled ? (isShelfVisible ? "Hide" : "Show") : nil
+    }
+
     public init(
         defaults: UserDefaults = .standard,
         persistenceURL: URL = FileShelfStore.defaultPersistenceURL(),
         stagingDirectoryURL: URL = FileShelfStore.defaultStagingDirectoryURL()
     ) {
-        let loaded = Self.loadConfiguration(from: defaults)
-        self.defaults = defaults
+        let configurationStore = CodableDefaultsStore<FileShelfConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "FileShelf"
+        )
+        let loaded = configurationStore.load(default: FileShelfConfiguration())
+        self.configurationStore = configurationStore
         self.persistenceURL = persistenceURL
         self.configuration = loaded
         self.stagingManager = FileShelfStagingManager(stagingDirectoryURL: stagingDirectoryURL)
@@ -176,7 +185,7 @@ public final class FileShelfUtility: OrviosUtility {
         windowController.tearDown()
         if isShelfVisible {
             isShelfVisible = false
-            onShelfVisibilityChanged?(false)
+            emitVisibilityHUD(isVisible: false)
         }
     }
 
@@ -444,7 +453,7 @@ public final class FileShelfUtility: OrviosUtility {
             guard let self else { return }
             if self.isShelfVisible != visible {
                 self.isShelfVisible = visible
-                self.onShelfVisibilityChanged?(visible)
+                self.emitVisibilityHUD(isVisible: visible)
                 self.onStateChange?()
             }
         }
@@ -913,17 +922,19 @@ public final class FileShelfUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
+        configurationStore.save(configuration)
     }
 
-    private static func loadConfiguration(from defaults: UserDefaults) -> FileShelfConfiguration {
-        guard let data = defaults.data(forKey: Self.configStorageKey),
-              let decoded = try? JSONDecoder().decode(FileShelfConfiguration.self, from: data)
-        else {
-            return FileShelfConfiguration()
-        }
-        return decoded
+    private func emitVisibilityHUD(isVisible: Bool) {
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: isVisible ? "File Shelf Shown" : "File Shelf Hidden",
+                subtitle: statusLine,
+                symbolName: menuBarSymbolName,
+                accent: isVisible ? .blue : .gray,
+                duration: 1.5
+            )
+        )
     }
 }

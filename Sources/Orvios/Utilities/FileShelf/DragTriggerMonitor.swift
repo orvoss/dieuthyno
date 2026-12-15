@@ -14,6 +14,11 @@ enum DragRevealTrigger: Equatable {
 /// Combines `NSPasteboard(name: .drag).changeCount`, global mouse-drag / flags monitors,
 /// and a lightweight tracking timer (which keeps gesture detection alive even while Finder's
 /// nested Cocoa drag loop swallows global `leftMouseDragged` callbacks).
+///
+/// Idle cost is zero: ordinary clicks never start the 30 Hz timer. It is armed only by an actual
+/// `leftMouseDragged` event, runs for at most `dragProbeWindow` seconds waiting for the drag pasteboard
+/// to change (confirming a real drag-and-drop session rather than a text selection or window drag),
+/// and then keeps running only for the confirmed session. It always stops on `leftMouseUp`.
 @MainActor
 final class DragTriggerMonitor {
     var onRevealTriggered: ((NSPoint, DragRevealTrigger) -> Void)?
@@ -31,11 +36,15 @@ final class DragTriggerMonitor {
     private var hasTriggeredForCurrentDrag: Bool = false
     private var lastDragPasteboardChangeCount: Int = 0
     private var lastShakeSampleTimestamp: TimeInterval = 0
+    /// System-uptime deadline for the current mouse-down's pasteboard probe (`0` = not armed yet).
+    private var dragProbeDeadline: TimeInterval = 0
 
     private nonisolated(unsafe) var globalEventMonitor: Any?
     private nonisolated(unsafe) var pollTimer: Timer?
 
     private static let activeDragPollInterval: TimeInterval = 1.0 / 30.0
+    /// Maximum time to poll for a drag-pasteboard change after the first `leftMouseDragged` event.
+    private static let dragProbeWindow: TimeInterval = 1.0
 
     init(configuration: FileShelfConfiguration) {
         self.configuration = configuration
@@ -91,21 +100,20 @@ final class DragTriggerMonitor {
         switch type {
         case .leftMouseDown:
             guard !isInternalDragActive else { return }
+            // Ordinary clicks must stay free: only capture the pasteboard baseline, no timer.
+            dragProbeDeadline = 0
             if !isDragSessionActive {
                 lastDragPasteboardChangeCount = NSPasteboard(name: .drag).changeCount
             }
-            startTrackingTimer()
 
         case .leftMouseUp:
+            dragProbeDeadline = 0
             stopTrackingTimer()
             endDragSession()
 
         case .leftMouseDragged:
             guard !isInternalDragActive else { return }
-            if pollTimer == nil {
-                startTrackingTimer()
-            }
-            sampleDragState(fromTimer: false)
+            sampleDragState(fromTimer: false, armsProbe: true)
 
         case .flagsChanged:
             guard isDragSessionActive || pollTimer != nil || (NSEvent.pressedMouseButtons & 1) != 0 else {
@@ -118,7 +126,7 @@ final class DragTriggerMonitor {
         }
     }
 
-    private func sampleDragState(fromTimer: Bool) {
+    private func sampleDragState(fromTimer: Bool, armsProbe: Bool = false) {
         guard isStarted, configuration.isEnabled, configuration.hasAnyDragTriggerEnabled else {
             stopTrackingTimer()
             return
@@ -126,6 +134,7 @@ final class DragTriggerMonitor {
 
         let leftButtonDown = (NSEvent.pressedMouseButtons & 1) != 0
         if !leftButtonDown {
+            dragProbeDeadline = 0
             stopTrackingTimer()
             if isDragSessionActive || hasTriggeredForCurrentDrag {
                 endDragSession()
@@ -143,7 +152,10 @@ final class DragTriggerMonitor {
         let dragPasteboardCount = NSPasteboard(name: .drag).changeCount
         if !isDragSessionActive {
             // Confirm an actual drag-and-drop pasteboard payload started rather than a window drag or text selection.
-            guard dragPasteboardCount != lastDragPasteboardChangeCount else { return }
+            guard dragPasteboardCount != lastDragPasteboardChangeCount else {
+                updateDragProbe(fromTimer: fromTimer, armsProbe: armsProbe)
+                return
+            }
             lastDragPasteboardChangeCount = dragPasteboardCount
             beginDragSession()
         }
@@ -159,7 +171,28 @@ final class DragTriggerMonitor {
         }
     }
 
+    /// Bounded pasteboard probe: the first real drag event arms the timer for `dragProbeWindow`
+    /// seconds; if the drag pasteboard never changes (text selection, window drag, canvas drag) the
+    /// timer stops itself and stays off until the next mouse-down.
+    private func updateDragProbe(fromTimer: Bool, armsProbe: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if fromTimer {
+            if now >= dragProbeDeadline {
+                stopTrackingTimer()
+            }
+            return
+        }
+        guard armsProbe else { return }
+        if dragProbeDeadline == 0 {
+            dragProbeDeadline = now + Self.dragProbeWindow
+        }
+        if now < dragProbeDeadline {
+            startTrackingTimer()
+        }
+    }
+
     private func beginDragSession() {
+        dragProbeDeadline = 0
         isDragSessionActive = true
         hasTriggeredForCurrentDrag = false
         lastShakeSampleTimestamp = 0

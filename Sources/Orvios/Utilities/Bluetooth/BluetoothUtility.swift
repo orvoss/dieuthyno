@@ -25,13 +25,10 @@ public final class BluetoothUtility: OrviosUtility {
     @ObservationIgnored
     public var onStateChange: (() -> Void)?
 
-    /// Emitted when Bluetooth power is toggled so `AppDelegate` can display a `BoringNotchBridge` HUD toast.
+    /// Emitted when Bluetooth power is toggled or a user-triggered device connect/disconnect completes,
+    /// so `AppDelegate` can forward it to the `BoringNotchBridge` closed-notch HUD.
     @ObservationIgnored
-    public var onPowerToggled: ((Bool, String) -> Void)?
-
-    /// Emitted when a user-triggered device connect/disconnect completes.
-    @ObservationIgnored
-    public var onDeviceConnectionChanged: ((String, Bool) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public var configuration: BluetoothConfiguration {
         didSet {
@@ -50,7 +47,7 @@ public final class BluetoothUtility: OrviosUtility {
     public private(set) var isMenuBarPinned: Bool = false
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configurationStore: CodableDefaultsStore<BluetoothConfiguration>
     @ObservationIgnored
     private let bridge = BluetoothBridge()
     @ObservationIgnored
@@ -147,11 +144,21 @@ public final class BluetoothUtility: OrviosUtility {
         )
     }
 
+    public var directActionLabel: String? {
+        guard isEnabled, snapshot.isHardwareAvailable else { return nil }
+        return snapshot.isPoweredOn ? "Turn Off" : "Turn On"
+    }
+
     // MARK: - Lifecycle
 
     public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        self.configuration = Self.loadConfiguration(from: defaults)
+        let configurationStore = CodableDefaultsStore<BluetoothConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "Bluetooth"
+        )
+        self.configurationStore = configurationStore
+        self.configuration = configurationStore.load(default: BluetoothConfiguration())
 
         hotkeyManager.onHotKeyPressed = { [weak self] in
             self?.togglePower(notifyHUD: true)
@@ -312,7 +319,7 @@ public final class BluetoothUtility: OrviosUtility {
                 let detail = enabled ? "Powered On" : "Powered Off"
                 self.showActionMessage("Bluetooth \(enabled ? "turned on" : "turned off")")
                 if notifyHUD {
-                    self.onPowerToggled?(enabled, detail)
+                    self.emitPowerHUD(isPoweredOn: enabled, detail: detail)
                 }
             } else {
                 self.showActionMessage("Could not change Bluetooth power state")
@@ -350,7 +357,7 @@ public final class BluetoothUtility: OrviosUtility {
             case .success:
                 let verb = shouldConnect ? "Connected to" : "Disconnected"
                 self.showActionMessage("\(verb) \(device.name)")
-                self.onDeviceConnectionChanged?(device.name, shouldConnect)
+                self.emitDeviceConnectionHUD(deviceName: device.name, isConnected: shouldConnect)
             case .failure(let error):
                 self.showActionMessage(error.localizedDescription)
             }
@@ -559,17 +566,32 @@ public final class BluetoothUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
+        configurationStore.save(configuration)
     }
 
-    private static func loadConfiguration(from defaults: UserDefaults) -> BluetoothConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(BluetoothConfiguration.self, from: data)
-        else {
-            return BluetoothConfiguration()
-        }
-        return decoded
+    private func emitPowerHUD(isPoweredOn: Bool, detail: String) {
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: isPoweredOn ? "Bluetooth On" : "Bluetooth Off",
+                subtitle: detail,
+                symbolName: menuBarSymbolName,
+                accent: isPoweredOn ? .blue : .gray,
+                duration: 1.8
+            )
+        )
+    }
+
+    private func emitDeviceConnectionHUD(deviceName: String, isConnected: Bool) {
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: deviceName,
+                subtitle: isConnected ? "Connected" : "Disconnected",
+                symbolName: descriptor.symbolName,
+                accent: isConnected ? .blue : .gray,
+                duration: 1.8
+            )
+        )
     }
 }

@@ -23,7 +23,9 @@ public final class NotchUtility: OrviosUtility {
     public let requiresAccessibilityPermission = false
     public var onStateChange: (() -> Void)?
 
+    @ObservationIgnored
     private let defaults: UserDefaults
+    @ObservationIgnored
     private var hasStarted = false
 
     public var isEnabled: Bool {

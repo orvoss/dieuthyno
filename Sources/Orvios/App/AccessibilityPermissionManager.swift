@@ -2,6 +2,13 @@ import AppKit
 import ApplicationServices
 import Foundation
 import Observation
+import OrviosCore
+
+extension Notification.Name {
+    /// Posted on the main thread whenever `AccessibilityPermissionManager.isTrusted` changes.
+    /// `userInfo["isTrusted"]` carries the new `Bool` value. Observed by `OrviosNotch`'s `XPCHelperClient`.
+    public static let orviosAccessibilityTrustDidChange = Notification.Name("orvios.accessibilityTrustDidChange")
+}
 
 @MainActor
 @Observable
@@ -69,7 +76,7 @@ public final class AccessibilityPermissionManager {
         }
 
         if newTrust != isTrusted {
-            isTrusted = newTrust
+            updateTrust(newTrust)
             if newTrust {
                 stopPolling()
             }
@@ -87,13 +94,23 @@ public final class AccessibilityPermissionManager {
 
         let trusted = Self.checkSystemTrust(prompt: true)
         if trusted != isTrusted {
-            isTrusted = trusted
+            updateTrust(trusted)
             onTrustChanged?(trusted)
         }
         if !trusted {
             openAccessibilitySettings()
             startPollingIfNeeded(resetBackoff: true)
         }
+    }
+
+    /// Single write point for `isTrusted` so every change is broadcast to `OrviosNotch`.
+    private func updateTrust(_ trusted: Bool) {
+        isTrusted = trusted
+        NotificationCenter.default.post(
+            name: .orviosAccessibilityTrustDidChange,
+            object: nil,
+            userInfo: ["isTrusted": trusted]
+        )
     }
 
     /// Clears any stale system macOS TCC Accessibility entry for this bundle using administrator
@@ -129,7 +146,7 @@ public final class AccessibilityPermissionManager {
 
                 let trusted = Self.checkSystemTrust(prompt: true)
                 if trusted != self.isTrusted {
-                    self.isTrusted = trusted
+                    self.updateTrust(trusted)
                     if trusted {
                         self.stopPolling()
                     }
@@ -139,7 +156,7 @@ public final class AccessibilityPermissionManager {
                     self.openAccessibilitySettings()
                     self.startPollingIfNeeded(resetBackoff: true)
                 }
-            } catch TCCResetError.authorizationCancelled {
+            } catch PrivilegedScriptError.authorizationCancelled {
                 // User cancelled Touch ID / password sheet; leave state clean.
             } catch {
                 guard !Task.isCancelled else { return }
@@ -250,55 +267,15 @@ public final class AccessibilityPermissionManager {
         return AXIsProcessTrustedWithOptions(options)
     }
 
-    private enum TCCResetError: LocalizedError, Sendable {
-        case authorizationCancelled
-        case failed(String)
-
-        var errorDescription: String? {
-            switch self {
-            case .authorizationCancelled:
-                return "Administrator authorization was cancelled."
-            case .failed(let detail):
-                return detail
-            }
-        }
-    }
-
     /// Runs `/usr/bin/tccutil reset Accessibility <bundleID>` with administrator privileges so macOS
     /// clears the system TCC database (`/Library/Application Support/com.apple.TCC/TCC.db`), rather
     /// than silently failing or only touching the per-user database.
     private nonisolated static func resetAccessibilityTCEntryPrivileged(bundleID: String) async throws {
-        let shellScript = "/usr/bin/tccutil reset Accessibility \(shellSingleQuoted(bundleID))"
-        let appleScriptSource = "do shell script \(appleScriptQuoted(shellScript)) with administrator privileges"
-
-        try await Task.detached(priority: .userInitiated) {
-            var errorDict: NSDictionary?
-            guard let script = NSAppleScript(source: appleScriptSource) else {
-                throw TCCResetError.failed("Could not prepare administrator authorization prompt.")
-            }
-            _ = script.executeAndReturnError(&errorDict)
-            if let errorDict {
-                let errorNumber = (errorDict[NSAppleScript.errorNumber] as? NSNumber)?.intValue
-                if errorNumber == -128 {
-                    throw TCCResetError.authorizationCancelled
-                }
-                let message = (errorDict[NSAppleScript.errorMessage] as? String)
-                    ?? "tccutil failed to reset Accessibility."
-                throw TCCResetError.failed(message)
-            }
-        }.value
-    }
-
-    private nonisolated static func shellSingleQuoted(_ string: String) -> String {
-        "'" + string.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    private nonisolated static func appleScriptQuoted(_ string: String) -> String {
-        let escaped = string
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "\\n")
-        return "\"\(escaped)\""
+        let shellScript = "/usr/bin/tccutil reset Accessibility \(PrivilegedScriptRunner.shellSingleQuoted(bundleID))"
+        try await PrivilegedScriptRunner.runPrivilegedShellScript(
+            shellScript,
+            fallbackErrorMessage: "tccutil failed to reset Accessibility."
+        )
     }
 
     /// Reads the macOS Trackpad "Force Click and haptic feedback" preference if present.

@@ -261,6 +261,17 @@ public final class StatusBarController: NSObject {
         }
     }
 
+    /// Targeted single-utility refresh for high-frequency live ticks (e.g. telemetry/speedtest)
+    /// without re-evaluating all 25 utilities or the main status item tooltip.
+    public func updatePinnedStatusItem(for utilityID: String) {
+        guard let item = pinnedStatusItems[utilityID],
+              let utility = registry.utility(withID: utilityID)
+        else {
+            return
+        }
+        updatePinnedButton(for: utility, item: item)
+    }
+
     private func updatePinnedButton(for utility: any OrviosUtility, item: NSStatusItem) {
         guard let button = item.button else { return }
 

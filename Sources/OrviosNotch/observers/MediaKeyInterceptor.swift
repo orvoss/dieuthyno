@@ -10,6 +10,7 @@ import ApplicationServices
 import Defaults
 import AVFoundation
 import OrviosCore
+import OSLog
 
 private typealias NXKeyType = SystemMediaKeyEvent.KeyType
 
@@ -73,7 +74,7 @@ final class MediaKeyInterceptor {
         } else {
             // Leave nothing registered so a later start() (e.g. after permissions change) retries.
             MediaKeyCoordinator.shared.unregisterHandler(id: Self.handlerID)
-            print("⚠️ [MediaKeyInterceptor] Media key event tap could not be started")
+            OrviosLog.notch.warning("[MediaKeyInterceptor] Media key event tap could not be started")
         }
     }
 
@@ -126,12 +127,12 @@ final class MediaKeyInterceptor {
         if FileManager.default.fileExists(atPath: defaultPath) {
             do {
                 audioPlayer = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: defaultPath))
-                print("🔊 [MediaKeyInterceptor] Loaded default Bezel audio from: \(defaultPath)")
+                OrviosLog.notch.info("[MediaKeyInterceptor] Loaded default Bezel audio from: \(defaultPath, privacy: .private)")
             } catch {
-                print("⚠️ [MediaKeyInterceptor] Failed to init AVAudioPlayer with default path \(defaultPath): \(error.localizedDescription)")
+                OrviosLog.notch.error("[MediaKeyInterceptor] Failed to init AVAudioPlayer with default path \(defaultPath, privacy: .private): \(error.localizedDescription, privacy: .public)")
             }
         } else {
-            print("⚠️ [MediaKeyInterceptor] Default bezel audio not found at: \(defaultPath)")
+            OrviosLog.notch.warning("[MediaKeyInterceptor] Default bezel audio not found at: \(defaultPath, privacy: .private)")
         }
 
         if let player = audioPlayer {
@@ -147,13 +148,13 @@ final class MediaKeyInterceptor {
 
         prepareAudioPlayerIfNeeded()
         guard let player = audioPlayer else {
-            print("⚠️ [MediaKeyInterceptor] No audio player available to play feedback sound")
+            OrviosLog.notch.warning("[MediaKeyInterceptor] No audio player available to play feedback sound")
             return
         }
         if let url = player.url {
-            print("🔊 [MediaKeyInterceptor] Playing feedback sound from: \(url.path)")
+            OrviosLog.notch.debug("[MediaKeyInterceptor] Playing feedback sound from: \(url.path, privacy: .private)")
         } else {
-            print("🔊 [MediaKeyInterceptor] Playing feedback sound (no url available for AVAudioPlayer)")
+            OrviosLog.notch.debug("[MediaKeyInterceptor] Playing feedback sound (no url available for AVAudioPlayer)")
         }
         if player.isPlaying {
             player.stop()

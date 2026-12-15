@@ -9,6 +9,8 @@ import Foundation
 
 // Access model types
 @_exported import struct Foundation.URL
+import OSLog
+import OrviosCore
 
 
 final class ShelfPersistenceService {
@@ -41,7 +43,7 @@ final class ShelfPersistenceService {
         do {
             // Parse as JSON array to get individual item data
             guard let jsonArray = try JSONSerialization.jsonObject(with: data) as? [Any] else {
-                print("⚠️ Shelf persistence file is not a valid JSON array")
+                OrviosLog.notch.warning("Shelf persistence file is not a valid JSON array")
                 return []
             }
             
@@ -55,17 +57,17 @@ final class ShelfPersistenceService {
                     validItems.append(item)
                 } catch {
                     failedCount += 1
-                    print("⚠️ Failed to decode shelf item at index \(index): \(error.localizedDescription)")
+                    OrviosLog.notch.error("Failed to decode shelf item at index \(index): \(error.localizedDescription, privacy: .public)")
                 }
             }
             
             if failedCount > 0 {
-                print("📦 Successfully loaded \(validItems.count) shelf items, discarded \(failedCount) corrupted items")
+                OrviosLog.notch.info("Successfully loaded \(validItems.count) shelf items, discarded \(failedCount) corrupted items")
             }
             
             return validItems
         } catch {
-            print("❌ Failed to parse shelf persistence file: \(error.localizedDescription)")
+            OrviosLog.notch.error("Failed to parse shelf persistence file: \(error.localizedDescription, privacy: .public)")
             return []
         }
     }
@@ -75,7 +77,7 @@ final class ShelfPersistenceService {
             let data = try encoder.encode(items)
             try data.write(to: fileURL, options: Data.WritingOptions.atomic)
         } catch {
-            print("Failed to save shelf items: \(error.localizedDescription)")
+            OrviosLog.notch.error("Failed to save shelf items: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

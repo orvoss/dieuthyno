@@ -52,7 +52,7 @@ public final class QuickNoteUtility: OrviosUtility {
     public private(set) var hotkeyRegistrationFailed: Bool = false
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configStore: CodableDefaultsStore<QuickNoteConfiguration>
     @ObservationIgnored
     private let hotkeyManager = GlobalHotkeyManager()
     @ObservationIgnored
@@ -103,9 +103,26 @@ public final class QuickNoteUtility: OrviosUtility {
         configuration.customFilePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    public var directActionLabel: String? {
+        isEnabled ? (isNoteOpen ? "Hide" : "Open") : nil
+    }
+
+    public func performBridgeDirectAction() {
+        if isNoteOpen {
+            closeNote()
+        } else {
+            openNote()
+        }
+    }
+
     public init(defaults: UserDefaults = .standard) {
-        let loaded = Self.loadConfiguration(from: defaults)
-        self.defaults = defaults
+        let configStore = CodableDefaultsStore<QuickNoteConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "QuickNote"
+        )
+        let loaded = configStore.load(default: QuickNoteConfiguration())
+        self.configStore = configStore
         self.configuration = loaded
         self.windowController = QuickNoteWindowController(
             configuration: loaded,
@@ -303,18 +320,7 @@ public final class QuickNoteUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> QuickNoteConfiguration {
-        guard let data = defaults.data(forKey: Self.configStorageKey),
-              let decoded = try? JSONDecoder().decode(QuickNoteConfiguration.self, from: data)
-        else {
-            return QuickNoteConfiguration()
-        }
-        return decoded
+        configStore.save(configuration)
     }
 
     private static func makeStore(for configuration: QuickNoteConfiguration) -> QuickNoteStore {

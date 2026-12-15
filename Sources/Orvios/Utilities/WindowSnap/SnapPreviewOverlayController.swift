@@ -5,7 +5,7 @@ import OrviosCore
 /// Displays a non-activating translucent snap destination preview box during drag-to-edge snapping.
 @MainActor
 public final class SnapPreviewOverlayController {
-    private var panel: NSPanel?
+    private var panel: FloatingOverlayPanel?
     private var currentRect: WindowRect?
 
     public init() {}
@@ -24,12 +24,7 @@ public final class SnapPreviewOverlayController {
         updateLayerColors(for: panel)
         if !panel.isVisible {
             panel.setFrame(targetFrame, display: true)
-            panel.alphaValue = 0
-            panel.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.12
-                panel.animator().alphaValue = 1
-            }
+            panel.showAnimated(duration: 0.12)
         } else {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.12
@@ -51,24 +46,13 @@ public final class SnapPreviewOverlayController {
         panel = nil
     }
 
-    private func ensurePanel(initialFrame: NSRect) -> NSPanel {
+    private func ensurePanel(initialFrame: NSRect) -> FloatingOverlayPanel {
         if let existing = panel {
             return existing
         }
 
-        let newPanel = NSPanel(
-            contentRect: initialFrame,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        newPanel.isOpaque = false
-        newPanel.backgroundColor = .clear
+        let newPanel = FloatingOverlayPanel(contentRect: initialFrame, level: .floating, ignoresMouseEvents: true)
         newPanel.hasShadow = false
-        newPanel.ignoresMouseEvents = true
-        newPanel.level = .floating
-        newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        newPanel.hidesOnDeactivate = false
 
         let effectView = NSVisualEffectView(frame: NSRect(origin: .zero, size: initialFrame.size))
         effectView.autoresizingMask = [.width, .height]
@@ -86,7 +70,7 @@ public final class SnapPreviewOverlayController {
         return newPanel
     }
 
-    private func updateLayerColors(for panel: NSPanel) {
+    private func updateLayerColors(for panel: FloatingOverlayPanel) {
         guard let layer = panel.contentView?.layer else { return }
         panel.effectiveAppearance.performAsCurrentDrawingAppearance {
             layer.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor

@@ -32,7 +32,7 @@ public struct GeneralSettingsView: View {
     }
 
     public var body: some View {
-        let _ = registry.stateRevision
+        let _ = registry.metadataRevision
 
         Form {
             Section("Startup") {

@@ -8,6 +8,8 @@
 import Foundation
 import AppKit
 import UniformTypeIdentifiers
+import OSLog
+import OrviosCore
 
 enum TempFileType {
     case data(Data, suggestedName: String?)
@@ -32,7 +34,7 @@ class TemporaryFileStorageService {
         let tempDirectory = URL(fileURLWithPath: NSTemporaryDirectory())
 
         guard url.path.hasPrefix(tempDirectory.path) else {
-            print("Attempted to remove temporary file outside temp directory: \(url.path)")
+            OrviosLog.notch.warning("Attempted to remove temporary file outside temp directory: \(url.path, privacy: .private)")
             return
         }
 
@@ -40,18 +42,18 @@ class TemporaryFileStorageService {
 
         do {
             try FileManager.default.removeItem(at: url)
-            print("Deleted file: \(url.path)")
+            OrviosLog.notch.debug("Deleted file: \(url.path, privacy: .private)")
 
             let contents = try FileManager.default.contentsOfDirectory(atPath: folderURL.path)
             if contents.isEmpty {
                 try FileManager.default.removeItem(at: folderURL)
-                print("Folder was empty, deleted folder: \(folderURL.path)")
+                OrviosLog.notch.debug("Folder was empty, deleted folder: \(folderURL.path, privacy: .private)")
             } else {
-                print("Folder not deleted — it still contains \(contents.count) item(s).")
+                OrviosLog.notch.debug("Folder not deleted — it still contains \(contents.count) item(s).")
             }
 
         } catch {
-            print("Error: \(error.localizedDescription)")
+            OrviosLog.notch.error("Failed to remove temporary file: \(error.localizedDescription, privacy: .public)")
         }
     }
     
@@ -72,7 +74,7 @@ class TemporaryFileStorageService {
                 try data.write(to: fileURL)
                 return fileURL
             } catch {
-                print("Error: \(error)")
+                OrviosLog.notch.error("Failed to write temporary data file: \(error.localizedDescription, privacy: .public)")
                 return nil
             }
             
@@ -82,7 +84,7 @@ class TemporaryFileStorageService {
             let fileURL = dirURL.appendingPathComponent(filename)
             
             guard let data = string.data(using: .utf8) else {
-                print("❌ Failed to convert text to data")
+                OrviosLog.notch.error("Failed to convert text to data")
                 return nil
             }
             
@@ -91,7 +93,7 @@ class TemporaryFileStorageService {
                 try data.write(to: fileURL)
                 return fileURL
             } catch {
-                print("Error: \(error)")
+                OrviosLog.notch.error("Failed to write temporary text file: \(error.localizedDescription, privacy: .public)")
                 return nil
             }
             
@@ -102,7 +104,7 @@ class TemporaryFileStorageService {
             
             let weblocContent = createWeblocContent(for: url)
             guard let data = weblocContent.data(using: String.Encoding.utf8) else {
-                print("❌ Failed to create webloc data")
+                OrviosLog.notch.error("Failed to create webloc data")
                 return nil
             }
             
@@ -111,7 +113,7 @@ class TemporaryFileStorageService {
                 try data.write(to: fileURL)
                 return fileURL
             } catch {
-                print("Error: \(error)")
+                OrviosLog.notch.error("Failed to write temporary webloc file: \(error.localizedDescription, privacy: .public)")
                 return nil
             }
         }
@@ -122,7 +124,7 @@ class TemporaryFileStorageService {
             try data.write(to: url)
             return url
         } catch {
-            print("❌ Failed to create temp file at \(url.path): \(error)")
+            OrviosLog.notch.error("Failed to create temp file at \(url.path, privacy: .private): \(error.localizedDescription, privacy: .public)")
             return nil
         }
     }
@@ -134,7 +136,7 @@ class TemporaryFileStorageService {
         do {
             try FileManager.default.createDirectory(at: workingDir, withIntermediateDirectories: true)
         } catch {
-            print("❌ Failed to create zip working directory: \(error)")
+            OrviosLog.notch.error("Failed to create zip working directory: \(error.localizedDescription, privacy: .public)")
             return nil
         }
 
@@ -149,7 +151,7 @@ class TemporaryFileStorageService {
                 proc.waitUntilExit()
                 return proc.terminationStatus == 0
             } catch {
-                print("❌ Failed to run zip: \(error)")
+                OrviosLog.notch.error("Failed to run zip: \(error.localizedDescription, privacy: .public)")
                 return false
             }
         }
@@ -200,7 +202,7 @@ class TemporaryFileStorageService {
                     try FileManager.default.copyItem(at: src, to: dest)
                 }
             } catch {
-                print("⚠️ Failed to copy \(src.path) to working dir: \(error)")
+                OrviosLog.notch.error("Failed to copy \(src.path, privacy: .private) to working dir: \(error.localizedDescription, privacy: .public)")
             }
         }
 
@@ -218,7 +220,7 @@ class TemporaryFileStorageService {
                     }
                 }
             } catch {
-                print("⚠️ Failed to cleanup working directory after zip: \(error)")
+                OrviosLog.notch.error("Failed to cleanup working directory after zip: \(error.localizedDescription, privacy: .public)")
             }
             return archiveURL
         } else {

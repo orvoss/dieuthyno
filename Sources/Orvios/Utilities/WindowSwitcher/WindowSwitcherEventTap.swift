@@ -15,7 +15,7 @@ public enum WindowSwitcherKeyCommand: Equatable, Sendable {
     case performAction(WindowSwitcherAction)
 }
 
-/// Self-healing `CGEventTap` intercepting the Window Switcher trigger shortcut (`⌥Tab` by default)
+/// `EventTapHub`-backed keyboard handler intercepting the Window Switcher trigger shortcut (`⌥Tab` by default)
 /// and driving keyboard navigation / quick actions / modifier-release confirmation while the HUD is open.
 @MainActor
 public final class WindowSwitcherEventTap {
@@ -43,20 +43,18 @@ public final class WindowSwitcherEventTap {
         }
     }
 
-    private nonisolated(unsafe) var eventTap: CFMachPort?
-    private nonisolated(unsafe) var runLoopSource: CFRunLoopSource?
+    /// Stable `EventTapHub` registration identifier (unique per instance).
+    private nonisolated let hubID = "windowSwitcher.\(UUID().uuidString)"
 
     public init(configuration: WindowSwitcherConfiguration) {
         self.configuration = configuration
     }
 
     deinit {
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
+        // `EventTapHub` is main-actor isolated; hop with a Sendable copy of the id only.
+        let id = hubID
+        Task { @MainActor in
+            EventTapHub.shared.unregister(channel: .keyboard, id: id)
         }
     }
 
@@ -67,32 +65,28 @@ public final class WindowSwitcherEventTap {
         }
 
         let mask: CGEventMask =
-            (1 << UInt64(CGEventType.keyDown.rawValue)) |
-            (1 << UInt64(CGEventType.flagsChanged.rawValue))
+            (CGEventMask(1) << UInt64(CGEventType.keyDown.rawValue)) |
+            (CGEventMask(1) << UInt64(CGEventType.flagsChanged.rawValue))
 
-        let userInfo = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: Self.eventTapCallback,
-            userInfo: userInfo
-        ) else {
+        let running = EventTapHub.shared.register(
+            channel: .keyboard,
+            id: hubID,
+            priority: 30,
+            eventMask: mask,
+            onTapRunningChanged: { [weak self] running in
+                self?.hubTapRunningChanged(running)
+            },
+            handler: { [weak self] type, event in
+                self?.handleEvent(type: type, event: event) ?? .passThrough
+            }
+        )
+
+        guard running else {
+            EventTapHub.shared.unregister(channel: .keyboard, id: hubID)
             isRunning = false
             return false
         }
 
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CFMachPortInvalidate(tap)
-            isRunning = false
-            return false
-        }
-
-        eventTap = tap
-        runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
         isRunning = true
         return true
     }
@@ -100,45 +94,31 @@ public final class WindowSwitcherEventTap {
     public func stop() {
         isSwitcherOpen = false
         confirmOnModifierRelease = false
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            runLoopSource = nil
-        }
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-            eventTap = nil
-        }
+        EventTapHub.shared.unregister(channel: .keyboard, id: hubID)
         isRunning = false
+    }
+
+    /// Called by `EventTapHub` when the shared keyboard tap is created, lost, or recovered.
+    private func hubTapRunningChanged(_ running: Bool) {
+        if running {
+            isRunning = true
+            return
+        }
+        guard isRunning else { return }
+        let wasOpen = isSwitcherOpen
+        isSwitcherOpen = false
+        confirmOnModifierRelease = false
+        isRunning = false
+        if wasOpen {
+            onKeyCommand?(.cancel)
+        }
     }
 
     // MARK: - Event Handling
 
-    private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap = eventTap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-                if !CGEvent.tapIsEnabled(tap: tap) {
-                    let wasOpen = isSwitcherOpen
-                    stop()
-                    if wasOpen {
-                        onKeyCommand?(.cancel)
-                    }
-                    return Unmanaged.passUnretained(event)
-                }
-            }
-            if isSwitcherOpen {
-                onKeyCommand?(.cancel)
-            }
-            return Unmanaged.passUnretained(event)
-        }
-
-        if event.getIntegerValueField(.eventSourceUserData) == OrviosSyntheticEvent.tag {
-            return Unmanaged.passUnretained(event)
-        }
-
+    private func handleEvent(type: CGEventType, event: CGEvent) -> EventTapHub.Disposition {
         guard configuration.isEnabled || isSwitcherOpen else {
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
         let modifiers = Self.modifiers(from: event.flags)
@@ -154,12 +134,12 @@ public final class WindowSwitcherEventTap {
                 }
             }
             // Never swallow modifier transitions so macOS modifier key state remains consistent.
-            return Unmanaged.passUnretained(event)
+            return .passThrough
 
         case .keyDown:
             let rawKeyCode = event.getIntegerValueField(.keyboardEventKeycode)
             guard rawKeyCode >= 0 else {
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
             let keyCode = UInt32(rawKeyCode)
             let isAutoRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
@@ -175,9 +155,9 @@ public final class WindowSwitcherEventTap {
                     Task { @MainActor [weak self] in
                         self?.onTrigger?(reverse)
                     }
-                    return nil
+                    return .consume
                 }
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
 
             // Switcher HUD is currently open: handle trigger cycling, arrows, and quick actions.
@@ -188,18 +168,18 @@ public final class WindowSwitcherEventTap {
             )
             if triggerMatch.matched {
                 onKeyCommand?(triggerMatch.reverse ? .cyclePrevious : .cycleNext)
-                return nil
+                return .consume
             }
 
             // Allow bare Tab / Shift+Tab cycling when opened manually from the popover.
             if !confirmOnModifierRelease && keyCode == 48 {
                 if modifiers.isEmpty {
                     onKeyCommand?(.cycleNext)
-                    return nil
+                    return .consume
                 }
                 if modifiers == .shift {
                     onKeyCommand?(.cyclePrevious)
-                    return nil
+                    return .consume
                 }
             }
 
@@ -239,10 +219,10 @@ public final class WindowSwitcherEventTap {
             }
 
             // Swallow keystrokes while the HUD is open so background apps are not affected.
-            return nil
+            return .consume
 
         default:
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
     }
 
@@ -253,15 +233,5 @@ public final class WindowSwitcherEventTap {
         if flags.contains(.maskControl)   { result.insert(.control) }
         if flags.contains(.maskShift)     { result.insert(.shift) }
         return result
-    }
-
-    private nonisolated static let eventTapCallback: CGEventTapCallBack = { _, type, event, userInfo in
-        guard let userInfo else {
-            return Unmanaged.passUnretained(event)
-        }
-        let tap = Unmanaged<WindowSwitcherEventTap>.fromOpaque(userInfo).takeUnretainedValue()
-        return MainActor.assumeIsolated {
-            tap.handleEvent(type: type, event: event)
-        }
     }
 }

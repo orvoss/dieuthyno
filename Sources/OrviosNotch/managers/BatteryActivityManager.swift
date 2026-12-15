@@ -1,5 +1,7 @@
 import Foundation
 import IOKit.ps
+import OSLog
+import OrviosCore
 
 /// Manages and monitors battery status changes on the device
 /// - Note: This class uses the IOKit framework to monitor battery status
@@ -265,16 +267,16 @@ class BatteryActivityManager {
             return batteryInfo
             
         } catch BatteryError.powerSourceUnavailable {
-            print("⚠️ Error: Power source information unavailable")
+            OrviosLog.notch.error("Power source information unavailable")
             return defaultBatteryInfo
         } catch BatteryError.batteryInfoUnavailable(let reason) {
-            print("⚠️ Error: Battery information unavailable - \(reason)")
+            OrviosLog.notch.error("Battery information unavailable - \(reason, privacy: .public)")
             return defaultBatteryInfo
         } catch BatteryError.batteryParameterMissing(let parameter) {
-            print("⚠️ Error: Battery parameter missing - \(parameter)")
+            OrviosLog.notch.error("Battery parameter missing - \(parameter, privacy: .public)")
             return defaultBatteryInfo
         } catch {
-            print("⚠️ Error: Unexpected error getting battery info - \(error.localizedDescription)")
+            OrviosLog.notch.error("Unexpected error getting battery info - \(error.localizedDescription, privacy: .public)")
             return defaultBatteryInfo
         }
     }

@@ -9,6 +9,8 @@ import AppKit
 import Combine
 import Defaults
 import SwiftUI
+import OSLog
+import OrviosCore
 
 enum SneakContentType {
     case brightness
@@ -180,7 +182,7 @@ class BoringViewCoordinator: ObservableObject {
         guard let payload = notification.userInfo?.first?.value as? Data,
               let decodedData = try? decoder.decode(SharedSneakPeek.self, from: payload)
         else {
-            print("Failed to decode JSON data")
+            OrviosLog.notch.error("Failed to decode JSON data")
             return
         }
         let contentType =
@@ -199,7 +201,7 @@ class BoringViewCoordinator: ObservableObject {
         let value = CGFloat((formatter.number(from: decodedData.value) ?? 0.0).floatValue)
         let icon = decodedData.icon
 
-        print("Decoded: \(decodedData), Parsed value: \(value)")
+        OrviosLog.notch.debug("Decoded: \(String(describing: decodedData), privacy: .private), Parsed value: \(String(describing: value), privacy: .private)")
 
         toggleSneakPeek(status: decodedData.show, type: contentType, value: value, icon: icon)
     }

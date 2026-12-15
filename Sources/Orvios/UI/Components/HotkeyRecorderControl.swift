@@ -34,8 +34,16 @@ public struct HotkeyRecorderControl: View {
     let mode: Mode
     let placeholder: String
     let allowClear: Bool
+    /// `ShortcutRegistry` binding ID owned by this recorder's shortcut. When set, conflicts are
+    /// checked against every other binding. When `nil`, the saved shortcut is flagged once a second
+    /// binding shares it, and a freshly recorded shortcut is flagged against all existing bindings.
+    let excludingBindingID: String?
 
     @State private var recorderID = UUID()
+    /// Most recently recorded shortcut and the existing bindings it collided with at that moment.
+    /// The utility has not re-registered it yet, so the registry cannot show the clash on its own.
+    @State private var pendingCandidate: GlobalHotkey?
+    @State private var pendingConflictIDs: Set<String> = []
     @State private var isRecording: Bool = false
     @State private var cancelledByMouseDownAt: TimeInterval = 0
     @State private var keyMonitor: Any?
@@ -46,15 +54,58 @@ public struct HotkeyRecorderControl: View {
         shortcut: Binding<GlobalHotkey?>,
         mode: Mode = .globalShortcut,
         placeholder: String = "Record Shortcut",
-        allowClear: Bool = true
+        allowClear: Bool = true,
+        excludingBindingID: String? = nil
     ) {
         self._shortcut = shortcut
         self.mode = mode
         self.placeholder = placeholder
         self.allowClear = allowClear
+        self.excludingBindingID = excludingBindingID
     }
 
     public var body: some View {
+        VStack(alignment: .trailing, spacing: 3) {
+            recorderRow
+            if let conflictMessage {
+                Label(conflictMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color.orange)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Shortcut conflict. \(conflictMessage)")
+            }
+        }
+        .onDisappear {
+            stopRecording()
+        }
+    }
+
+    private var conflictMessage: String? {
+        guard let shortcut, !isRecording else { return nil }
+        let registry = ShortcutRegistry.shared
+
+        if let excludingBindingID {
+            return registry.conflictWarningMessage(for: shortcut, excluding: excludingBindingID)
+        }
+
+        let matches = registry.conflicts(for: shortcut)
+        let relevant: [ShortcutRegistry.BindingEntry]
+        if matches.count > 1 {
+            // The saved shortcut is registered by this control's owner and by at least one other binding.
+            relevant = matches
+        } else if pendingCandidate == shortcut {
+            // Just recorded: only report bindings that already held it before this owner registered it.
+            relevant = matches.filter { pendingConflictIDs.contains($0.id) }
+        } else {
+            relevant = []
+        }
+        guard !relevant.isEmpty else { return nil }
+        let descriptions = relevant.map { "\($0.ownerName) (\($0.actionName))" }
+        return "Conflicts with \(descriptions.joined(separator: ", "))."
+    }
+
+    private var recorderRow: some View {
         HStack(spacing: 6) {
             Button {
                 if isRecording {
@@ -93,9 +144,6 @@ public struct HotkeyRecorderControl: View {
                 .buttonStyle(.plain)
                 .help("Clear shortcut")
             }
-        }
-        .onDisappear {
-            stopRecording()
         }
     }
 
@@ -137,6 +185,16 @@ public struct HotkeyRecorderControl: View {
                 }
 
                 if isValid {
+                    // Warn immediately if any existing binding already uses the new shortcut.
+                    if candidate == shortcut {
+                        pendingCandidate = nil
+                        pendingConflictIDs = []
+                    } else {
+                        pendingCandidate = candidate
+                        pendingConflictIDs = Set(
+                            ShortcutRegistry.shared.conflicts(for: candidate, excluding: excludingBindingID).map(\.id)
+                        )
+                    }
                     shortcut = candidate
                     stopRecording()
                     return

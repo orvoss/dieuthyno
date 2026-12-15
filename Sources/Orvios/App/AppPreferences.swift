@@ -77,6 +77,7 @@ public final class AppPreferences {
     }
 
     private let defaults: UserDefaults
+    private let pinningStore: CodableDefaultsStore<MenuBarPinningState>
 
     public var menuBarIcon: MenuBarIconStyle {
         didSet {
@@ -111,9 +112,7 @@ public final class AppPreferences {
     public var pinningState: MenuBarPinningState {
         didSet {
             guard pinningState != oldValue else { return }
-            if let data = try? JSONEncoder().encode(pinningState) {
-                defaults.set(data, forKey: Keys.menuBarPinningState)
-            }
+            pinningStore.save(pinningState)
             onChanged?()
         }
     }
@@ -246,6 +245,11 @@ public final class AppPreferences {
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.pinningStore = CodableDefaultsStore<MenuBarPinningState>(
+            key: Keys.menuBarPinningState,
+            defaults: defaults,
+            category: "AppPreferences"
+        )
 
         if let rawIcon = defaults.string(forKey: Keys.menuBarIcon),
            let parsed = MenuBarIconStyle(rawValue: rawIcon) {
@@ -269,12 +273,9 @@ public final class AppPreferences {
             self.automaticallyCheckForUpdates = defaults.bool(forKey: Keys.automaticallyCheckForUpdates)
         }
 
-        if let pinningData = defaults.data(forKey: Keys.menuBarPinningState),
-           let decoded = try? JSONDecoder().decode(MenuBarPinningState.self, from: pinningData) {
-            self.pinningState = decoded.normalizedForPerUtilityToggles()
-        } else {
-            self.pinningState = MenuBarPinningState()
-        }
+        self.pinningState = pinningStore
+            .load(default: MenuBarPinningState())
+            .normalizedForPerUtilityToggles()
 
         self.hideMenuBarIconWhenBoringNotchRunning = defaults.bool(
             forKey: Keys.hideMenuBarIconWhenBoringNotchRunning

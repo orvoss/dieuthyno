@@ -8,6 +8,8 @@
 import Defaults
 import EventKit
 import SwiftUI
+import OSLog
+import OrviosCore
 
 // MARK: - CalendarManager
 
@@ -102,7 +104,7 @@ class CalendarManager: ObservableObject {
     func checkCalendarAuthorization() async {
         let status = EKEventStore.authorizationStatus(for: .event)
         DispatchQueue.main.async {
-            print("📅 Current calendar authorization status: \(status)")
+            OrviosLog.notch.debug("Current calendar authorization status: \(String(describing: status), privacy: .public)")
             self.calendarAuthorizationStatus = status
         }
 
@@ -132,14 +134,14 @@ class CalendarManager: ObservableObject {
         case .writeOnly:
             NSLog("Write only")
         @unknown default:
-            print("Unknown authorization status")
+            OrviosLog.notch.warning("Unknown authorization status")
         }
     }
     
     func checkReminderAuthorization() async {
         let status = EKEventStore.authorizationStatus(for: .reminder)
         DispatchQueue.main.async {
-            print("📅 Current reminder authorization status: \(status)")
+            OrviosLog.notch.debug("Current reminder authorization status: \(String(describing: status), privacy: .public)")
             self.reminderAuthorizationStatus = status
         }
 
@@ -161,7 +163,7 @@ class CalendarManager: ObservableObject {
         case .writeOnly:
             NSLog("Write only")
         @unknown default:
-            print("Unknown authorization status")
+            OrviosLog.notch.warning("Unknown authorization status")
         }
     }
         

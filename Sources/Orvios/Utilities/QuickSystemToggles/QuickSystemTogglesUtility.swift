@@ -25,7 +25,7 @@ public final class QuickSystemTogglesUtility: OrviosUtility {
 
     public var onStateChange: (() -> Void)?
     @ObservationIgnored
-    public var onActionPerformed: ((_ title: String, _ subtitle: String?, _ symbolName: String) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public let permissionManager: AccessibilityPermissionManager
 
@@ -50,7 +50,7 @@ public final class QuickSystemTogglesUtility: OrviosUtility {
     public private(set) var lastErrorMessage: String?
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configStore: CodableDefaultsStore<QuickSystemTogglesConfiguration>
     @ObservationIgnored
     private let eventTap: HoldCmdQEventTap
     @ObservationIgnored
@@ -115,8 +115,13 @@ public final class QuickSystemTogglesUtility: OrviosUtility {
         defaults: UserDefaults = .standard
     ) {
         self.permissionManager = permissionManager
-        self.defaults = defaults
-        let loaded = Self.loadConfiguration(from: defaults)
+        let configStore = CodableDefaultsStore<QuickSystemTogglesConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "QuickSystemToggles"
+        )
+        self.configStore = configStore
+        let loaded = configStore.load(default: QuickSystemTogglesConfiguration())
         self.configuration = loaded
         self.eventTap = HoldCmdQEventTap(configuration: loaded)
 
@@ -219,11 +224,24 @@ public final class QuickSystemTogglesUtility: OrviosUtility {
 
     // MARK: - Toggles & Actions
 
+    private func emitActionHUD(_ title: String, _ subtitle: String?, _ symbolName: String) {
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: title,
+                subtitle: subtitle ?? "",
+                symbolName: symbolName,
+                accent: .blue,
+                duration: 1.8
+            )
+        )
+    }
+
     public func setHoldCmdQEnabled(_ enabled: Bool) {
         guard configuration.holdCmdQEnabled != enabled else { return }
         lastErrorMessage = nil
         configuration.holdCmdQEnabled = enabled
-        onActionPerformed?(
+        emitActionHUD(
             "Hold ⌘Q",
             enabled ? "Enabled (\(formattedHoldDuration))" : "Disabled",
             QuickSystemToggleItem.holdCmdQ.symbolName
@@ -238,7 +256,7 @@ public final class QuickSystemTogglesUtility: OrviosUtility {
             guard !Task.isCancelled, let self else { return }
             self.isDesktopIconsHidden = SystemToggleExecutor.isDesktopIconsHidden()
             if ok {
-                self.onActionPerformed?(
+                self.emitActionHUD(
                     "Desktop Icons",
                     hidden ? "Hidden" : "Visible",
                     hidden ? "eye.slash" : "eye"
@@ -258,7 +276,7 @@ public final class QuickSystemTogglesUtility: OrviosUtility {
             guard !Task.isCancelled, let self else { return }
             self.isShowingHiddenFiles = SystemToggleExecutor.isShowingHiddenFiles()
             if ok {
-                self.onActionPerformed?(
+                self.emitActionHUD(
                     "Hidden Files",
                     show ? "Shown in Finder" : "Hidden in Finder",
                     QuickSystemToggleItem.showHiddenFiles.symbolName
@@ -278,7 +296,7 @@ public final class QuickSystemTogglesUtility: OrviosUtility {
             guard !Task.isCancelled, let self else { return }
             if ok {
                 self.isDarkModeEnabled = enabled
-                self.onActionPerformed?(
+                self.emitActionHUD(
                     "Appearance",
                     enabled ? "Dark Mode" : "Light Mode",
                     enabled ? "moon.fill" : "sun.max.fill"
@@ -300,7 +318,7 @@ public final class QuickSystemTogglesUtility: OrviosUtility {
             let ok = await SystemToggleExecutor.sleepDisplay()
             guard !Task.isCancelled, let self else { return }
             if ok {
-                self.onActionPerformed?(
+                self.emitActionHUD(
                     "Sleep Display",
                     "Putting display to sleep",
                     QuickSystemToggleItem.sleepDisplay.symbolName
@@ -320,7 +338,7 @@ public final class QuickSystemTogglesUtility: OrviosUtility {
             let ok = await SystemToggleExecutor.lockScreen()
             guard !Task.isCancelled, let self else { return }
             if ok {
-                self.onActionPerformed?(
+                self.emitActionHUD(
                     "Lock Screen",
                     nil,
                     QuickSystemToggleItem.lockScreen.symbolName
@@ -458,17 +476,6 @@ public final class QuickSystemTogglesUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> QuickSystemTogglesConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(QuickSystemTogglesConfiguration.self, from: data)
-        else {
-            return QuickSystemTogglesConfiguration()
-        }
-        return decoded
+        configStore.save(configuration)
     }
 }

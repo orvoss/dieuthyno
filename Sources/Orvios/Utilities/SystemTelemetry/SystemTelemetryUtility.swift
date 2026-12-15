@@ -48,7 +48,7 @@ public final class SystemTelemetryUtility: OrviosUtility {
     }
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configurationStore: CodableDefaultsStore<SystemTelemetryConfiguration>
     @ObservationIgnored
     private let sampler: SystemTelemetrySampler
     @ObservationIgnored
@@ -109,9 +109,14 @@ public final class SystemTelemetryUtility: OrviosUtility {
         defaults: UserDefaults = .standard,
         sampler: SystemTelemetrySampler? = nil
     ) {
-        self.defaults = defaults
+        let configurationStore = CodableDefaultsStore<SystemTelemetryConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "SystemTelemetry"
+        )
+        self.configurationStore = configurationStore
         self.sampler = sampler ?? SystemTelemetrySampler()
-        let loaded = Self.loadConfiguration(from: defaults)
+        let loaded = configurationStore.load(default: SystemTelemetryConfiguration())
         self.configuration = loaded
         self.powerHistory = TelemetryRingBuffer<Double>(capacity: loaded.historyCapacity)
         self.cpuHistory = TelemetryRingBuffer<Double>(capacity: loaded.historyCapacity)
@@ -462,17 +467,6 @@ public final class SystemTelemetryUtility: OrviosUtility {
     // MARK: - Persistence
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> SystemTelemetryConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(SystemTelemetryConfiguration.self, from: data)
-        else {
-            return SystemTelemetryConfiguration()
-        }
-        return decoded
+        configurationStore.save(configuration)
     }
 }

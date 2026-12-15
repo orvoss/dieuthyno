@@ -17,7 +17,7 @@ public final class CaptureToastController {
     private static let fadeInDuration: TimeInterval = 0.14
     private static let fadeOutDuration: TimeInterval = 0.24
 
-    private var panel: NSPanel?
+    private var panel: FloatingOverlayPanel?
     private var hostingView: NSHostingView<CaptureToastView>?
     private nonisolated(unsafe) var dismissTask: Task<Void, Never>?
 
@@ -52,28 +52,15 @@ public final class CaptureToastController {
         )
         hosting.frame = NSRect(origin: .zero, size: size)
 
-        toastPanel.setFrame(frameForToast(size: size), display: true)
-        toastPanel.alphaValue = 0
-        toastPanel.orderFrontRegardless()
-
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.fadeInDuration
-            toastPanel.animator().alphaValue = 1
-        }
+        toastPanel.positionOnActiveScreen(size: size, placement: .topCenter(offsetFromTop: 16))
+        toastPanel.showAnimated(duration: Self.fadeInDuration)
 
         dismissTask = Task { @MainActor [weak self, weak toastPanel] in
             try? await Task.sleep(for: .milliseconds(Self.displayDurationMilliseconds))
             guard !Task.isCancelled, let self, let toastPanel, self.panel === toastPanel else {
                 return
             }
-
-            await NSAnimationContext.runAnimationGroup { context in
-                context.duration = Self.fadeOutDuration
-                toastPanel.animator().alphaValue = 0
-            }
-
-            guard !Task.isCancelled, self.panel === toastPanel else { return }
-            toastPanel.orderOut(nil)
+            toastPanel.hideAnimated(duration: Self.fadeOutDuration)
         }
     }
 
@@ -85,40 +72,14 @@ public final class CaptureToastController {
 
     // MARK: - Private
 
-    private func ensurePanel() -> NSPanel {
+    private func ensurePanel() -> FloatingOverlayPanel {
         if let existing = panel {
             return existing
         }
 
-        let created = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 220, height: 48),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        created.isFloatingPanel = true
-        created.level = .statusBar
-        created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        created.isOpaque = false
-        created.backgroundColor = .clear
-        created.hasShadow = true
-        created.ignoresMouseEvents = true
-        created.hidesOnDeactivate = false
-        created.isReleasedWhenClosed = false
+        let created = FloatingOverlayPanel(level: .statusBar, ignoresMouseEvents: true)
         panel = created
         return created
-    }
-
-    private func frameForToast(size: NSSize) -> NSRect {
-        let mouseLocation = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(mouseLocation, $0.frame, false) }
-            ?? NSScreen.main
-            ?? NSScreen.screens.first
-        let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-
-        let originX = (visibleFrame.midX - size.width / 2).rounded()
-        let originY = (visibleFrame.maxY - size.height - 16).rounded()
-        return NSRect(x: originX, y: originY, width: size.width, height: size.height)
     }
 }
 

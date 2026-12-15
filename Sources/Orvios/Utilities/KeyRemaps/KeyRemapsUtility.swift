@@ -20,7 +20,7 @@ public final class KeyRemapsUtility: OrviosUtility {
 
     public var onStateChange: (() -> Void)?
     @ObservationIgnored
-    public var onHotkeyToggled: ((Bool) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public let permissionManager: AccessibilityPermissionManager
 
@@ -41,7 +41,7 @@ public final class KeyRemapsUtility: OrviosUtility {
     public private(set) var hotkeyRegistrationFailed: Bool = false
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configurationStore: CodableDefaultsStore<KeyRemapsConfiguration>
     @ObservationIgnored
     private let driver: HIDKeyRemapDriver
     @ObservationIgnored
@@ -146,8 +146,13 @@ public final class KeyRemapsUtility: OrviosUtility {
         defaults: UserDefaults = .standard
     ) {
         self.permissionManager = permissionManager
-        self.defaults = defaults
-        let loaded = Self.loadConfiguration(from: defaults)
+        let configurationStore = CodableDefaultsStore<KeyRemapsConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "KeyRemaps"
+        )
+        self.configurationStore = configurationStore
+        let loaded = configurationStore.load(default: KeyRemapsConfiguration())
         self.configuration = loaded
         self.driver = HIDKeyRemapDriver(defaults: defaults)
         self.activeBackend = driver.preferredBackend
@@ -179,7 +184,14 @@ public final class KeyRemapsUtility: OrviosUtility {
         self.hotkeyManager.onHotKeyPressed = { [weak self] in
             guard let self else { return }
             self.isEnabled.toggle()
-            self.onHotkeyToggled?(self.isEnabled)
+            self.onHUDEvent?(
+                OrviosBridgePolicy.hudEventForUtilityToggle(
+                    utilityID: self.id,
+                    name: self.descriptor.name,
+                    symbolName: self.descriptor.symbolName,
+                    isEnabled: self.isEnabled
+                )
+            )
         }
     }
 
@@ -594,18 +606,7 @@ public final class KeyRemapsUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> KeyRemapsConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(KeyRemapsConfiguration.self, from: data)
-        else {
-            return KeyRemapsConfiguration()
-        }
-        return decoded
+        configurationStore.save(configuration)
     }
 }
 

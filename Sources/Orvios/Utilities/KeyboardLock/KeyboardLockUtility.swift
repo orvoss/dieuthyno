@@ -25,9 +25,9 @@ public final class KeyboardLockUtility: OrviosUtility {
     public let requiresAccessibilityPermission = true
     public var onStateChange: (() -> Void)?
 
-    /// Invoked whenever keyboard lock engages or disengages (`(isLocked, detailMessage)`).
+    /// Emits a closed-notch HUD event whenever keyboard lock engages or disengages.
     @ObservationIgnored
-    public var onLockStateChanged: ((Bool, String?) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public let permissionManager: AccessibilityPermissionManager
 
@@ -48,7 +48,7 @@ public final class KeyboardLockUtility: OrviosUtility {
     public private(set) var hardwareSnapshot: KeyboardHardwareSnapshot
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configurationStore: CodableDefaultsStore<KeyboardLockConfiguration>
     @ObservationIgnored
     private let eventTap = KeyboardLockEventTap()
     @ObservationIgnored
@@ -119,6 +119,10 @@ public final class KeyboardLockUtility: OrviosUtility {
         return "Ready · Manual unlock"
     }
 
+    public var directActionLabel: String? {
+        isEnabled ? (isLocked ? "Unlock" : "Lock") : nil
+    }
+
     // MARK: - Lifecycle
 
     public init(
@@ -126,8 +130,13 @@ public final class KeyboardLockUtility: OrviosUtility {
         defaults: UserDefaults = .standard
     ) {
         self.permissionManager = permissionManager
-        self.defaults = defaults
-        self.configuration = Self.loadConfiguration(from: defaults)
+        let configurationStore = CodableDefaultsStore<KeyboardLockConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "KeyboardLock"
+        )
+        self.configurationStore = configurationStore
+        self.configuration = configurationStore.load(default: KeyboardLockConfiguration())
         self.hardwareSnapshot = BuiltInKeyboardDetector.snapshot()
 
         self.hudController.onUnlockRequested = { [weak self] in
@@ -283,7 +292,7 @@ public final class KeyboardLockUtility: OrviosUtility {
         } else {
             detail = configuration.lockScope == .builtInOnly ? "Built-in keyboard blocked" : "All keyboards blocked"
         }
-        onLockStateChanged?(true, detail)
+        emitLockStateHUD(detail: detail)
     }
 
     public func unlockKeyboard(reason: KeyboardUnlockReason = .manual) {
@@ -307,7 +316,7 @@ public final class KeyboardLockUtility: OrviosUtility {
                 userInfo: ["isLocked": false]
             )
             onStateChange?()
-            onLockStateChanged?(false, reason.displayMessage)
+            emitLockStateHUD(detail: reason.displayMessage)
         }
     }
 
@@ -474,7 +483,7 @@ public final class KeyboardLockUtility: OrviosUtility {
                 userInfo: ["isLocked": false]
             )
             onStateChange?()
-            onLockStateChanged?(false, KeyboardUnlockReason.autoUnlockTimer.displayMessage)
+            emitLockStateHUD(detail: KeyboardUnlockReason.autoUnlockTimer.displayMessage)
 
         case .locked(let remaining, _):
             remainingSeconds = remaining
@@ -572,17 +581,19 @@ public final class KeyboardLockUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
+        configurationStore.save(configuration)
     }
 
-    private static func loadConfiguration(from defaults: UserDefaults) -> KeyboardLockConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(KeyboardLockConfiguration.self, from: data)
-        else {
-            return KeyboardLockConfiguration()
-        }
-        return decoded
+    private func emitLockStateHUD(detail: String?) {
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: isLocked ? "Keyboard Locked" : "Keyboard Unlocked",
+                subtitle: detail ?? statusLine,
+                symbolName: isLocked ? "lock.fill" : "lock.open.fill",
+                accent: isLocked ? .orange : .green,
+                duration: 2.2
+            )
+        )
     }
 }

@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 import Foundation
 import Observation
 import OrviosCore
@@ -22,7 +21,7 @@ public final class MenuBarHiderUtility: OrviosUtility {
     public let requiresAccessibilityPermission = false
     public var onStateChange: (() -> Void)?
     @ObservationIgnored
-    public var onStateToggled: ((MenuBarRevealState) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
     @ObservationIgnored
     public var onOpenSettingsRequested: (() -> Void)? {
         didSet {
@@ -45,6 +44,8 @@ public final class MenuBarHiderUtility: OrviosUtility {
 
     @ObservationIgnored
     private let defaults: UserDefaults
+    @ObservationIgnored
+    private let configurationStore: CodableDefaultsStore<MenuBarHiderConfiguration>
     @ObservationIgnored
     private let hotkeyManager = GlobalHotkeyManager()
     @ObservationIgnored
@@ -84,10 +85,20 @@ public final class MenuBarHiderUtility: OrviosUtility {
         }
     }
 
+    public var directActionLabel: String? {
+        isEnabled ? (revealState.isExpanded ? "Hide" : "Show") : nil
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.configuration = Self.loadConfiguration(from: defaults)
-        self.hasScreenRecordingPermission = CGPreflightScreenCaptureAccess()
+        let configurationStore = CodableDefaultsStore<MenuBarHiderConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "MenuBarHider"
+        )
+        self.configurationStore = configurationStore
+        self.configuration = configurationStore.load(default: MenuBarHiderConfiguration())
+        self.hasScreenRecordingPermission = ScreenRecordingPermissionManager.shared.refresh()
 
         self.hotkeyManager.onHotKeyPressed = { [weak self] in
             self?.toggleHiddenIcons()
@@ -151,11 +162,15 @@ public final class MenuBarHiderUtility: OrviosUtility {
     }
 
     public func refreshPermissions() {
-        let granted = CGPreflightScreenCaptureAccess()
+        let granted = ScreenRecordingPermissionManager.shared.refresh()
         if granted != hasScreenRecordingPermission {
             hasScreenRecordingPermission = granted
             onStateChange?()
         }
+    }
+
+    public func performBridgeDirectAction() {
+        toggleHiddenIcons()
     }
 
     public func makePopoverView(openSettings: @escaping () -> Void) -> AnyView {
@@ -193,8 +208,7 @@ public final class MenuBarHiderUtility: OrviosUtility {
     }
 
     public func requestScreenRecordingPermission() {
-        let granted = CGRequestScreenCaptureAccess()
-        hasScreenRecordingPermission = granted || CGPreflightScreenCaptureAccess()
+        hasScreenRecordingPermission = ScreenRecordingPermissionManager.shared.requestAccess()
         if !hasScreenRecordingPermission {
             openScreenRecordingSettings()
         }
@@ -202,10 +216,7 @@ public final class MenuBarHiderUtility: OrviosUtility {
     }
 
     public func openScreenRecordingSettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") else {
-            return
-        }
-        NSWorkspace.shared.open(url)
+        ScreenRecordingPermissionManager.shared.openSystemSettings()
     }
 
     // MARK: - Private
@@ -265,7 +276,7 @@ public final class MenuBarHiderUtility: OrviosUtility {
         if !newValue.useFloatingBarForNotch {
             floatingBarController.dismiss()
         } else if !oldValue.useFloatingBarForNotch {
-            hasScreenRecordingPermission = CGPreflightScreenCaptureAccess()
+            hasScreenRecordingPermission = ScreenRecordingPermissionManager.shared.refresh()
         }
 
         let shouldRefreshFloatingBar = newValue.isEnabled != oldValue.isEnabled
@@ -330,7 +341,7 @@ public final class MenuBarHiderUtility: OrviosUtility {
 
             if revealState.isExpanded && configuration.useFloatingBarForNotch {
                 if shouldRefreshFloatingBar {
-                    let granted = CGPreflightScreenCaptureAccess()
+                    let granted = ScreenRecordingPermissionManager.shared.refresh()
                     hasScreenRecordingPermission = granted
                     if granted {
                         floatingBarController.showMenuBarPreview(
@@ -347,8 +358,30 @@ public final class MenuBarHiderUtility: OrviosUtility {
 
         onStateChange?()
         if notifyToggle {
-            onStateToggled?(revealState)
+            emitStateToggledHUD(revealState)
         }
+    }
+
+    private func emitStateToggledHUD(_ state: MenuBarRevealState) {
+        let title: String
+        switch state {
+        case .collapsed:
+            title = "Menu Bar Icons Hidden"
+        case .expandedHidden:
+            title = "Hidden Icons Shown"
+        case .expandedAll:
+            title = "All Menu Bar Icons Shown"
+        }
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: title,
+                subtitle: statusLine,
+                symbolName: descriptor.symbolName,
+                accent: state.isExpanded ? .blue : .gray,
+                duration: 1.6
+            )
+        )
     }
 
     private func syncOpenSettingsHandler() {
@@ -372,17 +405,6 @@ public final class MenuBarHiderUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> MenuBarHiderConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(MenuBarHiderConfiguration.self, from: data)
-        else {
-            return MenuBarHiderConfiguration()
-        }
-        return decoded
+        configurationStore.save(configuration)
     }
 }

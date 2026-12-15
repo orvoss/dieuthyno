@@ -23,7 +23,7 @@ public final class USBCableUtility: OrviosUtility {
     public var onStateChange: (() -> Void)?
 
     @ObservationIgnored
-    public var onFaultDetected: ((_ portName: String, _ message: String) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public var configuration: USBCableConfiguration {
         didSet {
@@ -53,7 +53,7 @@ public final class USBCableUtility: OrviosUtility {
     }
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configurationStore: CodableDefaultsStore<USBCableConfiguration>
     @ObservationIgnored
     private let reader: USBCableHardwareReader
     @ObservationIgnored
@@ -166,13 +166,26 @@ public final class USBCableUtility: OrviosUtility {
         return USBCableDiagnostics.statusLine(for: latestSnapshot)
     }
 
+    public var isBusy: Bool {
+        isRefreshing
+    }
+
+    public var directActionLabel: String? {
+        isEnabled ? "Refresh" : nil
+    }
+
     public init(
         defaults: UserDefaults = .standard,
         reader: USBCableHardwareReader? = nil
     ) {
-        self.defaults = defaults
+        let configurationStore = CodableDefaultsStore<USBCableConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "USBCable"
+        )
+        self.configurationStore = configurationStore
         self.reader = reader ?? USBCableHardwareReader()
-        self.configuration = Self.loadConfiguration(from: defaults)
+        self.configuration = configurationStore.load(default: USBCableConfiguration())
         self.powerHistory = TelemetryRingBuffer<Double>(capacity: USBCableConfiguration.defaultHistoryCapacity)
     }
 
@@ -436,12 +449,12 @@ public final class USBCableUtility: OrviosUtility {
                configuration.notifyOnFaults,
                let prev = previousOvercurrent,
                port.overcurrentCount > prev {
-                onFaultDetected?(port.displayName, "Overcurrent fault detected on \(port.displayName).")
+                emitFaultHUD(portName: port.displayName, detail: "Overcurrent fault detected on \(port.displayName).")
             }
 
             if port.isConnected && port.isLiquidDetected {
                 if hadPriorSnapshot && configuration.notifyOnFaults && !observedLiquidPorts.contains(port.id) {
-                    onFaultDetected?(port.displayName, "Liquid detected in \(port.displayName).")
+                    emitFaultHUD(portName: port.displayName, detail: "Liquid detected in \(port.displayName).")
                 }
                 observedLiquidPorts.insert(port.id)
             } else {
@@ -608,17 +621,19 @@ public final class USBCableUtility: OrviosUtility {
     // MARK: - Persistence
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
+        configurationStore.save(configuration)
     }
 
-    private static func loadConfiguration(from defaults: UserDefaults) -> USBCableConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(USBCableConfiguration.self, from: data)
-        else {
-            return USBCableConfiguration()
-        }
-        return decoded
+    private func emitFaultHUD(portName: String, detail: String) {
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: "\(portName) Fault",
+                subtitle: detail,
+                symbolName: "exclamationmark.triangle.fill",
+                accent: .orange,
+                duration: 3.0
+            )
+        )
     }
 }

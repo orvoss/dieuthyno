@@ -22,7 +22,7 @@ public final class ScreenCaptureToolsUtility: OrviosUtility {
     public var onStateChange: (() -> Void)?
 
     @ObservationIgnored
-    public var onClipboardCopied: ((_ title: String, _ subtitle: String?, _ symbolName: String) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public var configuration: ScreenCaptureToolsConfiguration {
         didSet {
@@ -78,7 +78,9 @@ public final class ScreenCaptureToolsUtility: OrviosUtility {
     private var colorHistoryStore: ColorHistoryStore
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configurationStore: CodableDefaultsStore<ScreenCaptureToolsConfiguration>
+    @ObservationIgnored
+    private let colorHistoryPersistence: CodableDefaultsStore<ColorHistoryStore>
     @ObservationIgnored
     private let ocrHotkeyManager = GlobalHotkeyManager()
     @ObservationIgnored
@@ -129,14 +131,35 @@ public final class ScreenCaptureToolsUtility: OrviosUtility {
         return "Ready · Offline OCR & eyedropper"
     }
 
+    public var directActionLabel: String? {
+        isEnabled ? "OCR" : nil
+    }
+
+    public var isBusy: Bool {
+        isCapturing
+    }
+
     public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        let loadedConfig = Self.loadConfiguration(from: defaults)
-        self.configuration = loadedConfig
-        self.colorHistoryStore = Self.loadColorHistory(
-            from: defaults,
-            maxCount: loadedConfig.maxColorHistoryCount
+        let configurationStore = CodableDefaultsStore<ScreenCaptureToolsConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "ScreenCaptureTools"
         )
+        let colorHistoryPersistence = CodableDefaultsStore<ColorHistoryStore>(
+            key: Self.colorHistoryStorageKey,
+            defaults: defaults,
+            category: "ScreenCaptureTools"
+        )
+        self.configurationStore = configurationStore
+        self.colorHistoryPersistence = colorHistoryPersistence
+
+        let loadedConfig = configurationStore.load(default: ScreenCaptureToolsConfiguration())
+        self.configuration = loadedConfig
+        var loadedHistory = colorHistoryPersistence.load(
+            default: ColorHistoryStore(maxCount: loadedConfig.maxColorHistoryCount)
+        )
+        loadedHistory.maxCount = loadedConfig.maxColorHistoryCount
+        self.colorHistoryStore = loadedHistory
         self.hasScreenRecordingPermission = ScreenOCRService.hasScreenRecordingPermission
 
         self.ocrHotkeyManager.onHotKeyPressed = { [weak self] in
@@ -180,6 +203,10 @@ public final class ScreenCaptureToolsUtility: OrviosUtility {
             }
             onStateChange?()
         }
+    }
+
+    public func performBridgeDirectAction() {
+        triggerRegionOCR()
     }
 
     public func makePopoverView(openSettings: @escaping () -> Void) -> AnyView {
@@ -303,7 +330,7 @@ public final class ScreenCaptureToolsUtility: OrviosUtility {
     }
 
     /// Formats `color` (using `format` or the configured output format), copies it to the clipboard,
-    /// displays the confirmation HUD when enabled, and fires `onClipboardCopied`.
+    /// displays the confirmation HUD when enabled, and emits a bridge HUD event.
     public func copyColor(_ color: PickedColor, format: ColorOutputFormat? = nil) {
         let activeFormat = format ?? configuration.colorOutputFormat
         let formatted = color.formatted(as: activeFormat)
@@ -314,7 +341,7 @@ public final class ScreenCaptureToolsUtility: OrviosUtility {
                 .color(color, formattedValue: formatted, formatLabel: activeFormat.shortLabel)
             )
         }
-        onClipboardCopied?("Color Copied", formatted, "eyedropper")
+        emitClipboardCopiedHUD(title: "Color Copied", subtitle: formatted, symbolName: "eyedropper")
     }
 
     /// Copies the most recently recognized OCR text back to the clipboard.
@@ -333,7 +360,7 @@ public final class ScreenCaptureToolsUtility: OrviosUtility {
                 )
             )
         }
-        onClipboardCopied?("Text Copied", snippet, "text.viewfinder")
+        emitClipboardCopiedHUD(title: "Text Copied", subtitle: snippet, symbolName: "text.viewfinder")
     }
 
     public func clearColorHistory() {
@@ -433,7 +460,7 @@ public final class ScreenCaptureToolsUtility: OrviosUtility {
                         )
                     )
                 }
-                self.onClipboardCopied?("Text Copied", snippet, "text.viewfinder")
+                self.emitClipboardCopiedHUD(title: "Text Copied", subtitle: snippet, symbolName: "text.viewfinder")
             } catch {
                 guard !Task.isCancelled,
                       self.configuration.isEnabled,
@@ -498,34 +525,24 @@ public final class ScreenCaptureToolsUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
+        configurationStore.save(configuration)
     }
 
     private func persistColorHistory() {
-        if let data = try? JSONEncoder().encode(colorHistoryStore) {
-            defaults.set(data, forKey: Self.colorHistoryStorageKey)
-        }
+        colorHistoryPersistence.save(colorHistoryStore)
     }
 
-    private static func loadConfiguration(from defaults: UserDefaults) -> ScreenCaptureToolsConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(ScreenCaptureToolsConfiguration.self, from: data)
-        else {
-            return ScreenCaptureToolsConfiguration()
-        }
-        return decoded
-    }
-
-    private static func loadColorHistory(from defaults: UserDefaults, maxCount: Int) -> ColorHistoryStore {
-        guard let data = defaults.data(forKey: colorHistoryStorageKey),
-              var decoded = try? JSONDecoder().decode(ColorHistoryStore.self, from: data)
-        else {
-            return ColorHistoryStore(maxCount: maxCount)
-        }
-        decoded.maxCount = maxCount
-        return decoded
+    private func emitClipboardCopiedHUD(title: String, subtitle: String?, symbolName: String) {
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: title,
+                subtitle: subtitle ?? "",
+                symbolName: symbolName,
+                accent: .green,
+                duration: 1.8
+            )
+        )
     }
 
     private static func previewSnippet(for text: String) -> String {

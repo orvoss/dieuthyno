@@ -21,9 +21,7 @@ public final class AudioControlUtility: OrviosUtility {
     public let requiresAccessibilityPermission = false
     public var onStateChange: (() -> Void)?
     @ObservationIgnored
-    public var onMicMuteToggled: ((Bool) -> Void)?
-    @ObservationIgnored
-    public var onBluetoothHijackBlocked: ((String) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public var configuration: AudioControlConfiguration {
         didSet {
@@ -61,7 +59,7 @@ public final class AudioControlUtility: OrviosUtility {
     public private(set) var hotkeyRegistrationFailed: Bool = false
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configStore: CodableDefaultsStore<AudioControlConfiguration>
     @ObservationIgnored
     private let audioController = CoreAudioController()
     @ObservationIgnored
@@ -133,8 +131,13 @@ public final class AudioControlUtility: OrviosUtility {
     }
 
     public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        self.configuration = Self.loadConfiguration(from: defaults)
+        let configStore = CodableDefaultsStore<AudioControlConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "AudioControl"
+        )
+        self.configStore = configStore
+        self.configuration = configStore.load(default: AudioControlConfiguration())
 
         self.audioController.onDevicesChanged = { [weak self] in
             self?.handleAudioEnvironmentChange(checkOutputUnplug: true)
@@ -228,7 +231,7 @@ public final class AudioControlUtility: OrviosUtility {
         if audioController.setInputMuted(targetMute, deviceID: inputID, uid: uid) {
             isMicMuted = targetMute
             if notifyHUD {
-                onMicMuteToggled?(targetMute)
+                emitMicMuteHUD(isMuted: targetMute)
             }
             onStateChange?()
         }
@@ -346,8 +349,34 @@ public final class AudioControlUtility: OrviosUtility {
             }
             lastGuardNotice = reason
             refreshMicMuteState(notify: false)
-            onBluetoothHijackBlocked?(reason)
+            emitBluetoothHijackBlockedHUD(reason: reason)
         }
+    }
+
+    private func emitMicMuteHUD(isMuted: Bool) {
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: isMuted ? "Microphone Muted" : "Microphone Live",
+                subtitle: activeInputDevice?.name ?? "Default Input",
+                symbolName: isMuted ? "mic.slash.fill" : "mic.fill",
+                accent: isMuted ? .orange : .green,
+                duration: 2.0
+            )
+        )
+    }
+
+    private func emitBluetoothHijackBlockedHUD(reason: String) {
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: "Bluetooth Mic Blocked",
+                subtitle: reason,
+                symbolName: "lock.shield.fill",
+                accent: .blue,
+                duration: 2.4
+            )
+        )
     }
 
     private func refreshMicMuteState(notify: Bool) {
@@ -395,17 +424,6 @@ public final class AudioControlUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> AudioControlConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(AudioControlConfiguration.self, from: data)
-        else {
-            return AudioControlConfiguration()
-        }
-        return decoded
+        configStore.save(configuration)
     }
 }

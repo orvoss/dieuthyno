@@ -23,9 +23,7 @@ public final class SpeedtestUtility: OrviosUtility {
     public let requiresAccessibilityPermission = false
     public var onStateChange: (() -> Void)?
     @ObservationIgnored
-    public var onHotkeyTriggered: ((Bool) -> Void)?
-    @ObservationIgnored
-    public var onTestCompleted: ((String, Double?) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public var configuration: SpeedtestConfiguration {
         didSet {
@@ -47,7 +45,9 @@ public final class SpeedtestUtility: OrviosUtility {
     public private(set) var hotkeyRegistrationFailed: Bool = false
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configStore: CodableDefaultsStore<SpeedtestConfiguration>
+    @ObservationIgnored
+    private let historyStore: CodableDefaultsStore<SpeedtestHistory>
     @ObservationIgnored
     private let runner = SpeedtestRunner()
     @ObservationIgnored
@@ -88,6 +88,12 @@ public final class SpeedtestUtility: OrviosUtility {
         }
     }
 
+    public var directActionLabel: String? {
+        isEnabled ? (isRunning ? "Stop" : "Run") : nil
+    }
+
+    public var isBusy: Bool { isRunning }
+
     public var statusLine: String {
         guard configuration.isEnabled else {
             return "Speedtest off"
@@ -110,9 +116,20 @@ public final class SpeedtestUtility: OrviosUtility {
     }
 
     public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        self.configuration = Self.loadConfiguration(from: defaults)
-        self.history = Self.loadHistory(from: defaults)
+        let configStore = CodableDefaultsStore<SpeedtestConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "Speedtest"
+        )
+        let historyStore = CodableDefaultsStore<SpeedtestHistory>(
+            key: Self.historyStorageKey,
+            defaults: defaults,
+            category: "Speedtest"
+        )
+        self.configStore = configStore
+        self.historyStore = historyStore
+        self.configuration = configStore.load(default: SpeedtestConfiguration())
+        self.history = historyStore.load(default: SpeedtestHistory())
 
         self.hotkeyManager.onHotKeyPressed = { [weak self] in
             guard let self else { return }
@@ -120,7 +137,7 @@ public final class SpeedtestUtility: OrviosUtility {
             self.performDirectAction()
             let isNowRunning = self.isRunning
             if isNowRunning != wasRunning {
-                self.onHotkeyTriggered?(isNowRunning)
+                self.onHUDEvent?(OrviosBridgePolicy.hudEventForSpeedtestState(isRunning: isNowRunning))
             }
         }
     }
@@ -231,7 +248,12 @@ public final class SpeedtestUtility: OrviosUtility {
             history.add(result)
             persistHistory()
             let readout = configuration.unit.compactReadout(bitsPerSecond: result.downloadBitsPerSecond)
-            onTestCompleted?(readout, result.latencyMilliseconds)
+            onHUDEvent?(
+                OrviosBridgePolicy.hudEventForSpeedtestComplete(
+                    speedText: readout,
+                    latencyMs: result.latencyMilliseconds
+                )
+            )
             notifyStateChange()
         case .idle, .failed:
             liveLatencyMilliseconds = nil
@@ -257,32 +279,10 @@ public final class SpeedtestUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
+        configStore.save(configuration)
     }
 
     private func persistHistory() {
-        if let data = try? JSONEncoder().encode(history) {
-            defaults.set(data, forKey: Self.historyStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> SpeedtestConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(SpeedtestConfiguration.self, from: data)
-        else {
-            return SpeedtestConfiguration()
-        }
-        return decoded
-    }
-
-    private static func loadHistory(from defaults: UserDefaults) -> SpeedtestHistory {
-        guard let data = defaults.data(forKey: historyStorageKey),
-              let decoded = try? JSONDecoder().decode(SpeedtestHistory.self, from: data)
-        else {
-            return SpeedtestHistory()
-        }
-        return decoded
+        historyStore.save(history)
     }
 }

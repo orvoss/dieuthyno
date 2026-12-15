@@ -50,7 +50,7 @@ public final class MaccyUtility: OrviosUtility {
     public private(set) var isBusyWithMaccy: Bool = false
     public private(set) var isRequestingPreferencesAccess: Bool = false
 
-    private let defaults: UserDefaults
+    private let configStore: CodableDefaultsStore<MaccyConfiguration>
     private let bridge: MaccyBridge
     private let hotkeyManager = GlobalHotkeyManager()
 
@@ -122,6 +122,12 @@ public final class MaccyUtility: OrviosUtility {
             && permissionManager.isTrusted
     }
 
+    public var directActionLabel: String? {
+        (isEnabled && isInstalled) ? "Open" : nil
+    }
+
+    public var isBusy: Bool { isBusyWithMaccy }
+
     /// One-line status for the popover header.
     public var statusLine: String {
         if !configuration.isEnabled {
@@ -146,12 +152,16 @@ public final class MaccyUtility: OrviosUtility {
         let bridge = MaccyBridge()
         let initialBridgeState = bridge.quickState()
         self.permissionManager = permissionManager
-        self.defaults = defaults
+        let configStore = CodableDefaultsStore<MaccyConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "Maccy"
+        )
+        self.configStore = configStore
         self.bridge = bridge
         self.bridgeState = initialBridgeState
-        self.configuration = Self.loadConfiguration(
-            from: defaults,
-            defaultEnabled: initialBridgeState.installationState.isInstalled
+        self.configuration = configStore.load(
+            default: MaccyConfiguration(isEnabled: initialBridgeState.installationState.isInstalled)
         )
 
         self.hotkeyManager.onHotKeyPressed = { [weak self] in
@@ -478,17 +488,6 @@ public final class MaccyUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults, defaultEnabled: Bool) -> MaccyConfiguration {
-        guard let data = defaults.data(forKey: Self.configStorageKey),
-              let decoded = try? JSONDecoder().decode(MaccyConfiguration.self, from: data)
-        else {
-            return MaccyConfiguration(isEnabled: defaultEnabled)
-        }
-        return decoded
+        configStore.save(configuration)
     }
 }

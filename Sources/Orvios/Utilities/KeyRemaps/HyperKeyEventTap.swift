@@ -2,44 +2,31 @@ import CoreGraphics
 import Foundation
 import OrviosCore
 
-/// Self-healing `CGEventTap` implementing the dual-role Hyper Key (`⌃⌥⇧⌘`) / Tap-for-Escape layer.
+/// `EventTapHub`-backed handler implementing the dual-role Hyper Key (`⌃⌥⇧⌘`) / Tap-for-Escape layer.
 ///
 /// Caps Lock is remapped at the hardware HID layer to `F18` (`0x70000006D`, virtual keyCode `79`)
-/// so macOS never toggles the Caps Lock LED. This tap intercepts `F18`, injects Hyper modifiers
+/// so macOS never toggles the Caps Lock LED. This handler intercepts `F18`, injects Hyper modifiers
 /// onto chorded keystrokes, and emits a tagged synthetic Escape on quick tap when enabled.
+///
+/// Registered at the earliest keyboard priority so Hyper modifiers are already applied to the shared
+/// `CGEvent` before Keyboard Lock evaluates its unlock shortcut and before Window Switcher /
+/// Hold-⌘Q inspect the event. Synthetic events (the tagged Escape) are never routed back in.
 @MainActor
 public final class HyperKeyEventTap {
-    private nonisolated static let hyperModifierFlags: CGEventFlags = [
+    private static let hyperModifierFlags: CGEventFlags = [
         .maskControl,
         .maskAlternate,
         .maskShift,
         .maskCommand
     ]
 
-    private nonisolated static let escapePreservedModifierMask: CGEventFlags = [
+    private static let escapePreservedModifierMask: CGEventFlags = [
         .maskControl,
         .maskAlternate,
         .maskShift,
         .maskCommand,
         .maskSecondaryFn
     ]
-
-    private final class LockedState: @unchecked Sendable {
-        let lock = NSLock()
-        var isActive: Bool = false
-        var tapForEscapeEnabled: Bool
-        var tapThresholdMs: Int
-        var stateMachine: HyperKeyStateMachine
-        var eventTap: CFMachPort?
-
-        init(tapForEscapeEnabled: Bool, tapThresholdMs: Int) {
-            self.tapForEscapeEnabled = tapForEscapeEnabled
-            self.tapThresholdMs = tapThresholdMs
-            self.stateMachine = HyperKeyStateMachine(
-                triggerKeyCode: HIDKeyMappingCompiler.hyperTriggerCGKeyCode
-            )
-        }
-    }
 
     public var onTapRunningChanged: ((Bool) -> Void)?
 
@@ -51,33 +38,29 @@ public final class HyperKeyEventTap {
         }
     }
 
-    private nonisolated let lockedState: LockedState
-    private nonisolated(unsafe) var runLoopSource: CFRunLoopSource?
+    /// Stable `EventTapHub` registration identifier (unique per instance).
+    private nonisolated let hubID = "hyperKey.\(UUID().uuidString)"
+
+    private var isActive: Bool = false
+    private var tapForEscapeEnabled: Bool
+    private var tapThresholdMs: Int
+    private var stateMachine = HyperKeyStateMachine(
+        triggerKeyCode: HIDKeyMappingCompiler.hyperTriggerCGKeyCode
+    )
 
     public init(
         tapForEscapeEnabled: Bool = true,
         tapThresholdMs: Int = KeyRemapsConfiguration.defaultHyperTapThresholdMs
     ) {
-        self.lockedState = LockedState(
-            tapForEscapeEnabled: tapForEscapeEnabled,
-            tapThresholdMs: tapThresholdMs
-        )
+        self.tapForEscapeEnabled = tapForEscapeEnabled
+        self.tapThresholdMs = tapThresholdMs
     }
 
     deinit {
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        lockedState.lock.lock()
-        let tap = lockedState.eventTap
-        lockedState.eventTap = nil
-        lockedState.isActive = false
-        lockedState.stateMachine.reset()
-        lockedState.lock.unlock()
-
-        if let tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
+        // `EventTapHub` is main-actor isolated; hop with a Sendable copy of the id only.
+        let id = hubID
+        Task { @MainActor in
+            EventTapHub.shared.unregister(channel: .keyboard, id: id)
         }
     }
 
@@ -86,44 +69,33 @@ public final class HyperKeyEventTap {
         tapForEscapeEnabled: Bool,
         tapThresholdMs: Int
     ) {
-        lockedState.lock.lock()
-        lockedState.isActive = isActive
-        lockedState.tapForEscapeEnabled = tapForEscapeEnabled
-        lockedState.tapThresholdMs = tapThresholdMs
+        self.isActive = isActive
+        self.tapForEscapeEnabled = tapForEscapeEnabled
+        self.tapThresholdMs = tapThresholdMs
         if !isActive {
-            lockedState.stateMachine.reset()
+            stateMachine.reset()
         }
-        lockedState.lock.unlock()
     }
 
     /// Resets any in-flight Hyper Key hold state cleanly (e.g. when Keyboard Clean Lock engages or disengages).
     public func resetState() {
-        lockedState.lock.lock()
-        lockedState.stateMachine.reset()
-        lockedState.lock.unlock()
+        stateMachine.reset()
     }
 
-    /// Verifies the underlying `CGEventTap` Mach port is still enabled; attempts re-enable once,
-    /// and stops the tap cleanly if macOS refuses to re-enable it.
+    /// Verifies the shared keyboard tap is still delivering events; asks `EventTapHub` to rebuild it
+    /// once if it is not, and stops cleanly if that fails.
     @discardableResult
     public func verifyTapHealth() -> Bool {
-        lockedState.lock.lock()
-        let tap = lockedState.eventTap
-        lockedState.lock.unlock()
-
-        guard isRunning, let tap else {
-            if isRunning {
-                stop()
-            }
+        guard isRunning else {
             return false
         }
 
-        if CGEvent.tapIsEnabled(tap: tap) {
+        if EventTapHub.shared.isChannelRunning(.keyboard) {
             return true
         }
 
-        CGEvent.tapEnable(tap: tap, enable: true)
-        if CGEvent.tapIsEnabled(tap: tap) {
+        stateMachine.reset()
+        if register() {
             return true
         }
 
@@ -139,40 +111,10 @@ public final class HyperKeyEventTap {
             }
         }
 
-        let mask: CGEventMask =
-            (CGEventMask(1) << UInt64(CGEventType.keyDown.rawValue)) |
-            (CGEventMask(1) << UInt64(CGEventType.keyUp.rawValue))
-
-        let userInfo = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: Self.eventTapCallback,
-            userInfo: userInfo
-        ) else {
+        stateMachine.reset()
+        guard register() else {
+            EventTapHub.shared.unregister(channel: .keyboard, id: hubID)
             isRunning = false
-            return false
-        }
-
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CFMachPortInvalidate(tap)
-            isRunning = false
-            return false
-        }
-
-        lockedState.lock.lock()
-        lockedState.eventTap = tap
-        lockedState.stateMachine.reset()
-        lockedState.lock.unlock()
-
-        runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-
-        guard CGEvent.tapIsEnabled(tap: tap) else {
-            stop()
             return false
         }
 
@@ -181,124 +123,108 @@ public final class HyperKeyEventTap {
     }
 
     public func stop() {
-        lockedState.lock.lock()
-        let tap = lockedState.eventTap
-        lockedState.eventTap = nil
-        lockedState.isActive = false
-        lockedState.stateMachine.reset()
-        lockedState.lock.unlock()
-
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            runLoopSource = nil
-        }
-        if let tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-        }
+        isActive = false
+        stateMachine.reset()
+        EventTapHub.shared.unregister(channel: .keyboard, id: hubID)
         isRunning = false
     }
 
-    // MARK: - Nonisolated Thread-Safe Event Callback
+    // MARK: - Hub Registration
 
-    private nonisolated func handleEvent(
-        type: CGEventType,
-        event: CGEvent
-    ) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            lockedState.lock.lock()
-            let tap = lockedState.eventTap
-            lockedState.lock.unlock()
+    /// (Re-)registers on the shared keyboard channel. Returns `true` if the underlying tap is live.
+    private func register() -> Bool {
+        let mask: CGEventMask =
+            (CGEventMask(1) << UInt64(CGEventType.keyDown.rawValue)) |
+            (CGEventMask(1) << UInt64(CGEventType.keyUp.rawValue))
 
-            if let tap {
-                if type == .tapDisabledByUserInput && CGEvent.tapIsEnabled(tap: tap) {
-                    return Unmanaged.passUnretained(event)
-                }
-
-                lockedState.lock.lock()
-                lockedState.stateMachine.reset()
-                lockedState.lock.unlock()
-
-                CGEvent.tapEnable(tap: tap, enable: true)
-                if !CGEvent.tapIsEnabled(tap: tap) {
-                    Task { @MainActor [weak self] in
-                        self?.stop()
-                    }
-                }
+        return EventTapHub.shared.register(
+            channel: .keyboard,
+            id: hubID,
+            priority: 10,
+            eventMask: mask,
+            passesSyntheticEvents: false,
+            onTapRunningChanged: { [weak self] running in
+                self?.hubTapRunningChanged(running)
+            },
+            handler: { [weak self] type, event in
+                self?.handleEvent(type: type, event: event) ?? .passThrough
             }
-            return Unmanaged.passUnretained(event)
-        }
+        )
+    }
 
-        if event.getIntegerValueField(.eventSourceUserData) == OrviosSyntheticEvent.tag {
-            return Unmanaged.passUnretained(event)
+    /// Called by `EventTapHub` when the shared keyboard tap is created, lost, or recovered.
+    private func hubTapRunningChanged(_ running: Bool) {
+        if running {
+            isRunning = true
+            return
         }
+        guard isRunning else { return }
+        stateMachine.reset()
+        isRunning = false
+    }
 
+    // MARK: - Event Handling
+
+    private func handleEvent(type: CGEventType, event: CGEvent) -> EventTapHub.Disposition {
         let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         let timestamp = ProcessInfo.processInfo.systemUptime
 
         switch type {
         case .keyDown:
-            lockedState.lock.lock()
-            guard lockedState.isActive else {
-                lockedState.stateMachine.reset()
-                lockedState.lock.unlock()
-                return Unmanaged.passUnretained(event)
+            guard isActive else {
+                stateMachine.reset()
+                return .passThrough
             }
-            let action = lockedState.stateMachine.handleKeyDown(
+            let action = stateMachine.handleKeyDown(
                 keyCode: keyCode,
                 isRepeat: isRepeat,
                 timestamp: timestamp
             )
-            lockedState.lock.unlock()
 
             switch action {
             case .passThrough:
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             case .suppressTrigger:
-                return nil
+                return .consume
             case .injectHyperModifiers:
+                // Mutate in place so later keyboard handlers observe the Hyper modifiers.
                 event.flags = event.flags.union(Self.hyperModifierFlags)
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
 
         case .keyUp:
-            lockedState.lock.lock()
-            guard lockedState.isActive else {
-                lockedState.stateMachine.reset()
-                lockedState.lock.unlock()
-                return Unmanaged.passUnretained(event)
+            guard isActive else {
+                stateMachine.reset()
+                return .passThrough
             }
-            let tapForEscape = lockedState.tapForEscapeEnabled
-            let thresholdMs = lockedState.tapThresholdMs
-            let action = lockedState.stateMachine.handleKeyUp(
+            let action = stateMachine.handleKeyUp(
                 keyCode: keyCode,
                 timestamp: timestamp,
-                tapForEscapeEnabled: tapForEscape,
-                tapThresholdMs: thresholdMs
+                tapForEscapeEnabled: tapForEscapeEnabled,
+                tapThresholdMs: tapThresholdMs
             )
-            lockedState.lock.unlock()
 
             switch action {
             case .passThrough:
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             case .injectHyperModifiers:
                 event.flags = event.flags.union(Self.hyperModifierFlags)
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             case .suppressTrigger:
-                return nil
+                return .consume
             case .suppressTriggerAndEmitEscape:
                 let preservedFlags = event.flags.intersection(Self.escapePreservedModifierMask)
                 Self.postSyntheticEscape(flags: preservedFlags)
-                return nil
+                return .consume
             }
 
         default:
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
     }
 
-    private nonisolated static func postSyntheticEscape(flags: CGEventFlags) {
+    private static func postSyntheticEscape(flags: CGEventFlags) {
         let source = CGEventSource(stateID: .hidSystemState)
         let escapeKey = CGKeyCode(HIDKeyMappingCompiler.escapeCGKeyCode)
         guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: escapeKey, keyDown: true),
@@ -314,13 +240,5 @@ public final class HyperKeyEventTap {
 
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
-    }
-
-    private nonisolated static let eventTapCallback: CGEventTapCallBack = { _, type, event, userInfo in
-        guard let userInfo else {
-            return Unmanaged.passUnretained(event)
-        }
-        let tap = Unmanaged<HyperKeyEventTap>.fromOpaque(userInfo).takeUnretainedValue()
-        return tap.handleEvent(type: type, event: event)
     }
 }

@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import OrviosCore
 import ScreenCaptureKit
 import SwiftUI
 
@@ -50,7 +51,7 @@ public final class MenuBarFloatingBarController {
     /// Lazily captures the active notched screen's menu bar strip via ScreenCaptureKit and displays it
     /// in a translucent floating pill panel centered right below the menu bar / notch.
     public func showMenuBarPreview(toggleButtonScreenRect: NSRect?) {
-        guard CGPreflightScreenCaptureAccess() else {
+        guard ScreenRecordingPermissionManager.shared.refresh() else {
             dismiss()
             return
         }
@@ -68,7 +69,7 @@ public final class MenuBarFloatingBarController {
             // revealed third-party status items are visible in the captured strip.
             try? await Task.sleep(for: .milliseconds(70))
             guard !Task.isCancelled, let self else { return }
-            guard CGPreflightScreenCaptureAccess() else { return }
+            guard ScreenRecordingPermissionManager.shared.refresh() else { return }
 
             let targetScreen = Self.resolveTargetScreen(anchorRect: toggleButtonScreenRect)
             guard let targetScreen,

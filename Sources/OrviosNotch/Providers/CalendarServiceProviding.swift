@@ -9,6 +9,8 @@
 
 import Foundation
 @preconcurrency import EventKit
+import OSLog
+import OrviosCore
 
 protocol CalendarServiceProviding {
     func requestAccess(to type: EKEntityType) async throws -> Bool
@@ -113,7 +115,7 @@ class CalendarService: CalendarServiceProviding {
         do {
             try store.save(reminder, commit: true)
         } catch {
-            print("Failed to update reminder completion: \(error)")
+            OrviosLog.notch.error("Failed to update reminder completion: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

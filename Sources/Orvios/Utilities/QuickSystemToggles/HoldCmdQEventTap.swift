@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 import OrviosCore
 
-/// Self-healing `CGEventTap` that intercepts `⌘Q` when Hold-⌘Q is enabled, swallows early presses
+/// `EventTapHub`-backed keyboard handler that intercepts `⌘Q` when Hold-⌘Q is enabled, swallows early presses
 /// while displaying a smooth hold progress HUD, and commits quit once the hold duration elapses.
 /// Uses zero idle timers; a short progress task runs only during an active hold.
 @MainActor
@@ -33,8 +33,8 @@ public final class HoldCmdQEventTap {
         }
     }
 
-    private nonisolated(unsafe) var eventTap: CFMachPort?
-    private nonisolated(unsafe) var runLoopSource: CFRunLoopSource?
+    /// Stable `EventTapHub` registration identifier (unique per instance).
+    private nonisolated let hubID = "holdCmdQ.\(UUID().uuidString)"
     private nonisolated(unsafe) var progressTask: Task<Void, Never>?
     private var stateMachine = HoldCmdQStateMachine()
     private var activeTargetPID: pid_t?
@@ -47,12 +47,10 @@ public final class HoldCmdQEventTap {
 
     deinit {
         progressTask?.cancel()
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
+        // `EventTapHub` is main-actor isolated; hop with a Sendable copy of the id only.
+        let id = hubID
+        Task { @MainActor in
+            EventTapHub.shared.unregister(channel: .keyboard, id: id)
         }
     }
 
@@ -63,73 +61,56 @@ public final class HoldCmdQEventTap {
         }
 
         let mask: CGEventMask =
-            (1 << UInt64(CGEventType.keyDown.rawValue)) |
-            (1 << UInt64(CGEventType.keyUp.rawValue)) |
-            (1 << UInt64(CGEventType.flagsChanged.rawValue))
+            (CGEventMask(1) << UInt64(CGEventType.keyDown.rawValue)) |
+            (CGEventMask(1) << UInt64(CGEventType.keyUp.rawValue)) |
+            (CGEventMask(1) << UInt64(CGEventType.flagsChanged.rawValue))
 
-        let userInfo = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: Self.eventTapCallback,
-            userInfo: userInfo
-        ) else {
+        let running = EventTapHub.shared.register(
+            channel: .keyboard,
+            id: hubID,
+            priority: 40,
+            eventMask: mask,
+            onTapRunningChanged: { [weak self] running in
+                self?.hubTapRunningChanged(running)
+            },
+            handler: { [weak self] type, event in
+                self?.handleEvent(type: type, event: event) ?? .passThrough
+            }
+        )
+
+        guard running else {
+            EventTapHub.shared.unregister(channel: .keyboard, id: hubID)
             isRunning = false
             return false
         }
 
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CFMachPortInvalidate(tap)
-            isRunning = false
-            return false
-        }
-
-        eventTap = tap
-        runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
         isRunning = true
         return true
     }
 
     public func stop() {
         cancelActiveHold(notify: true)
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            runLoopSource = nil
+        EventTapHub.shared.unregister(channel: .keyboard, id: hubID)
+        isRunning = false
+    }
+
+    /// Called by `EventTapHub` when the shared keyboard tap is created, lost, or recovered.
+    private func hubTapRunningChanged(_ running: Bool) {
+        if running {
+            isRunning = true
+            return
         }
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-            eventTap = nil
-        }
+        guard isRunning else { return }
+        cancelActiveHold(notify: true)
         isRunning = false
     }
 
     // MARK: - Event Handling
 
-    private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap = eventTap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-                if !CGEvent.tapIsEnabled(tap: tap) {
-                    stop()
-                    return Unmanaged.passUnretained(event)
-                }
-            }
-            cancelActiveHold(notify: true)
-            return Unmanaged.passUnretained(event)
-        }
-
-        if event.getIntegerValueField(.eventSourceUserData) == OrviosSyntheticEvent.tag {
-            return Unmanaged.passUnretained(event)
-        }
-
+    private func handleEvent(type: CGEventType, event: CGEvent) -> EventTapHub.Disposition {
         guard configuration.isEnabled && configuration.holdCmdQEnabled else {
             cancelActiveHold(notify: true)
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
         switch type {
@@ -143,17 +124,17 @@ public final class HoldCmdQEventTap {
             return handleFlagsChanged(event)
 
         default:
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
     }
 
-    private func handleKeyDown(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handleKeyDown(_ event: CGEvent) -> EventTapHub.Disposition {
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         guard Self.isQuitKeyEvent(event) && Self.isPureCommandShortcut(event.flags) else {
             if stateMachine.phase != .idle {
                 cancelActiveHold(notify: true)
             }
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
         let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
@@ -174,7 +155,7 @@ public final class HoldCmdQEventTap {
         case .passThrough:
             stopProgressTask()
             clearTargetMetadata()
-            return Unmanaged.passUnretained(event)
+            return .passThrough
 
         case .beganHolding(_, let resolvedName, _):
             activeTargetPID = frontApp?.processIdentifier
@@ -182,26 +163,26 @@ public final class HoldCmdQEventTap {
             activeKeyCode = keyCode
             onHoldProgress?(resolvedName, activeTargetIcon, 0)
             startProgressTask()
-            return nil
+            return .consume
 
         case .continueHolding(_, let resolvedName, let progress):
             onHoldProgress?(resolvedName, activeTargetIcon, progress)
-            return nil
+            return .consume
 
         case .commitQuit(let targetBundleID, let resolvedName):
             commitQuit(bundleID: targetBundleID, appName: resolvedName)
-            return nil
+            return .consume
 
         case .alreadyTriggered:
-            return nil
+            return .consume
         }
     }
 
-    private func handleKeyUp(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handleKeyUp(_ event: CGEvent) -> EventTapHub.Disposition {
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         let matchesQuitKey = activeKeyCode.map { $0 == keyCode } ?? Self.isQuitKeyEvent(event)
         guard matchesQuitKey else {
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
         let wasHolding = isCurrentlyHolding
@@ -211,10 +192,10 @@ public final class HoldCmdQEventTap {
         if wasHolding {
             onHoldCancelled?()
         }
-        return wasActive ? nil : Unmanaged.passUnretained(event)
+        return wasActive ? .consume : .passThrough
     }
 
-    private func handleFlagsChanged(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handleFlagsChanged(_ event: CGEvent) -> EventTapHub.Disposition {
         let commandPressed = event.flags.contains(.maskCommand)
         if !commandPressed {
             let wasHolding = isCurrentlyHolding
@@ -225,7 +206,7 @@ public final class HoldCmdQEventTap {
                 onHoldCancelled?()
             }
         }
-        return Unmanaged.passUnretained(event)
+        return .passThrough
     }
 
     // MARK: - Hold Progress & Quit Commit
@@ -346,15 +327,5 @@ public final class HoldCmdQEventTap {
             && !flags.contains(.maskAlternate)
             && !flags.contains(.maskControl)
             && !flags.contains(.maskShift)
-    }
-
-    private nonisolated static let eventTapCallback: CGEventTapCallBack = { _, type, event, userInfo in
-        guard let userInfo else {
-            return Unmanaged.passUnretained(event)
-        }
-        let tap = Unmanaged<HoldCmdQEventTap>.fromOpaque(userInfo).takeUnretainedValue()
-        return MainActor.assumeIsolated {
-            tap.handleEvent(type: type, event: event)
-        }
     }
 }

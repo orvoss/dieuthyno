@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import OrviosCore
 import SwiftUI
 
 /// Native-style translucent macOS floating OSD HUD displayed briefly when adjusting external
@@ -13,7 +14,7 @@ public final class DisplayOSDController {
         let isMuted: Bool
     }
 
-    private var panel: NSPanel?
+    private var panel: FloatingOverlayPanel?
     private var hostingView: NSHostingView<DisplayOSDView>?
     private nonisolated(unsafe) var dismissTask: Task<Void, Never>?
 
@@ -78,15 +79,7 @@ public final class DisplayOSDController {
         dismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(1_150))
             guard !Task.isCancelled, let self, let panel = self.panel else { return }
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.22
-                panel.animator().alphaValue = 0
-            }, completionHandler: {
-                Task { @MainActor [weak self] in
-                    guard let self, self.panel?.alphaValue == 0 else { return }
-                    self.panel?.orderOut(nil)
-                }
-            })
+            panel.hideAnimated(duration: 0.22)
         }
     }
 
@@ -100,25 +93,12 @@ public final class DisplayOSDController {
         hostingView = nil
     }
 
-    private func ensurePanel(frame: NSRect) -> NSPanel {
+    private func ensurePanel(frame: NSRect) -> FloatingOverlayPanel {
         if let existing = panel {
             return existing
         }
 
-        let newPanel = NSPanel(
-            contentRect: frame,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        newPanel.isOpaque = false
-        newPanel.backgroundColor = .clear
-        newPanel.hasShadow = true
-        newPanel.ignoresMouseEvents = true
-        newPanel.level = .statusBar
-        newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        newPanel.hidesOnDeactivate = false
-
+        let newPanel = FloatingOverlayPanel(contentRect: frame, level: .statusBar, ignoresMouseEvents: true)
         self.panel = newPanel
         return newPanel
     }

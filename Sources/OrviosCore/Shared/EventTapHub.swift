@@ -13,6 +13,9 @@ public final class EventTapHub {
     public enum Channel: String, Hashable, Sendable {
         case keyboard
         case pointer
+        /// Dedicated high-frequency gesture/pressure channel that can be paused/resumed
+        /// via `setChannelPaused` without destroying the Mach port on every click.
+        case gesture
     }
 
     public enum Disposition: Sendable {
@@ -38,6 +41,7 @@ public final class EventTapHub {
         nonisolated(unsafe) var runLoopSource: CFRunLoopSource?
         var activeMask: CGEventMask = 0
         var isRunning: Bool = false
+        var isPaused: Bool = false
 
         init(channel: Channel) {
             self.channel = channel
@@ -48,7 +52,8 @@ public final class EventTapHub {
 
     private var states: [Channel: ChannelState] = [
         .keyboard: ChannelState(channel: .keyboard),
-        .pointer: ChannelState(channel: .pointer)
+        .pointer: ChannelState(channel: .pointer),
+        .gesture: ChannelState(channel: .gesture)
     ]
     private var nextSequence: UInt64 = 1
 
@@ -103,6 +108,17 @@ public final class EventTapHub {
         states[channel]?.isRunning ?? false
     }
 
+    /// Pauses or resumes event delivery on a channel via `CGEvent.tapEnable` without tearing down
+    /// the underlying Mach port (ideal for on-demand pressure/gesture taps during an active press).
+    public func setChannelPaused(_ paused: Bool, channel: Channel) {
+        guard let state = states[channel] else { return }
+        guard state.isPaused != paused else { return }
+        state.isPaused = paused
+        if let tap = state.eventTap {
+            CGEvent.tapEnable(tap: tap, enable: !paused)
+        }
+    }
+
     // MARK: - Tap Lifecycle
 
     private func reconcileTap(for state: ChannelState) {
@@ -142,12 +158,17 @@ public final class EventTapHub {
         state.runLoopSource = source
         state.activeMask = combinedMask
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        let enabled = CGEvent.tapIsEnabled(tap: tap)
-        if !enabled {
-            teardownTap(for: state, notify: false)
+        if state.isPaused {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            setRunning(true, for: state)
+        } else {
+            CGEvent.tapEnable(tap: tap, enable: true)
+            let enabled = CGEvent.tapIsEnabled(tap: tap)
+            if !enabled {
+                teardownTap(for: state, notify: false)
+            }
+            setRunning(enabled, for: state)
         }
-        setRunning(enabled, for: state)
     }
 
     private func teardownTap(for state: ChannelState, notify: Bool = true) {
@@ -183,7 +204,7 @@ public final class EventTapHub {
         event: CGEvent
     ) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap = state.eventTap {
+            if let tap = state.eventTap, !state.isPaused {
                 CGEvent.tapEnable(tap: tap, enable: true)
                 if !CGEvent.tapIsEnabled(tap: tap) {
                     OrviosLog.eventTap.warning("EventTapHub channel \(state.channel.rawValue, privacy: .public) remained disabled after re-enable attempt")

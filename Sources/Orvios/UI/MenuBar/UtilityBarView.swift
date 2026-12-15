@@ -89,8 +89,9 @@ public struct UtilityBarView: View {
     }
 
     public var body: some View {
-        // Touch `stateRevision` so changes to any registered utility immediately refresh the icon dock.
-        let _ = registry.stateRevision
+        // Touch `metadataRevision` so structural/health/enabled changes refresh the icon dock
+        // without recomputing all 25 tiles on 1 Hz telemetry ticks.
+        let _ = registry.metadataRevision
 
         VStack(spacing: 0) {
             if let selected = registry.selectedUtility {
@@ -701,7 +702,7 @@ public struct PinnedUtilityPopoverView: View {
     }
 
     public var body: some View {
-        let _ = registry.stateRevision
+        let _ = registry.metadataRevision
 
         Group {
             if let utility = registry.utility(withID: utilityID) {

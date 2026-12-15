@@ -192,7 +192,7 @@ public final class BoringNotchBridge {
 
     private func buildSnapshot(isRunning: Bool) -> OrviosBridgeSnapshot {
         let shortVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.1.0"
-        let utilities = registry.utilities.map { summarizeUtility($0) }
+        let utilities = registry.utilities.map { $0.makeBridgeSummary() }
 
         let batteryState = (registry.utilities.first { $0 is BatteryLimitUtility } as? BatteryLimitUtility)
             .map { buildBatteryState(from: $0) }
@@ -213,162 +213,6 @@ public final class BoringNotchBridge {
             utilities: utilities,
             batteryLimit: batteryState,
             speedtest: speedtestState
-        )
-    }
-
-    private func summarizeUtility(_ utility: any OrviosUtility) -> OrviosBridgeUtilitySummary {
-        let mappedHealth = mapHealth(utility.healthState)
-
-        var statusText: String? = utility.healthState.statusLabel
-        var badgeText: String? = utility.menuBarTitle
-        var directActionLabel: String?
-        var isBusy = false
-
-        if let battery = utility as? BatteryLimitUtility {
-            statusText = battery.statusLine
-            badgeText = battery.snapshot.hasBattery ? "\(battery.configuration.limitPercent)%" : nil
-            if battery.isEnabled && battery.isHelperInstalled && battery.snapshot.isPluggedIn {
-                directActionLabel = battery.isTopUpActive ? "Cancel Top Up" : "Top Up"
-            }
-            isBusy = battery.isBusyWithHelper
-        } else if let speedtest = utility as? SpeedtestUtility {
-            statusText = speedtest.statusLine
-            badgeText = speedtest.menuBarTitle
-            if speedtest.isEnabled {
-                directActionLabel = speedtest.isRunning ? "Stop" : "Run"
-            }
-            isBusy = speedtest.isRunning
-        } else if let quickNote = utility as? QuickNoteUtility {
-            statusText = quickNote.statusLine
-            if quickNote.isEnabled {
-                directActionLabel = quickNote.isNoteOpen ? "Hide" : "Open"
-            }
-        } else if let mouseFix = utility as? MouseFixUtility {
-            statusText = mouseFix.popoverSubtitle
-        } else if let forceClick = utility as? ForceClickUtility {
-            if !forceClick.isEnabled {
-                statusText = "Off"
-            } else if forceClick.healthState.needsAttention {
-                statusText = forceClick.healthState.statusLabel
-            } else {
-                statusText = "Trackpad middle click"
-            }
-        } else if let maccy = utility as? MaccyUtility {
-            statusText = maccy.statusLine
-            if maccy.isEnabled && maccy.isInstalled {
-                directActionLabel = "Open"
-            }
-            isBusy = maccy.isBusyWithMaccy
-        } else if let keepAwake = utility as? KeepAwakeUtility {
-            statusText = keepAwake.statusLine
-            badgeText = keepAwake.menuBarTitle
-        } else if let windowSnap = utility as? WindowSnapUtility {
-            statusText = windowSnap.statusLine
-        } else if let audioControl = utility as? AudioControlUtility {
-            statusText = audioControl.statusLine
-            badgeText = audioControl.menuBarTitle
-        } else if let displayControl = utility as? DisplayControlUtility {
-            statusText = displayControl.statusLine
-            badgeText = displayControl.menuBarTitle
-            isBusy = displayControl.isProbingDisplays
-        } else if let quickToggles = utility as? QuickSystemTogglesUtility {
-            statusText = quickToggles.statusLine
-        } else if let windowSwitcher = utility as? WindowSwitcherUtility {
-            statusText = windowSwitcher.statusLine
-            if windowSwitcher.isEnabled {
-                directActionLabel = "Switch"
-            }
-        } else if let screenCapture = utility as? ScreenCaptureToolsUtility {
-            statusText = screenCapture.statusLine
-            if screenCapture.isEnabled {
-                directActionLabel = "OCR"
-            }
-            isBusy = screenCapture.isCapturing
-        } else if let menuBarHider = utility as? MenuBarHiderUtility {
-            statusText = menuBarHider.statusLine
-            if menuBarHider.isEnabled {
-                directActionLabel = menuBarHider.revealState.isExpanded ? "Hide" : "Show"
-            }
-        } else if let telemetry = utility as? SystemTelemetryUtility {
-            statusText = telemetry.statusLine
-            badgeText = telemetry.menuBarTitle
-        } else if let keyRemaps = utility as? KeyRemapsUtility {
-            statusText = keyRemaps.statusLine
-            badgeText = keyRemaps.menuBarTitle
-        } else if let fileShelf = utility as? FileShelfUtility {
-            statusText = fileShelf.statusLine
-            badgeText = fileShelf.menuBarTitle
-            if fileShelf.isEnabled {
-                directActionLabel = fileShelf.isShelfVisible ? "Hide" : "Show"
-            }
-        } else if let keyboardLock = utility as? KeyboardLockUtility {
-            statusText = keyboardLock.statusLine
-            badgeText = keyboardLock.menuBarTitle
-            if keyboardLock.isEnabled {
-                directActionLabel = keyboardLock.isLocked ? "Unlock" : "Lock"
-            }
-        } else if let fotMob = utility as? FotMobUtility {
-            statusText = fotMob.statusLine
-            // The menu bar shows only the crest; the notch keeps the live/next-match badge.
-            badgeText = fotMob.isEnabled
-                ? FotMobParser.formatMenuBarTitle(snapshot: fotMob.snapshot, style: .liveOrNext)
-                : nil
-            isBusy = fotMob.isLoading
-            if fotMob.isEnabled && fotMob.configuration.selectedTeamID != nil {
-                directActionLabel = "Refresh"
-            }
-        } else if let deskflow = utility as? DeskflowUtility {
-            statusText = deskflow.statusLine
-            badgeText = deskflow.menuBarTitle
-            isBusy = deskflow.isBusy
-            if deskflow.isEnabled {
-                directActionLabel = deskflow.isSharingActive ? "Stop" : "Start"
-            }
-        } else if let tailscale = utility as? TailscaleUtility {
-            statusText = tailscale.statusLine
-            badgeText = tailscale.menuBarTitle
-            isBusy = tailscale.isBusy
-            if tailscale.isEnabled && tailscale.isInstalled {
-                directActionLabel = tailscale.isConnected ? "Disconnect" : "Connect"
-            }
-        } else if let airDrop = utility as? AirDropUtility {
-            statusText = airDrop.statusLine
-            badgeText = airDrop.menuBarTitle
-            isBusy = airDrop.isBusy
-            if airDrop.isEnabled && !airDrop.snapshot.isRestrictedByPolicy {
-                directActionLabel = airDrop.snapshot.mode == .everyone ? "Revert" : "Send"
-            }
-        } else if let bluetooth = utility as? BluetoothUtility {
-            statusText = bluetooth.statusLine
-            badgeText = bluetooth.menuBarTitle
-            isBusy = bluetooth.isBusy
-            if bluetooth.isEnabled && bluetooth.snapshot.isHardwareAvailable {
-                directActionLabel = bluetooth.snapshot.isPoweredOn ? "Turn Off" : "Turn On"
-            }
-        } else if let usbCable = utility as? USBCableUtility {
-            statusText = usbCable.statusLine
-            badgeText = usbCable.menuBarTitle
-            isBusy = usbCable.isRefreshing
-            if usbCable.isEnabled {
-                directActionLabel = "Refresh"
-            }
-        } else if utility.prefersDirectTileAction && utility.isEnabled {
-            directActionLabel = "Open"
-        }
-
-        return OrviosBridgeUtilitySummary(
-            id: utility.id,
-            name: utility.descriptor.name,
-            shortName: utility.descriptor.shortName,
-            symbolName: utility.menuBarSymbolName,
-            isEnabled: utility.isEnabled,
-            health: mappedHealth,
-            healthLabel: utility.healthState.statusLabel,
-            statusText: statusText,
-            badgeText: badgeText,
-            directActionLabel: directActionLabel,
-            canToggle: true,
-            isBusy: isBusy
         )
     }
 
@@ -418,19 +262,6 @@ public final class BoringNotchBridge {
             lastLatencyMs: speedtest.latestResult?.latencyMilliseconds,
             statusLine: speedtest.statusLine
         )
-    }
-
-    private func mapHealth(_ state: UtilityHealthState) -> OrviosBridgeHealth {
-        switch state {
-        case .active:
-            return .active
-        case .disabled:
-            return .disabled
-        case .needsPermission:
-            return .needsPermission
-        case .error:
-            return .error
-        }
     }
 
     private func mapBatteryPhase(_ phase: BatteryLimitPhase) -> OrviosBridgeBatteryPhase {
@@ -588,25 +419,7 @@ public final class BoringNotchBridge {
 
         case .performDirectAction:
             guard let id = command.utilityID, let utility = registry.utility(withID: id) else { return }
-            if let battery = utility as? BatteryLimitUtility {
-                battery.toggleTopUp()
-            } else if let quickNote = utility as? QuickNoteUtility {
-                if quickNote.isNoteOpen {
-                    quickNote.closeNote()
-                } else {
-                    quickNote.openNote()
-                }
-            } else if let windowSwitcher = utility as? WindowSwitcherUtility {
-                windowSwitcher.openSwitcherNow()
-            } else if let screenCapture = utility as? ScreenCaptureToolsUtility {
-                screenCapture.triggerRegionOCR()
-            } else if let menuBarHider = utility as? MenuBarHiderUtility {
-                menuBarHider.toggleHiddenIcons()
-            } else if let fotMob = utility as? FotMobUtility {
-                fotMob.refreshNow()
-            } else {
-                utility.performDirectAction()
-            }
+            utility.performBridgeDirectAction()
             publishState(immediate: true)
 
         case .batterySetLimit:

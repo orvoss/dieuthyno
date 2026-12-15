@@ -111,8 +111,14 @@ public final class BatteryHelperManager: Sendable {
             return false
         }
 
-        guard let attrs = try? fm.attributesOfItem(atPath: Self.installedHelperPath),
-              let ownerID = (attrs[.ownerAccountID] as? NSNumber)?.uint32Value,
+        let attrs: [FileAttributeKey: Any]
+        do {
+            attrs = try fm.attributesOfItem(atPath: Self.installedHelperPath)
+        } catch {
+            OrviosLog.power.error("Could not verify battery helper ownership: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+        guard let ownerID = (attrs[.ownerAccountID] as? NSNumber)?.uint32Value,
               let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
         else {
             return false
@@ -167,8 +173,14 @@ public final class BatteryHelperManager: Sendable {
     }
 
     private static func helperFileFingerprint() -> FileFingerprint? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: installedHelperPath),
-              let modDate = attrs[.modificationDate] as? Date,
+        let attrs: [FileAttributeKey: Any]
+        do {
+            attrs = try FileManager.default.attributesOfItem(atPath: installedHelperPath)
+        } catch {
+            OrviosLog.power.error("Could not read battery helper attributes: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        guard let modDate = attrs[.modificationDate] as? Date,
               let size = (attrs[.size] as? NSNumber)?.uint64Value,
               let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value
         else {
@@ -178,10 +190,18 @@ public final class BatteryHelperManager: Sendable {
     }
 
     private static func readInstalledHelperVersionUncached() -> Int? {
-        guard let output = try? Self.runProcess(
-            launchPath: Self.installedHelperPath,
-            arguments: ["--version"]
-        ), output.status == 0 else {
+        let output: (status: Int32, stdout: String, stderr: String)
+        do {
+            output = try Self.runProcess(
+                launchPath: Self.installedHelperPath,
+                arguments: ["--version"]
+            )
+        } catch {
+            OrviosLog.power.error("Battery helper --version failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        guard output.status == 0 else {
+            OrviosLog.power.error("Battery helper --version exited with status \(output.status)")
             return nil
         }
         return Int(output.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -268,6 +288,7 @@ public final class BatteryHelperManager: Sendable {
             try process.run()
         } catch {
             process.terminationHandler = nil
+            OrviosLog.power.error("Could not restore charging on termination: \(error.localizedDescription, privacy: .public)")
             return
         }
 
@@ -286,11 +307,11 @@ public final class BatteryHelperManager: Sendable {
             throw BatteryHelperError.bundledHelperMissing
         }
 
-        let sourcePath = Self.shellSingleQuoted(bundledURL.path)
-        let helperDest = Self.shellSingleQuoted(Self.installedHelperPath)
-        let sudoersDest = Self.shellSingleQuoted(Self.sudoersPath)
-        let legacyDest = Self.shellSingleQuoted(Self.legacyInstalledHelperPath)
-        let helperDir = Self.shellSingleQuoted(
+        let sourcePath = PrivilegedScriptRunner.shellSingleQuoted(bundledURL.path)
+        let helperDest = PrivilegedScriptRunner.shellSingleQuoted(Self.installedHelperPath)
+        let sudoersDest = PrivilegedScriptRunner.shellSingleQuoted(Self.sudoersPath)
+        let legacyDest = PrivilegedScriptRunner.shellSingleQuoted(Self.legacyInstalledHelperPath)
+        let helperDir = PrivilegedScriptRunner.shellSingleQuoted(
             (Self.installedHelperPath as NSString).deletingLastPathComponent
         )
 
@@ -303,7 +324,7 @@ public final class BatteryHelperManager: Sendable {
             "\(Self.installedHelperPath) --version, " +
             "\(Self.installedHelperPath) --limit [5-9][0-9], " +
             "\(Self.installedHelperPath) --limit 100"
-        let sudoersRuleQuoted = Self.shellSingleQuoted(sudoersRule)
+        let sudoersRuleQuoted = PrivilegedScriptRunner.shellSingleQuoted(sudoersRule)
 
         let scriptLines = [
             "set -e",
@@ -341,9 +362,9 @@ public final class BatteryHelperManager: Sendable {
     /// Restores normal charging and removes the root-owned helper and `sudoers.d` rule.
     @MainActor
     public func uninstallHelper() async throws {
-        let helperDest = Self.shellSingleQuoted(Self.installedHelperPath)
-        let legacyDest = Self.shellSingleQuoted(Self.legacyInstalledHelperPath)
-        let sudoersDest = Self.shellSingleQuoted(Self.sudoersPath)
+        let helperDest = PrivilegedScriptRunner.shellSingleQuoted(Self.installedHelperPath)
+        let legacyDest = PrivilegedScriptRunner.shellSingleQuoted(Self.legacyInstalledHelperPath)
+        let sudoersDest = PrivilegedScriptRunner.shellSingleQuoted(Self.sudoersPath)
 
         let script = "( [ ! -x \(helperDest) ] || \(helperDest) --allow >/dev/null 2>&1 || true ) && " +
             "/bin/rm -f \(sudoersDest) \(helperDest) \(legacyDest)"
@@ -354,26 +375,16 @@ public final class BatteryHelperManager: Sendable {
 
     // MARK: - Execution Helpers
 
-    @MainActor
+    /// Runs `shellScript` through the shared `PrivilegedScriptRunner`, mapping its errors onto `BatteryHelperError`.
     private func runPrivilegedShellScript(_ shellScript: String) async throws {
-        let appleScriptSource = "do shell script \(Self.appleScriptQuoted(shellScript)) with administrator privileges"
-
-        try await Task.detached(priority: .userInitiated) {
-            var errorDict: NSDictionary?
-            guard let script = NSAppleScript(source: appleScriptSource) else {
-                throw BatteryHelperError.installFailed("Could not prepare administrator authorization prompt.")
-            }
-            _ = script.executeAndReturnError(&errorDict)
-            if let errorDict {
-                let errorNumber = (errorDict[NSAppleScript.errorNumber] as? NSNumber)?.intValue
-                if errorNumber == -128 {
-                    throw BatteryHelperError.authorizationCancelled
-                }
-                let message = (errorDict[NSAppleScript.errorMessage] as? String)
-                    ?? "Administrator command failed."
-                throw BatteryHelperError.installFailed(message)
-            }
-        }.value
+        do {
+            try await PrivilegedScriptRunner.runPrivilegedShellScript(shellScript)
+        } catch PrivilegedScriptError.authorizationCancelled {
+            throw BatteryHelperError.authorizationCancelled
+        } catch PrivilegedScriptError.failed(let message) {
+            OrviosLog.power.error("Privileged battery helper script failed: \(message, privacy: .public)")
+            throw BatteryHelperError.installFailed(message)
+        }
     }
 
     private static func executeHelperCommand(
@@ -387,15 +398,21 @@ public final class BatteryHelperManager: Sendable {
         let output = try runProcess(launchPath: launchPath, arguments: fullArgs)
         let trimmedOut = output.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if let data = trimmedOut.data(using: .utf8),
-           let decoded = try? JSONDecoder().decode(SMCHelperResult.self, from: data) {
-            if decoded.ok {
-                return decoded
+        if let data = trimmedOut.data(using: .utf8), !data.isEmpty {
+            do {
+                let decoded = try JSONDecoder().decode(SMCHelperResult.self, from: data)
+                if decoded.ok {
+                    return decoded
+                }
+                throw BatteryHelperError.commandFailed(
+                    decoded.error ?? "Battery helper returned an error.",
+                    code: decoded.errorCode
+                )
+            } catch let error as BatteryHelperError {
+                throw error
+            } catch {
+                OrviosLog.power.error("Battery helper output was not valid JSON: \(error.localizedDescription, privacy: .public)")
             }
-            throw BatteryHelperError.commandFailed(
-                decoded.error ?? "Battery helper returned an error.",
-                code: decoded.errorCode
-            )
         }
 
         let stderrText = output.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -489,17 +506,5 @@ public final class BatteryHelperManager: Sendable {
             defer { lock.unlock() }
             return (stdout, stderr)
         }
-    }
-
-    private static func shellSingleQuoted(_ string: String) -> String {
-        "'" + string.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    private static func appleScriptQuoted(_ string: String) -> String {
-        let escaped = string
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "\\n")
-        return "\"\(escaped)\""
     }
 }

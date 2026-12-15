@@ -25,9 +25,9 @@ public final class TailscaleUtility: OrviosUtility {
     public var onStateChange: (() -> Void)?
 
     /// Emitted when Tailscale connects, disconnects, or switches exit nodes so `AppDelegate` can
-    /// emit a `BoringNotchBridge` HUD event. Parameters: `(isConnected, detailText)`.
+    /// forward the event to the `BoringNotchBridge` closed-notch HUD.
     @ObservationIgnored
-    public var onConnectionToggled: ((Bool, String) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public var configuration: TailscaleConfiguration {
         didSet {
@@ -47,7 +47,7 @@ public final class TailscaleUtility: OrviosUtility {
     public private(set) var isMenuBarPinned: Bool = false
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configurationStore: CodableDefaultsStore<TailscaleConfiguration>
     @ObservationIgnored
     private let bridge: TailscaleBridge
     @ObservationIgnored
@@ -168,12 +168,21 @@ public final class TailscaleUtility: OrviosUtility {
         }
     }
 
+    public var directActionLabel: String? {
+        (isEnabled && isInstalled) ? (isConnected ? "Disconnect" : "Connect") : nil
+    }
+
     // MARK: - Lifecycle
 
     public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+        let configurationStore = CodableDefaultsStore<TailscaleConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "Tailscale"
+        )
+        self.configurationStore = configurationStore
         self.bridge = TailscaleBridge()
-        self.configuration = Self.loadConfiguration(from: defaults)
+        self.configuration = configurationStore.load(default: TailscaleConfiguration())
         hotkeyManager.onHotKeyPressed = { [weak self] in
             self?.toggleConnection()
         }
@@ -318,7 +327,7 @@ public final class TailscaleUtility: OrviosUtility {
             case .success:
                 let detail = updated.primaryIPv4 ?? updated.tailnetName ?? "Connected"
                 self.showActionMessage("Connected to Tailscale")
-                self.onConnectionToggled?(true, detail)
+                self.emitConnectionHUD(isConnected: true, detail: detail)
             case .failure(let error):
                 self.showActionMessage(error.localizedDescription)
             }
@@ -349,7 +358,7 @@ public final class TailscaleUtility: OrviosUtility {
             switch result {
             case .success:
                 self.showActionMessage("Disconnected")
-                self.onConnectionToggled?(false, "Disconnected")
+                self.emitConnectionHUD(isConnected: false, detail: "Disconnected")
             case .failure(let error):
                 self.showActionMessage(error.localizedDescription)
             }
@@ -388,10 +397,10 @@ public final class TailscaleUtility: OrviosUtility {
             case .success:
                 if let targetName {
                     self.showActionMessage("Exit node set to \(targetName)")
-                    self.onConnectionToggled?(true, "Exit node: \(targetName)")
+                    self.emitConnectionHUD(isConnected: true, detail: "Exit node: \(targetName)")
                 } else {
                     self.showActionMessage("Exit node disabled")
-                    self.onConnectionToggled?(true, "Exit node off")
+                    self.emitConnectionHUD(isConnected: true, detail: "Exit node off")
                 }
             case .failure(let error):
                 self.showActionMessage(error.localizedDescription)
@@ -435,7 +444,7 @@ public final class TailscaleUtility: OrviosUtility {
             case .success:
                 let countText = urls.count == 1 ? "1 file" : "\(urls.count) files"
                 self.showActionMessage("Sent \(countText) to \(peer.displayName)")
-                self.onConnectionToggled?(true, "Sent \(countText) to \(peer.displayName)")
+                self.emitConnectionHUD(isConnected: true, detail: "Sent \(countText) to \(peer.displayName)")
             case .failure(let error):
                 self.showActionMessage(error.localizedDescription)
             }
@@ -626,17 +635,19 @@ public final class TailscaleUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
+        configurationStore.save(configuration)
     }
 
-    private static func loadConfiguration(from defaults: UserDefaults) -> TailscaleConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(TailscaleConfiguration.self, from: data)
-        else {
-            return TailscaleConfiguration()
-        }
-        return decoded
+    private func emitConnectionHUD(isConnected: Bool, detail: String) {
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: isConnected ? "Tailscale Connected" : "Tailscale Disconnected",
+                subtitle: detail,
+                symbolName: menuBarSymbolName,
+                accent: isConnected ? .green : .gray,
+                duration: 1.8
+            )
+        )
     }
 }

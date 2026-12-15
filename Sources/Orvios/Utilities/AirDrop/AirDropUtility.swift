@@ -25,9 +25,9 @@ public final class AirDropUtility: OrviosUtility {
     public var onStateChange: (() -> Void)?
 
     /// Emitted when AirDrop discoverability changes or auto-reverts so `AppDelegate` can
-    /// display a `BoringNotchBridge` HUD toast. Parameters: `(mode, subtitle)`.
+    /// forward the event to the `BoringNotchBridge` closed-notch HUD.
     @ObservationIgnored
-    public var onModeChanged: ((AirDropDiscoverableMode, String) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public var configuration: AirDropConfiguration {
         didSet {
@@ -48,7 +48,7 @@ public final class AirDropUtility: OrviosUtility {
     public private(set) var displayTick: Int = 0
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configurationStore: CodableDefaultsStore<AirDropConfiguration>
     @ObservationIgnored
     private let bridge = AirDropBridge()
     @ObservationIgnored
@@ -121,11 +121,21 @@ public final class AirDropUtility: OrviosUtility {
         return AirDropStateMachine.remainingSeconds(deadline: snapshot.everyoneRevertDeadline, now: Date())
     }
 
+    public var directActionLabel: String? {
+        guard isEnabled, !snapshot.isRestrictedByPolicy else { return nil }
+        return snapshot.mode == .everyone ? "Revert" : "Send"
+    }
+
     // MARK: - Lifecycle
 
     public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        self.configuration = Self.loadConfiguration(from: defaults)
+        let configurationStore = CodableDefaultsStore<AirDropConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "AirDrop"
+        )
+        self.configurationStore = configurationStore
+        self.configuration = configurationStore.load(default: AirDropConfiguration())
 
         cycleHotkeyManager.onHotKeyPressed = { [weak self] in
             self?.cycleDiscoverableMode(notifyHUD: true)
@@ -426,7 +436,7 @@ public final class AirDropUtility: OrviosUtility {
                 }
                 self.showActionMessage(reason ?? "AirDrop set to \(mode.displayName)")
                 if notifyHUD {
-                    self.onModeChanged?(mode, subtitle)
+                    self.emitModeHUD(mode: mode, detail: subtitle)
                 }
             } else {
                 self.showActionMessage("Failed to update AirDrop discoverability")
@@ -651,17 +661,28 @@ public final class AirDropUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
+        configurationStore.save(configuration)
     }
 
-    private static func loadConfiguration(from defaults: UserDefaults) -> AirDropConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(AirDropConfiguration.self, from: data)
-        else {
-            return AirDropConfiguration()
+    private func emitModeHUD(mode: AirDropDiscoverableMode, detail: String) {
+        let accent: OrviosBridgeHUDAccent
+        switch mode {
+        case .off:
+            accent = .gray
+        case .contactsOnly:
+            accent = .green
+        case .everyone:
+            accent = .blue
         }
-        return decoded
+        onHUDEvent?(
+            OrviosBridgeHUDEvent(
+                utilityID: id,
+                title: "AirDrop · \(mode.shortLabel)",
+                subtitle: detail,
+                symbolName: mode.symbolName,
+                accent: accent,
+                duration: 2.0
+            )
+        )
     }
 }

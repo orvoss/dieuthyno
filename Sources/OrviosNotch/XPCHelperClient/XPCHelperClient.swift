@@ -3,18 +3,26 @@ import Cocoa
 import CoreGraphics
 import Foundation
 import IOKit
+import OrviosCore
 
 /// In-process implementation of the former BoringNotchXPCHelper.
 /// Because orvios is a non-sandboxed app with its own Accessibility permission,
 /// running accessibility, keyboard backlight, and built-in display brightness
 /// queries directly in-process avoids requiring a second XPC bundle or separate TCC grant.
-final class XPCHelperClient: NSObject {
+///
+/// Accessibility trust is not polled here. The host app's `AccessibilityPermissionManager` owns the
+/// single watcher and posts `orvios.accessibilityTrustDidChange` (`userInfo["isTrusted"]`) whenever
+/// trust changes; this client also re-checks `AXIsProcessTrusted()` whenever the app becomes active
+/// (e.g. returning from System Settings).
+final class XPCHelperClient: NSObject, @unchecked Sendable {
     nonisolated static let shared = XPCHelperClient()
 
-    private var lastKnownAuthorization: Bool?
-    private var monitoringTask: Task<Void, Never>?
-    private var monitorObservers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
-    private let monitorLock = NSLock()
+    /// Posted by `AccessibilityPermissionManager` in the host app target (which `OrviosNotch` cannot import).
+    private nonisolated static let trustDidChangeNotification = Notification.Name("orvios.accessibilityTrustDidChange")
+
+    /// Only read and written on the main actor after `init`.
+    private var lastKnownAuthorization: Bool
+    private var observerTokens: [NSObjectProtocol] = []
 
     private final class KeyboardBrightnessClient: @unchecked Sendable {
         private static let keyboardID: UInt64 = 1
@@ -81,14 +89,47 @@ final class XPCHelperClient: NSObject {
 
     private static let keyboardClient = KeyboardBrightnessClient()
 
+    override nonisolated init() {
+        self.lastKnownAuthorization = AXIsProcessTrusted()
+        super.init()
+        installObservers()
+    }
+
     deinit {
-        stopMonitoringAccessibilityAuthorization()
+        for token in observerTokens {
+            NotificationCenter.default.removeObserver(token)
+        }
+    }
+
+    private nonisolated func installObservers() {
+        let center = NotificationCenter.default
+        let trustToken = center.addObserver(
+            forName: Self.trustDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let trusted = (notification.userInfo?["isTrusted"] as? Bool) ?? AXIsProcessTrusted()
+            Task { @MainActor [weak self] in
+                self?.notifyAuthorizationChange(trusted)
+            }
+        }
+        let activeToken = center.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.notifyAuthorizationChange(AXIsProcessTrusted())
+            }
+        }
+        observerTokens = [trustToken, activeToken]
     }
 
     @MainActor
     private func notifyAuthorizationChange(_ granted: Bool) {
         guard lastKnownAuthorization != granted else { return }
         lastKnownAuthorization = granted
+        OrviosLog.permissions.info("Accessibility authorization changed: \(granted, privacy: .public)")
         NotificationCenter.default.post(
             name: .accessibilityAuthorizationChanged,
             object: nil,
@@ -98,65 +139,14 @@ final class XPCHelperClient: NSObject {
 
     // MARK: - Monitoring
 
-    nonisolated func startMonitoringAccessibilityAuthorization(every interval: TimeInterval = 3.0) {
-        stopMonitoringAccessibilityAuthorization()
-
-        let recheck: @Sendable (Notification) -> Void = { [weak self] _ in
-            Task.detached { [weak self] in
-                try? await Task.sleep(for: .milliseconds(300))
-                _ = await self?.isAccessibilityAuthorized()
-            }
-        }
-        let distributedCenter: NotificationCenter = DistributedNotificationCenter.default()
-        let workspaceCenter = NSWorkspace.shared.notificationCenter
-        let observers: [(center: NotificationCenter, token: NSObjectProtocol)] = [
-            (distributedCenter, distributedCenter.addObserver(
-                forName: Notification.Name("com.apple.accessibility.api"),
-                object: nil, queue: nil, using: recheck)),
-            (workspaceCenter, workspaceCenter.addObserver(
-                forName: NSWorkspace.didWakeNotification,
-                object: nil, queue: nil, using: recheck)),
-        ]
-
-        let task = Task.detached { [weak self] in
-            var delay = max(interval, 0.5)
-            let maxDelay = max(delay, 30.0)
-            while !Task.isCancelled {
-                guard let self else { return }
-                let authorized = await self.isAccessibilityAuthorized()
-                if authorized { return }
-                do {
-                    try await Task.sleep(for: .seconds(delay))
-                } catch { return }
-                delay = min(delay * 2, maxDelay)
-            }
-        }
-
-        monitorLock.lock()
-        monitorObservers = observers
-        monitoringTask = task
-        monitorLock.unlock()
+    /// Kept for source compatibility with `OrviosNotch` callers. Trust changes are delivered by the shared
+    /// observers installed in `init`, so this only performs a one-off re-check (no timer, no extra observers).
+    nonisolated func startMonitoringAccessibilityAuthorization() {
+        Task { _ = await isAccessibilityAuthorized() }
     }
 
-    nonisolated func stopMonitoringAccessibilityAuthorization() {
-        monitorLock.lock()
-        let task = monitoringTask
-        let observers = monitorObservers
-        monitoringTask = nil
-        monitorObservers = []
-        monitorLock.unlock()
-
-        task?.cancel()
-        for observer in observers {
-            observer.center.removeObserver(observer.token)
-        }
-    }
-
-    var isMonitoring: Bool {
-        monitorLock.lock()
-        defer { monitorLock.unlock() }
-        return monitoringTask != nil || !monitorObservers.isEmpty
-    }
+    /// No-op: there is no background polling to stop. Retained for source compatibility.
+    nonisolated func stopMonitoringAccessibilityAuthorization() {}
 
     // MARK: - Accessibility
 

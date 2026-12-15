@@ -3,25 +3,35 @@ import CoreGraphics
 import Foundation
 import OrviosCore
 
-/// Manages Quartz `CGEventTap`s for translating Force Touch Stage 2 clicks into middle clicks.
+/// Translates Force Touch Stage 2 clicks into middle clicks through two `EventTapHub` channels.
 ///
-/// Uses a two-tap design for minimal energy usage:
-/// 1. `clickEventTap` stays enabled and listens only to `leftMouseDown` / `leftMouseUp`
-///    (zero wakeups during cursor movement, scrolling, swiping, or pinching).
-/// 2. `pressureEventTap` listens to `leftMouseDragged`, `gesture` (29), and `pressure` (34),
-///    and is dynamically enabled **only** while an active left click can still trigger or
-///    suppress a Force Click — remaining disabled at idle and after drags exceed tolerance.
+/// Uses a two-channel design for minimal energy usage:
+/// 1. A click registration on `.pointer` stays live and listens only to `leftMouseDown` / `leftMouseUp`
+///    (zero extra wakeups during cursor movement, scrolling, swiping, or pinching).
+/// 2. A pressure registration on `.gesture` listens to `leftMouseDragged`, `gesture` (29), and
+///    `pressure` (34). The channel is paused via `EventTapHub.setChannelPaused` **except** while an
+///    active left click can still trigger or suppress a Force Click, so the Mach port is never torn
+///    down on every click and trackpad gestures never wake us at idle.
 ///
 /// Must be created, configured, started, and stopped on the main thread.
+@MainActor
 public final class ForceClickEventTap {
-    private static let syntheticEventTag: Int64 = OrviosSyntheticEvent.tag
-    private static let gestureRawValue: UInt32 = UInt32(NSEvent.EventType.gesture.rawValue)   // 29
-    private static let pressureRawValue: UInt32 = UInt32(NSEvent.EventType.pressure.rawValue) // 34
+    private nonisolated static let gestureRawValue: UInt32 = UInt32(NSEvent.EventType.gesture.rawValue)   // 29
+    private nonisolated static let pressureRawValue: UInt32 = UInt32(NSEvent.EventType.pressure.rawValue) // 34
 
-    private var clickEventTap: CFMachPort?
-    private var clickRunLoopSource: CFRunLoopSource?
-    private var pressureEventTap: CFMachPort?
-    private var pressureRunLoopSource: CFRunLoopSource?
+    /// Holds workspace observer tokens so the nonisolated `deinit` can hand them to the main actor.
+    private final class ObserverBox: @unchecked Sendable {
+        var tokens: [NSObjectProtocol] = []
+    }
+
+    /// Stable `EventTapHub` registration identifiers (unique per instance).
+    private nonisolated let clickHubID = "forceClick.click.\(UUID().uuidString)"
+    private nonisolated let pressureHubID = "forceClick.pressure.\(UUID().uuidString)"
+    private nonisolated let observerBox = ObserverBox()
+
+    private var isRegistered = false
+    private var isPointerChannelLive = false
+    private var isGestureChannelLive = false
     private var isPressureTapEnabled = false
 
     private var stateMachine = ForceClickStateMachine()
@@ -29,7 +39,6 @@ public final class ForceClickEventTap {
     private var activePressBundleIdentifier: String?
     private var pressOrigin: CGPoint?
     private var lastMouseLocation: CGPoint?
-    private var workspaceObservers: [NSObjectProtocol] = []
 
     public var configuration: ForceClickConfiguration {
         didSet {
@@ -57,11 +66,18 @@ public final class ForceClickEventTap {
     }
 
     deinit {
-        stop()
-        for observer in workspaceObservers {
-            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        // `EventTapHub` / `NSWorkspace` are main-actor isolated; hop with Sendable copies only.
+        let clickID = clickHubID
+        let pressureID = pressureHubID
+        let box = observerBox
+        Task { @MainActor in
+            EventTapHub.shared.unregister(channel: .pointer, id: clickID)
+            EventTapHub.shared.unregister(channel: .gesture, id: pressureID)
+            for token in box.tokens {
+                NSWorkspace.shared.notificationCenter.removeObserver(token)
+            }
+            box.tokens.removeAll()
         }
-        workspaceObservers.removeAll()
     }
 
     @discardableResult
@@ -75,106 +91,108 @@ public final class ForceClickEventTap {
         resetPressTracking()
 
         let clickMask: CGEventMask =
-            (1 << UInt64(CGEventType.leftMouseDown.rawValue)) |
-            (1 << UInt64(CGEventType.leftMouseUp.rawValue))
+            (CGEventMask(1) << UInt64(CGEventType.leftMouseDown.rawValue)) |
+            (CGEventMask(1) << UInt64(CGEventType.leftMouseUp.rawValue))
 
         let pressureMask: CGEventMask =
-            (1 << UInt64(CGEventType.leftMouseDragged.rawValue)) |
-            (1 << UInt64(Self.gestureRawValue)) |
-            (1 << UInt64(Self.pressureRawValue))
+            (CGEventMask(1) << UInt64(CGEventType.leftMouseDragged.rawValue)) |
+            (CGEventMask(1) << UInt64(Self.gestureRawValue)) |
+            (CGEventMask(1) << UInt64(Self.pressureRawValue))
 
-        let userInfo = Unmanaged.passUnretained(self).toOpaque()
-        guard let clickTap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: clickMask,
-            callback: Self.clickEventTapCallback,
-            userInfo: userInfo
-        ) else {
-            isRunning = false
-            return false
-        }
-
-        guard let clickSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, clickTap, 0) else {
-            CFMachPortInvalidate(clickTap)
-            isRunning = false
-            return false
-        }
-
-        guard let pressureTap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: pressureMask,
-            callback: Self.pressureEventTapCallback,
-            userInfo: userInfo
-        ) else {
-            CFMachPortInvalidate(clickTap)
-            isRunning = false
-            return false
-        }
-
-        guard let pressureSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, pressureTap, 0) else {
-            CFMachPortInvalidate(pressureTap)
-            CFMachPortInvalidate(clickTap)
-            isRunning = false
-            return false
-        }
-
-        clickEventTap = clickTap
-        clickRunLoopSource = clickSource
-        pressureEventTap = pressureTap
-        pressureRunLoopSource = pressureSource
-
-        let mainRunLoop = CFRunLoopGetMain()
-        CFRunLoopAddSource(mainRunLoop, clickSource, .commonModes)
-        CFRunLoopAddSource(mainRunLoop, pressureSource, .commonModes)
-
-        // Keep the pressure/gesture tap disabled while idle so trackpad gestures never wake us.
+        // Keep the pressure/gesture channel paused while idle so trackpad gestures never wake us.
         isPressureTapEnabled = false
-        CGEvent.tapEnable(tap: pressureTap, enable: false)
-        CGEvent.tapEnable(tap: clickTap, enable: true)
+        EventTapHub.shared.setChannelPaused(true, channel: .gesture)
+        isRegistered = true
+        isPointerChannelLive = false
+        isGestureChannelLive = false
+
+        let clickRunning = EventTapHub.shared.register(
+            channel: .pointer,
+            id: clickHubID,
+            priority: 20,
+            eventMask: clickMask,
+            passesSyntheticEvents: false,
+            onTapRunningChanged: { [weak self] running in
+                self?.hubTapRunningChanged(channel: .pointer, running: running)
+            },
+            handler: { [weak self] type, event in
+                self?.handleClickEvent(type: type, event: event) ?? .passThrough
+            }
+        )
+
+        guard clickRunning else {
+            teardownRegistrations()
+            isRunning = false
+            return false
+        }
+        isPointerChannelLive = true
+
+        let pressureRunning = EventTapHub.shared.register(
+            channel: .gesture,
+            id: pressureHubID,
+            priority: 20,
+            eventMask: pressureMask,
+            passesSyntheticEvents: false,
+            onTapRunningChanged: { [weak self] running in
+                self?.hubTapRunningChanged(channel: .gesture, running: running)
+            },
+            handler: { [weak self] type, event in
+                self?.handlePressureEvent(type: type, event: event) ?? .passThrough
+            }
+        )
+
+        guard pressureRunning else {
+            teardownRegistrations()
+            isRunning = false
+            return false
+        }
+        isGestureChannelLive = true
 
         isRunning = true
         return true
     }
 
     public func stop() {
-        let mainRunLoop = CFRunLoopGetMain()
-        let pressureTap = pressureEventTap
-        let pressureSource = pressureRunLoopSource
-        let clickTap = clickEventTap
-        let clickSource = clickRunLoopSource
-
-        pressureEventTap = nil
-        pressureRunLoopSource = nil
-        clickEventTap = nil
-        clickRunLoopSource = nil
-        isPressureTapEnabled = false
+        teardownRegistrations()
 
         stateMachine.reset()
         activePressBundleIdentifier = nil
         pressOrigin = nil
         lastMouseLocation = nil
 
-        if let pressureTap {
-            CGEvent.tapEnable(tap: pressureTap, enable: false)
-            CFMachPortInvalidate(pressureTap)
-        }
-        if let pressureSource {
-            CFRunLoopRemoveSource(mainRunLoop, pressureSource, .commonModes)
-        }
-
-        if let clickTap {
-            CGEvent.tapEnable(tap: clickTap, enable: false)
-            CFMachPortInvalidate(clickTap)
-        }
-        if let clickSource {
-            CFRunLoopRemoveSource(mainRunLoop, clickSource, .commonModes)
-        }
-
         isRunning = false
+    }
+
+    private func teardownRegistrations() {
+        isRegistered = false
+        isPointerChannelLive = false
+        isGestureChannelLive = false
+        isPressureTapEnabled = false
+        EventTapHub.shared.unregister(channel: .gesture, id: pressureHubID)
+        EventTapHub.shared.unregister(channel: .pointer, id: clickHubID)
+        EventTapHub.shared.setChannelPaused(true, channel: .gesture)
+    }
+
+    /// Called by `EventTapHub` when either shared channel is created, lost, or recovered.
+    private func hubTapRunningChanged(channel: EventTapHub.Channel, running: Bool) {
+        guard isRegistered else { return }
+        switch channel {
+        case .pointer:
+            isPointerChannelLive = running
+        case .gesture:
+            isGestureChannelLive = running
+        case .keyboard:
+            return
+        }
+
+        let live = isPointerChannelLive && isGestureChannelLive
+        if !live && isRunning {
+            resetPressTracking()
+        }
+        // While `start()` is still registering the second channel, wait for it before reporting running.
+        if live || isRunning {
+            isRunning = live
+        }
     }
 
     private func resetPressTracking() {
@@ -188,8 +206,8 @@ public final class ForceClickEventTap {
     private func setPressureTapEnabled(_ enabled: Bool) {
         guard enabled != isPressureTapEnabled else { return }
         isPressureTapEnabled = enabled
-        if let pressureEventTap {
-            CGEvent.tapEnable(tap: pressureEventTap, enable: enabled)
+        if isRegistered {
+            EventTapHub.shared.setChannelPaused(!enabled, channel: .gesture)
         }
     }
 
@@ -206,7 +224,10 @@ public final class ForceClickEventTap {
             queue: .main
         ) { [weak self] notification in
             let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            self?.frontmostBundleIdentifier = app?.bundleIdentifier
+            let bundleID = app?.bundleIdentifier
+            MainActor.assumeIsolated {
+                self?.frontmostBundleIdentifier = bundleID
+            }
         }
 
         let wakeObserver = center.addObserver(
@@ -214,7 +235,9 @@ public final class ForceClickEventTap {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.recoverAfterSystemResume()
+            MainActor.assumeIsolated {
+                self?.recoverAfterSystemResume()
+            }
         }
 
         let sessionObserver = center.addObserver(
@@ -222,10 +245,12 @@ public final class ForceClickEventTap {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.recoverAfterSystemResume()
+            MainActor.assumeIsolated {
+                self?.recoverAfterSystemResume()
+            }
         }
 
-        workspaceObservers = [activateObserver, wakeObserver, sessionObserver]
+        observerBox.tokens = [activateObserver, wakeObserver, sessionObserver]
     }
 
     private func recoverAfterSystemResume() {
@@ -233,82 +258,24 @@ public final class ForceClickEventTap {
         frontmostBundleIdentifier = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
 
         guard isRunning else { return }
-        guard let clickTap = clickEventTap, let pressureTap = pressureEventTap else {
+
+        // Always keep the pressure/gesture channel paused until the next left-click begins.
+        isPressureTapEnabled = false
+        EventTapHub.shared.setChannelPaused(true, channel: .gesture)
+
+        // `EventTapHub` re-enables tapped channels on `.tapDisabledBy*`; only rebuild if a channel died.
+        if !EventTapHub.shared.isChannelRunning(.pointer) || !EventTapHub.shared.isChannelRunning(.gesture) {
             stop()
             _ = start()
-            return
         }
-
-        // Always keep the secondary pressure/gesture tap off until the next left-click begins.
-        isPressureTapEnabled = false
-        CGEvent.tapEnable(tap: pressureTap, enable: false)
-
-        if !CGEvent.tapIsEnabled(tap: clickTap) {
-            CGEvent.tapEnable(tap: clickTap, enable: true)
-            if !CGEvent.tapIsEnabled(tap: clickTap) {
-                stop()
-                _ = start()
-            }
-        }
-    }
-
-    private static let clickEventTapCallback: CGEventTapCallBack = { proxy, type, event, userInfo in
-        guard let userInfo else {
-            return Unmanaged.passUnretained(event)
-        }
-        let instance = Unmanaged<ForceClickEventTap>.fromOpaque(userInfo).takeUnretainedValue()
-        return instance.handleClickEvent(proxy: proxy, type: type, event: event)
-    }
-
-    private static let pressureEventTapCallback: CGEventTapCallBack = { proxy, type, event, userInfo in
-        guard let userInfo else {
-            return Unmanaged.passUnretained(event)
-        }
-        let instance = Unmanaged<ForceClickEventTap>.fromOpaque(userInfo).takeUnretainedValue()
-        return instance.handlePressureEvent(proxy: proxy, type: type, event: event)
     }
 
     private func handleClickEvent(
-        proxy: CGEventTapProxy,
         type: CGEventType,
         event: CGEvent
-    ) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByUserInput {
-            if let clickEventTap, CGEvent.tapIsEnabled(tap: clickEventTap) {
-                return Unmanaged.passUnretained(event)
-            }
-            resetPressTracking()
-            if isRunning, let clickEventTap {
-                CGEvent.tapEnable(tap: clickEventTap, enable: true)
-                if !CGEvent.tapIsEnabled(tap: clickEventTap) {
-                    DispatchQueue.main.async { [weak self] in
-                        self?.stop()
-                    }
-                }
-            }
-            return Unmanaged.passUnretained(event)
-        }
-
-        if type == .tapDisabledByTimeout {
-            resetPressTracking()
-            if isRunning, let clickEventTap {
-                CGEvent.tapEnable(tap: clickEventTap, enable: true)
-                if !CGEvent.tapIsEnabled(tap: clickEventTap) {
-                    DispatchQueue.main.async { [weak self] in
-                        self?.stop()
-                    }
-                }
-            }
-            return Unmanaged.passUnretained(event)
-        }
-
-        // Ignore synthetic events created by orvios itself.
-        if event.getIntegerValueField(.eventSourceUserData) == Self.syntheticEventTag {
-            return Unmanaged.passUnretained(event)
-        }
-
+    ) -> EventTapHub.Disposition {
         guard configuration.isEnabled else {
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
         switch type {
@@ -324,7 +291,7 @@ public final class ForceClickEventTap {
                 // Full WindowServer window-list inspection is deferred to Stage 2 pressure so
                 // normal OS-wide left clicks never incur CGWindowListCopyWindowInfo IPC.
                 resetPressTracking()
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
 
             let timestamp = Double(event.timestamp) / 1_000_000_000.0
@@ -346,7 +313,7 @@ public final class ForceClickEventTap {
                 activePressBundleIdentifier = nil
                 pressOrigin = nil
                 setPressureTapEnabled(false)
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
 
             let loc = event.location
@@ -368,62 +335,26 @@ public final class ForceClickEventTap {
             return apply(decision: decision, to: event)
 
         default:
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
     }
 
     private func handlePressureEvent(
-        proxy: CGEventTapProxy,
         type: CGEventType,
         event: CGEvent
-    ) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByUserInput {
-            // Disabling the pressure tap ourselves triggers `.tapDisabledByUserInput` asynchronously.
-            // Ignore it when we expect it disabled OR when a rapid next click has already re-enabled it.
-            if !isPressureTapEnabled {
-                return Unmanaged.passUnretained(event)
-            }
-            if let pressureEventTap, CGEvent.tapIsEnabled(tap: pressureEventTap) {
-                return Unmanaged.passUnretained(event)
-            }
-            resetPressTracking()
-            return Unmanaged.passUnretained(event)
-        }
-
-        if type == .tapDisabledByTimeout {
-            resetPressTracking()
-            if isRunning, let pressureEventTap {
-                // Probe whether the tap can still be re-enabled (e.g. Accessibility not revoked),
-                // then immediately disable again since press tracking was just reset.
-                CGEvent.tapEnable(tap: pressureEventTap, enable: true)
-                let canReenable = CGEvent.tapIsEnabled(tap: pressureEventTap)
-                CGEvent.tapEnable(tap: pressureEventTap, enable: false)
-                if !canReenable {
-                    DispatchQueue.main.async { [weak self] in
-                        self?.stop()
-                    }
-                }
-            }
-            return Unmanaged.passUnretained(event)
-        }
-
+    ) -> EventTapHub.Disposition {
         // Ultra-cheap idle guard: avoid NSEvent bridging or struct work for any queued event
-        // that arrives just as we turn the pressure tap back off.
+        // that arrives just as we pause the gesture channel again.
         guard isPressureTapEnabled,
               configuration.isEnabled,
               stateMachine.needsActiveGestureMonitoring
         else {
-            return Unmanaged.passUnretained(event)
-        }
-
-        // Ignore synthetic events created by orvios itself.
-        if event.getIntegerValueField(.eventSourceUserData) == Self.syntheticEventTag {
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
         let timestamp = Double(event.timestamp) / 1_000_000_000.0
         guard let inputEvent = translatePressureOrDragEvent(type: type, event: event, timestamp: timestamp) else {
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
         // Resolve screen-capture suppression and excluded app once a Stage 2 pressure event arrives.
@@ -438,18 +369,15 @@ public final class ForceClickEventTap {
             if configuration.disableDuringScreenCapture {
                 let activeFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
                     ?? frontmostBundleIdentifier
-                let isOwnOverlay = MainActor.assumeIsolated {
-                    RegionSelectionOverlayController.isAnySelectionActive
-                }
                 if ForceClickScreenCaptureDetector.isScreenCaptureActive(
                     at: lookupPoint,
                     windows: windows,
                     displayBounds: Self.activeDisplayBounds(),
                     frontmostBundleIdentifier: activeFrontmost,
-                    isOwnRegionSelectionActive: isOwnOverlay
+                    isOwnRegionSelectionActive: RegionSelectionOverlayController.isAnySelectionActive
                 ) {
                     resetPressTracking()
-                    return Unmanaged.passUnretained(event)
+                    return .passThrough
                 }
             }
 
@@ -479,10 +407,10 @@ public final class ForceClickEventTap {
         return apply(decision: decision, to: event)
     }
 
-    private func apply(decision: ForceClickDecision, to event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func apply(decision: ForceClickDecision, to event: CGEvent) -> EventTapHub.Disposition {
         if let target = decision.emitMiddleClickAt {
             postMiddleClick(at: CGPoint(x: target.x, y: target.y), flags: event.flags)
-            DispatchQueue.main.async { [weak self] in
+            Task { @MainActor [weak self] in
                 self?.onMiddleClickEmitted?()
             }
         }
@@ -491,10 +419,7 @@ public final class ForceClickEventTap {
             NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
         }
 
-        if decision.consumeOriginalEvent {
-            return nil
-        }
-        return Unmanaged.passUnretained(event)
+        return decision.consumeOriginalEvent ? .consume : .passThrough
     }
 
     private func translatePressureOrDragEvent(
@@ -533,10 +458,7 @@ public final class ForceClickEventTap {
     /// O(1) screen-capture check safe for every `leftMouseDown` (zero WindowServer IPC).
     /// Full window-list overlay detection runs only when a Stage 2 pressure event arrives.
     private func isFastScreenCaptureActive() -> Bool {
-        let isOwnOverlay = MainActor.assumeIsolated {
-            RegionSelectionOverlayController.isAnySelectionActive
-        }
-        if isOwnOverlay {
+        if RegionSelectionOverlayController.isAnySelectionActive {
             return true
         }
 
@@ -548,7 +470,7 @@ public final class ForceClickEventTap {
 
     /// Collects front-to-back on-screen window snapshots covering `point`, stopping once the first
     /// normal third-party application window under `point` has been recorded.
-    private static func windowSnapshots(containing point: PointerPoint) -> [ForceClickWindowSnapshot] {
+    private nonisolated static func windowSnapshots(containing point: PointerPoint) -> [ForceClickWindowSnapshot] {
         guard let infoList = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
@@ -621,7 +543,7 @@ public final class ForceClickEventTap {
 
     /// Returns active display bounds in Quartz global coordinates (top-left origin),
     /// matching `CGEvent.location` and `kCGWindowBounds`.
-    private static func activeDisplayBounds() -> [ForceClickRect] {
+    private nonisolated static func activeDisplayBounds() -> [ForceClickRect] {
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else {
             return []
@@ -662,11 +584,11 @@ public final class ForceClickEventTap {
 
         down.setIntegerValueField(.mouseEventButtonNumber, value: 2)
         down.setIntegerValueField(.mouseEventClickState, value: 1)
-        down.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventTag)
+        down.setIntegerValueField(.eventSourceUserData, value: OrviosSyntheticEvent.tag)
 
         up.setIntegerValueField(.mouseEventButtonNumber, value: 2)
         up.setIntegerValueField(.mouseEventClickState, value: 1)
-        up.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventTag)
+        up.setIntegerValueField(.eventSourceUserData, value: OrviosSyntheticEvent.tag)
 
         if configuration.preserveModifierKeys {
             let modifierMask: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand]

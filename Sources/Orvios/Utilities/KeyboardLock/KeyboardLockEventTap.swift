@@ -3,61 +3,54 @@ import CoreGraphics
 import Foundation
 import OrviosCore
 
-/// Self-healing `CGEventTap` that blocks keyboard and system media key events (`keyDown`, `keyUp`,
+/// `EventTapHub`-backed handler that blocks keyboard and system media key events (`keyDown`, `keyUp`,
 /// `flagsChanged`, and `NX_SYSDEFINED` aux control keys) while leaving mouse, trackpad, and pointer
-/// events completely untouched.
+/// events completely untouched (it never registers on the pointer channel).
 ///
-/// The tap is only active during an active lock session and is unconditionally torn down on unlock
-/// or shutdown, ensuring zero idle overhead. All shared mutable state is protected by an `NSLock`
-/// so the `nonisolated` `CGEventTapCallBack` is strictly thread-safe.
-public final class KeyboardLockEventTap: @unchecked Sendable {
+/// The handler is only registered during an active lock session and is unconditionally unregistered
+/// on unlock or shutdown, ensuring zero idle overhead. It is registered right after `HyperKeyEventTap`
+/// (priority `10`) so F18 → Hyper modifier injection happens before the unlock shortcut is evaluated,
+/// and ahead of every other keyboard utility so a locked keyboard cannot reach them.
+@MainActor
+public final class KeyboardLockEventTap {
     /// macOS `NX_SYSDEFINED` raw event type value (`14`).
-    public static let nxSysDefinedRawValue: UInt32 = 14
+    public nonisolated static let nxSysDefinedRawValue: UInt32 = 14
     /// `NSEvent.EventSubtype` raw value for `NX_SUBTYPE_AUX_CONTROL_BUTTONS` (volume/brightness/media keys).
-    private static let auxControlButtonsSubtype: Int16 = 8
+    private nonisolated static let auxControlButtonsSubtype: Int16 = 8
 
-    private struct LockedState {
-        var isLocked: Bool = false
-        var scope: KeyboardLockScope = .allKeyboards
-        var hardwareSnapshot: KeyboardHardwareSnapshot = KeyboardHardwareSnapshot(
-            hasBuiltInKeyboard: true,
-            hasExternalKeyboard: false
-        )
-        var toggleHotkey: GlobalHotkey?
-        var releaseTracker = KeyboardLockInputReleaseTracker()
-        var eventTap: CFMachPort?
-        var runLoopSource: CFRunLoopSource?
-        var isRunning: Bool = false
-        var onBlockedKeystroke: (@MainActor @Sendable () -> Void)?
-        var onToggleHotkeyPressed: (@MainActor @Sendable () -> Void)?
-        var onTapRunningChanged: (@MainActor @Sendable (Bool) -> Void)?
-    }
+    /// Stable `EventTapHub` registration identifier (unique per instance).
+    private nonisolated let hubID = "keyboardLock.\(UUID().uuidString)"
 
-    private let lock = NSLock()
-    private var state = LockedState()
+    private var isLocked: Bool = false
+    private var scope: KeyboardLockScope = .allKeyboards
+    private var hardwareSnapshot = KeyboardHardwareSnapshot(
+        hasBuiltInKeyboard: true,
+        hasExternalKeyboard: false
+    )
+    private var toggleHotkey: GlobalHotkey?
+    private var releaseTracker = KeyboardLockInputReleaseTracker()
+    private var onBlockedKeystroke: (@MainActor @Sendable () -> Void)?
+    private var onToggleHotkeyPressed: (@MainActor @Sendable () -> Void)?
+    private var onTapRunningChanged: (@MainActor @Sendable (Bool) -> Void)?
 
-    public var isRunning: Bool {
-        withLock { state.isRunning }
+    public private(set) var isRunning: Bool = false {
+        didSet {
+            guard oldValue != isRunning, let callback = onTapRunningChanged else { return }
+            let running = isRunning
+            // Deliver asynchronously so callers never re-enter while `start()` / `stop()` are mid-flight.
+            Task { @MainActor in
+                callback(running)
+            }
+        }
     }
 
     public init() {}
 
     deinit {
-        let (source, tap): (CFRunLoopSource?, CFMachPort?) = withLock {
-            let s = state.runLoopSource
-            let t = state.eventTap
-            state.runLoopSource = nil
-            state.eventTap = nil
-            state.isRunning = false
-            state.isLocked = false
-            return (s, t)
-        }
-        if let source {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        if let tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
+        // `EventTapHub` is main-actor isolated; hop with a Sendable copy of the id only.
+        let id = hubID
+        Task { @MainActor in
+            EventTapHub.shared.unregister(channel: .keyboard, id: id)
         }
     }
 
@@ -66,11 +59,9 @@ public final class KeyboardLockEventTap: @unchecked Sendable {
         onToggleHotkeyPressed: (@MainActor @Sendable () -> Void)?,
         onTapRunningChanged: (@MainActor @Sendable (Bool) -> Void)?
     ) {
-        withLock {
-            state.onBlockedKeystroke = onBlockedKeystroke
-            state.onToggleHotkeyPressed = onToggleHotkeyPressed
-            state.onTapRunningChanged = onTapRunningChanged
-        }
+        self.onBlockedKeystroke = onBlockedKeystroke
+        self.onToggleHotkeyPressed = onToggleHotkeyPressed
+        self.onTapRunningChanged = onTapRunningChanged
     }
 
     public func configure(
@@ -95,48 +86,32 @@ public final class KeyboardLockEventTap: @unchecked Sendable {
             initialModifiers = []
         }
 
-        withLock {
-            state.isLocked = isLocked
-            state.scope = scope
-            state.hardwareSnapshot = hardwareSnapshot
-            state.toggleHotkey = toggleHotkey
-            state.releaseTracker.reset(
-                initialModifiers: initialModifiers,
-                initialHeldKeyCodes: initialHeldKeyCodes
-            )
-        }
+        self.isLocked = isLocked
+        self.scope = scope
+        self.hardwareSnapshot = hardwareSnapshot
+        self.toggleHotkey = toggleHotkey
+        releaseTracker.reset(
+            initialModifiers: initialModifiers,
+            initialHeldKeyCodes: initialHeldKeyCodes
+        )
     }
 
     public func updateScope(_ scope: KeyboardLockScope, toggleHotkey: GlobalHotkey?) {
-        withLock {
-            state.scope = scope
-            state.toggleHotkey = toggleHotkey
-        }
+        self.scope = scope
+        self.toggleHotkey = toggleHotkey
     }
 
     public func setLocked(_ locked: Bool) {
-        withLock {
-            state.isLocked = locked
-            if !locked {
-                state.releaseTracker.reset()
-            }
+        isLocked = locked
+        if !locked {
+            releaseTracker.reset()
         }
     }
 
     @discardableResult
     public func start() -> Bool {
-        let existingTap: CFMachPort? = withLock {
-            state.isRunning ? state.eventTap : nil
-        }
-        if let existingTap {
-            if CGEvent.tapIsEnabled(tap: existingTap) {
-                return true
-            }
-            CGEvent.tapEnable(tap: existingTap, enable: true)
-            if CGEvent.tapIsEnabled(tap: existingTap) {
-                return true
-            }
-            stop()
+        if isRunning && EventTapHub.shared.isChannelRunning(.keyboard) {
+            return true
         }
 
         let mask: CGEventMask =
@@ -145,172 +120,79 @@ public final class KeyboardLockEventTap: @unchecked Sendable {
             (CGEventMask(1) << UInt64(CGEventType.flagsChanged.rawValue)) |
             (CGEventMask(1) << UInt64(Self.nxSysDefinedRawValue))
 
-        let userInfo = Unmanaged.passUnretained(self).toOpaque()
-        // Install at `.tailAppendEventTap` so `HyperKeyEventTap` (`.headInsertEventTap`)
-        // transforms F18 → Hyper modifiers before KeyboardLock evaluates the unlock shortcut.
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .tailAppendEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: Self.eventTapCallback,
-            userInfo: userInfo
-        ) else {
-            let callback = withLock { () -> (@MainActor @Sendable (Bool) -> Void)? in
-                state.isRunning = false
-                return state.onTapRunningChanged
+        let running = EventTapHub.shared.register(
+            channel: .keyboard,
+            id: hubID,
+            priority: 20,
+            eventMask: mask,
+            passesSyntheticEvents: false,
+            onTapRunningChanged: { [weak self] running in
+                self?.hubTapRunningChanged(running)
+            },
+            handler: { [weak self] type, event in
+                self?.handleEvent(type: type, event: event) ?? .passThrough
             }
-            if let callback {
-                Task { @MainActor in
-                    callback(false)
-                }
-            }
+        )
+
+        guard running else {
+            EventTapHub.shared.unregister(channel: .keyboard, id: hubID)
+            isRunning = false
             return false
         }
 
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CFMachPortInvalidate(tap)
-            let callback = withLock { () -> (@MainActor @Sendable (Bool) -> Void)? in
-                state.isRunning = false
-                return state.onTapRunningChanged
-            }
-            if let callback {
-                Task { @MainActor in
-                    callback(false)
-                }
-            }
-            return false
-        }
-
-        let callback = withLock { () -> (@MainActor @Sendable (Bool) -> Void)? in
-            state.eventTap = tap
-            state.runLoopSource = source
-            state.isRunning = true
-            return state.onTapRunningChanged
-        }
-
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-
-        guard CGEvent.tapIsEnabled(tap: tap) else {
-            stop()
-            return false
-        }
-
-        if let callback {
-            Task { @MainActor in
-                callback(true)
-            }
-        }
+        isRunning = true
         return true
     }
 
     public func stop() {
-        let teardown: (source: CFRunLoopSource?, tap: CFMachPort?, wasRunning: Bool, callback: (@MainActor @Sendable (Bool) -> Void)?) = withLock {
-            let s = state.runLoopSource
-            let t = state.eventTap
-            let running = state.isRunning
-            let cb = state.onTapRunningChanged
-            state.runLoopSource = nil
-            state.eventTap = nil
-            state.isRunning = false
-            state.isLocked = false
-            state.releaseTracker.reset()
-            return (s, t, running, cb)
-        }
+        isLocked = false
+        releaseTracker.reset()
+        EventTapHub.shared.unregister(channel: .keyboard, id: hubID)
+        isRunning = false
+    }
 
-        if let source = teardown.source {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        if let tap = teardown.tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-        }
-
-        if teardown.wasRunning, let callback = teardown.callback {
-            Task { @MainActor in
-                callback(false)
+    /// Called by `EventTapHub` when the shared keyboard tap is created, lost, or recovered.
+    private func hubTapRunningChanged(_ running: Bool) {
+        if running {
+            // Modifiers may have changed while the tap was down; resync the release tracker.
+            if isLocked {
+                let liveModifiers = Self.lockModifierFlags(from: CGEventSource.flagsState(.combinedSessionState))
+                releaseTracker.reset(initialModifiers: liveModifiers)
             }
+            isRunning = true
+            return
         }
+        guard isRunning else { return }
+        isRunning = false
     }
 
     // MARK: - Event Handling
 
-    private nonisolated func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            let tapToReenable: CFMachPort? = withLock {
-                state.isRunning ? state.eventTap : nil
-            }
-            if let tapToReenable {
-                if type == .tapDisabledByUserInput && CGEvent.tapIsEnabled(tap: tapToReenable) {
-                    return Unmanaged.passUnretained(event)
-                }
-                CGEvent.tapEnable(tap: tapToReenable, enable: true)
-                if !CGEvent.tapIsEnabled(tap: tapToReenable) {
-                    Task { @MainActor [weak self] in
-                        self?.stop()
-                    }
-                } else {
-                    let liveModifiers = Self.lockModifierFlags(from: CGEventSource.flagsState(.combinedSessionState))
-                    withLock {
-                        state.releaseTracker.reset(initialModifiers: liveModifiers)
-                    }
-                }
-            }
-            return Unmanaged.passUnretained(event)
-        }
-
-        if event.getIntegerValueField(.eventSourceUserData) == OrviosSyntheticEvent.tag {
-            return Unmanaged.passUnretained(event)
-        }
-
+    private func handleEvent(type: CGEventType, event: CGEvent) -> EventTapHub.Disposition {
         let eventKind = Self.classifyEvent(type: type, event: event)
         guard eventKind != .mouseOrOther else {
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
-        let snapshot: (
-            isLocked: Bool,
-            scope: KeyboardLockScope,
-            hardware: KeyboardHardwareSnapshot,
-            toggleHotkey: GlobalHotkey?,
-            onBlockedKeystroke: (@MainActor @Sendable () -> Void)?,
-            onToggleHotkeyPressed: (@MainActor @Sendable () -> Void)?
-        ) = withLock {
-            (
-                state.isLocked,
-                state.scope,
-                state.hardwareSnapshot,
-                state.toggleHotkey,
-                state.onBlockedKeystroke,
-                state.onToggleHotkeyPressed
-            )
-        }
-
-        guard snapshot.isLocked else {
-            return Unmanaged.passUnretained(event)
+        guard isLocked else {
+            return .passThrough
         }
 
         // Allow keys and modifiers that were already held when locking via the Global Toggle Shortcut
         // to finish releasing cleanly so macOS never ends up with stuck keys or modifiers.
         if type == .keyUp {
             let keyCode = UInt32(clamping: event.getIntegerValueField(.keyboardEventKeycode))
-            let isPendingRelease = withLock {
-                state.releaseTracker.consumePendingKeyUpIfNeeded(keyCode: keyCode)
-            }
-            if isPendingRelease {
-                return Unmanaged.passUnretained(event)
+            if releaseTracker.consumePendingKeyUpIfNeeded(keyCode: keyCode) {
+                return .passThrough
             }
         }
 
         var flagsEvaluation: KeyboardLockFlagsEvaluation?
         if type == .flagsChanged {
             let currentMods = Self.lockModifierFlags(from: event.flags)
-            let evaluation = withLock {
-                state.releaseTracker.evaluateFlagsChanged(currentModifiers: currentMods)
-            }
+            let evaluation = releaseTracker.evaluateFlagsChanged(currentModifiers: currentMods)
             if evaluation.shouldPassThroughRelease {
-                return Unmanaged.passUnretained(event)
+                return .passThrough
             }
             flagsEvaluation = evaluation
         }
@@ -319,7 +201,7 @@ public final class KeyboardLockEventTap: @unchecked Sendable {
         // without ever leaking the keystroke to the frontmost application.
         if type == .keyDown,
            event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
-           let configuredHotkey = snapshot.toggleHotkey {
+           let configuredHotkey = toggleHotkey {
             let keyCode = UInt32(clamping: event.getIntegerValueField(.keyboardEventKeycode))
             let modifiers = Self.globalModifiers(from: event.flags)
             if KeyboardLockStateMachine.matchesToggleHotkey(
@@ -327,29 +209,29 @@ public final class KeyboardLockEventTap: @unchecked Sendable {
                 modifiers: modifiers,
                 configuredHotkey: configuredHotkey
             ) {
-                if let onToggle = snapshot.onToggleHotkeyPressed {
+                if let onToggle = onToggleHotkeyPressed {
                     Task { @MainActor in
                         onToggle()
                     }
                 }
-                return nil
+                return .consume
             }
         }
 
         let keyboardTypeID = event.getIntegerValueField(.keyboardEventKeyboardType)
-        let isBuiltIn = snapshot.hardware.classifyIsBuiltIn(
+        let isBuiltIn = hardwareSnapshot.classifyIsBuiltIn(
             keyboardTypeID: keyboardTypeID,
             eventKind: eventKind
         )
 
         let shouldBlock = KeyboardLockStateMachine.shouldBlockEventWhenLocked(
             kind: eventKind,
-            scope: snapshot.scope,
+            scope: scope,
             keyboardIsBuiltIn: isBuiltIn
         )
 
         guard shouldBlock else {
-            return Unmanaged.passUnretained(event)
+            return .passThrough
         }
 
         let shouldCount: Bool
@@ -359,16 +241,16 @@ public final class KeyboardLockEventTap: @unchecked Sendable {
             shouldCount = Self.shouldCountAsBlockedKeystroke(type: type, event: event)
         }
 
-        if shouldCount, let onBlocked = snapshot.onBlockedKeystroke {
+        if shouldCount, let onBlocked = onBlockedKeystroke {
             Task { @MainActor in
                 onBlocked()
             }
         }
 
-        return nil
+        return .consume
     }
 
-    private nonisolated static func classifyEvent(type: CGEventType, event: CGEvent) -> KeyboardLockEventKind {
+    private static func classifyEvent(type: CGEventType, event: CGEvent) -> KeyboardLockEventKind {
         switch type {
         case .keyDown:
             return .keyDown
@@ -389,7 +271,7 @@ public final class KeyboardLockEventTap: @unchecked Sendable {
         }
     }
 
-    private nonisolated static func shouldCountAsBlockedKeystroke(type: CGEventType, event: CGEvent) -> Bool {
+    private static func shouldCountAsBlockedKeystroke(type: CGEventType, event: CGEvent) -> Bool {
         switch type {
         case .keyDown:
             return event.getIntegerValueField(.keyboardEventAutorepeat) == 0
@@ -410,7 +292,7 @@ public final class KeyboardLockEventTap: @unchecked Sendable {
         }
     }
 
-    private nonisolated static func lockModifierFlags(from flags: CGEventFlags) -> KeyboardLockModifierFlags {
+    private static func lockModifierFlags(from flags: CGEventFlags) -> KeyboardLockModifierFlags {
         var result: KeyboardLockModifierFlags = []
         if flags.contains(.maskAlphaShift)  { result.insert(.capsLock) }
         if flags.contains(.maskShift)       { result.insert(.shift) }
@@ -421,26 +303,12 @@ public final class KeyboardLockEventTap: @unchecked Sendable {
         return result
     }
 
-    private nonisolated static func globalModifiers(from flags: CGEventFlags) -> GlobalHotkey.Modifiers {
+    private static func globalModifiers(from flags: CGEventFlags) -> GlobalHotkey.Modifiers {
         var result: GlobalHotkey.Modifiers = []
         if flags.contains(.maskCommand)   { result.insert(.command) }
         if flags.contains(.maskAlternate) { result.insert(.option) }
         if flags.contains(.maskControl)   { result.insert(.control) }
         if flags.contains(.maskShift)     { result.insert(.shift) }
         return result
-    }
-
-    private nonisolated func withLock<T>(_ body: () -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return body()
-    }
-
-    private nonisolated static let eventTapCallback: CGEventTapCallBack = { _, type, event, userInfo in
-        guard let userInfo else {
-            return Unmanaged.passUnretained(event)
-        }
-        let tap = Unmanaged<KeyboardLockEventTap>.fromOpaque(userInfo).takeUnretainedValue()
-        return tap.handleEvent(type: type, event: event)
     }
 }

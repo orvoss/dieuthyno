@@ -28,7 +28,7 @@ public final class KeyboardLockHUDController {
     public var onUnlockRequested: (() -> Void)?
 
     private let model = KeyboardLockHUDModel()
-    private var panel: KeyboardLockHUDPanel?
+    private var panel: FloatingOverlayPanel?
     private var visibilityToken: UInt64 = 0
 
     public var isVisible: Bool {
@@ -137,14 +137,16 @@ public final class KeyboardLockHUDController {
         return NSRect(origin: NSPoint(x: round(originX), y: round(originY)), size: size)
     }
 
-    private func ensurePanel() -> KeyboardLockHUDPanel {
+    private func ensurePanel() -> FloatingOverlayPanel {
         if let existing = panel {
             return existing
         }
 
         let initialSize = panelSize(showHardwareKeyNote: model.showHardwareKeyNote)
         let initialFrame = preferredPanelFrame(size: initialSize) ?? NSRect(origin: .zero, size: initialSize)
-        let newPanel = KeyboardLockHUDPanel(contentRect: initialFrame)
+        // Mouse-clickable (Unlock button) and draggable, but never key/main, so it never steals focus.
+        let newPanel = FloatingOverlayPanel(contentRect: initialFrame, level: .statusBar, ignoresMouseEvents: false)
+        newPanel.isMovableByWindowBackground = true
         let view = KeyboardLockHUDView(model: model) { [weak self] in
             self?.onUnlockRequested?()
         }
@@ -152,32 +154,6 @@ public final class KeyboardLockHUDController {
         self.panel = newPanel
         return newPanel
     }
-}
-
-private final class KeyboardLockHUDPanel: NSPanel {
-    init(contentRect: NSRect) {
-        super.init(
-            contentRect: contentRect,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-
-        isFloatingPanel = true
-        level = .statusBar
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = true
-        ignoresMouseEvents = false
-        isMovableByWindowBackground = true
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        animationBehavior = .utilityWindow
-    }
-
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
 }
 
 private struct KeyboardLockHUDView: View {

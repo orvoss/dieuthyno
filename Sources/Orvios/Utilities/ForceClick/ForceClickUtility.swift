@@ -19,7 +19,7 @@ public final class ForceClickUtility: OrviosUtility {
     public let requiresAccessibilityPermission = true
     public var onStateChange: (() -> Void)?
     @ObservationIgnored
-    public var onHotkeyToggled: ((Bool) -> Void)?
+    public var onHUDEvent: ((OrviosBridgeHUDEvent) -> Void)?
 
     public let permissionManager: AccessibilityPermissionManager
 
@@ -40,13 +40,19 @@ public final class ForceClickUtility: OrviosUtility {
     public private(set) var sessionMiddleClickCount: Int = 0
     public private(set) var hotkeyRegistrationFailed: Bool = false
 
-    private let defaults: UserDefaults
+    private let store: CodableDefaultsStore<ForceClickConfiguration>
     private let eventTap: ForceClickEventTap
     private let hotkeyManager = GlobalHotkeyManager()
 
     public var isEnabled: Bool {
         get { configuration.isEnabled }
         set { configuration.isEnabled = newValue }
+    }
+
+    public var statusLine: String {
+        if !isEnabled { return "Off" }
+        if healthState.needsAttention { return healthState.statusLabel }
+        return "Trackpad middle click"
     }
 
     public var healthState: UtilityHealthState {
@@ -67,8 +73,13 @@ public final class ForceClickUtility: OrviosUtility {
         defaults: UserDefaults = .standard
     ) {
         self.permissionManager = permissionManager
-        self.defaults = defaults
-        let initialConfig = Self.loadConfiguration(from: defaults)
+        let store = CodableDefaultsStore<ForceClickConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "ForceClick"
+        )
+        self.store = store
+        let initialConfig = store.load(default: ForceClickConfiguration())
         self.configuration = initialConfig
         self.eventTap = ForceClickEventTap(configuration: initialConfig)
 
@@ -82,7 +93,14 @@ public final class ForceClickUtility: OrviosUtility {
         self.hotkeyManager.onHotKeyPressed = { [weak self] in
             guard let self else { return }
             self.toggle()
-            self.onHotkeyToggled?(self.isEnabled)
+            self.onHUDEvent?(
+                OrviosBridgePolicy.hudEventForUtilityToggle(
+                    utilityID: self.id,
+                    name: self.descriptor.name,
+                    symbolName: self.descriptor.symbolName,
+                    isEnabled: self.isEnabled
+                )
+            )
         }
     }
 
@@ -178,17 +196,6 @@ public final class ForceClickUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> ForceClickConfiguration {
-        guard let data = defaults.data(forKey: Self.configStorageKey),
-              let decoded = try? JSONDecoder().decode(ForceClickConfiguration.self, from: data)
-        else {
-            return ForceClickConfiguration()
-        }
-        return decoded
+        store.save(configuration)
     }
 }

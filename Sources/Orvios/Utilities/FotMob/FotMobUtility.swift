@@ -45,7 +45,9 @@ public final class FotMobUtility: OrviosUtility {
     public private(set) var searchErrorMessage: String?
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configurationStore: CodableDefaultsStore<FotMobConfiguration>
+    @ObservationIgnored
+    private let snapshotStore: CodableDefaultsStore<FotMobTeamSnapshot?>
     @ObservationIgnored
     private let dataSource: any FotMobDataSource
     @ObservationIgnored
@@ -102,6 +104,23 @@ public final class FotMobUtility: OrviosUtility {
 
     public var menuBarTitle: String? {
         nil
+    }
+
+    /// The menu bar shows only the crest; the notch keeps the live/next-match badge.
+    public var bridgeBadgeText: String? {
+        isEnabled ? FotMobParser.formatMenuBarTitle(snapshot: snapshot, style: .liveOrNext) : nil
+    }
+
+    public var isBusy: Bool {
+        isLoading
+    }
+
+    public var directActionLabel: String? {
+        (isEnabled && configuration.selectedTeamID != nil) ? "Refresh" : nil
+    }
+
+    public func performBridgeDirectAction() {
+        refreshNow()
     }
 
     public var menuBarImage: NSImage? {
@@ -184,13 +203,24 @@ public final class FotMobUtility: OrviosUtility {
         dataSource: any FotMobDataSource = URLSessionFotMobDataSource(),
         widgetStore: FotMobWidgetStore = FotMobWidgetStore()
     ) {
-        self.defaults = defaults
+        let configurationStore = CodableDefaultsStore<FotMobConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "FotMob"
+        )
+        let snapshotStore = CodableDefaultsStore<FotMobTeamSnapshot?>(
+            key: Self.snapshotStorageKey,
+            defaults: defaults,
+            category: "FotMob"
+        )
+        self.configurationStore = configurationStore
+        self.snapshotStore = snapshotStore
         self.dataSource = dataSource
         self.widgetStore = widgetStore
-        let loadedConfig = Self.loadConfiguration(from: defaults)
+        let loadedConfig = configurationStore.load(default: FotMobConfiguration())
         self.configuration = loadedConfig
 
-        if let cached = Self.loadSnapshot(from: defaults),
+        if let cached = snapshotStore.load(default: nil),
            cached.team.id == loadedConfig.selectedTeamID {
             self.snapshot = cached
             self.isUsingCachedData = true
@@ -957,36 +987,14 @@ public final class FotMobUtility: OrviosUtility {
     // MARK: - Persistence
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
+        configurationStore.save(configuration)
     }
 
     private func persistSnapshot(_ snapshot: FotMobTeamSnapshot) {
-        if let data = try? JSONEncoder().encode(snapshot) {
-            defaults.set(data, forKey: Self.snapshotStorageKey)
-        }
+        snapshotStore.save(snapshot)
     }
 
     private func clearPersistedSnapshot() {
-        defaults.removeObject(forKey: Self.snapshotStorageKey)
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> FotMobConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(FotMobConfiguration.self, from: data)
-        else {
-            return FotMobConfiguration()
-        }
-        return decoded
-    }
-
-    private static func loadSnapshot(from defaults: UserDefaults) -> FotMobTeamSnapshot? {
-        guard let data = defaults.data(forKey: snapshotStorageKey),
-              let decoded = try? JSONDecoder().decode(FotMobTeamSnapshot.self, from: data)
-        else {
-            return nil
-        }
-        return decoded
+        snapshotStore.remove()
     }
 }

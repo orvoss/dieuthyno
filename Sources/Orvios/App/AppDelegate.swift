@@ -54,6 +54,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.boringNotchBridge?.publishState()
         }
 
+        registry.onUtilityUpdated = { [weak self] utilityID, metadataChanged in
+            guard !metadataChanged else { return }
+            if let utilityID {
+                self?.statusBarController?.updatePinnedStatusItem(for: utilityID)
+            }
+            self?.boringNotchBridge?.publishState()
+        }
+
         preferences.onChanged = { [weak self] in
             self?.statusBarController?.updateStatusIcon()
             self?.syncMenuBarPinningStates()
@@ -137,339 +145,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func wireBridgeHUDEvents(_ bridge: BoringNotchBridge) {
-        if let forceClick = registry.utilities.first(where: { $0 is ForceClickUtility }) as? ForceClickUtility {
-            forceClick.onHotkeyToggled = { [weak bridge, weak forceClick] enabled in
-                guard let bridge, let forceClick else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgePolicy.hudEventForUtilityToggle(
-                        utilityID: forceClick.id,
-                        name: forceClick.descriptor.name,
-                        symbolName: forceClick.descriptor.symbolName,
-                        isEnabled: enabled
-                    )
-                )
-            }
-        }
-
-        if let mouseFix = registry.utilities.first(where: { $0 is MouseFixUtility }) as? MouseFixUtility {
-            mouseFix.onHotkeyToggled = { [weak bridge, weak mouseFix] enabled in
-                guard let bridge, let mouseFix else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgePolicy.hudEventForUtilityToggle(
-                        utilityID: mouseFix.id,
-                        name: mouseFix.descriptor.name,
-                        symbolName: mouseFix.descriptor.symbolName,
-                        isEnabled: enabled
-                    )
-                )
-            }
-        }
-
-        if let battery = registry.utilities.first(where: { $0 is BatteryLimitUtility }) as? BatteryLimitUtility {
-            battery.onHotkeyToggled = { [weak bridge, weak battery] enabled in
-                guard let bridge, let battery else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgePolicy.hudEventForUtilityToggle(
-                        utilityID: battery.id,
-                        name: battery.descriptor.name,
-                        symbolName: battery.descriptor.symbolName,
-                        isEnabled: enabled
-                    )
-                )
-            }
-            battery.onTopUpChanged = { [weak bridge] isTopUpActive, limitPercent in
-                bridge?.emitHUDEvent(
-                    OrviosBridgePolicy.hudEventForTopUpChange(
-                        isTopUpActive: isTopUpActive,
-                        limitPercent: limitPercent
-                    )
-                )
-            }
-        }
-
-        if let speedtest = registry.utilities.first(where: { $0 is SpeedtestUtility }) as? SpeedtestUtility {
-            speedtest.onHotkeyTriggered = { [weak bridge] isRunning in
-                bridge?.emitHUDEvent(
-                    OrviosBridgePolicy.hudEventForSpeedtestState(isRunning: isRunning)
-                )
-            }
-            speedtest.onTestCompleted = { [weak bridge] speedText, latencyMs in
-                bridge?.emitHUDEvent(
-                    OrviosBridgePolicy.hudEventForSpeedtestComplete(
-                        speedText: speedText,
-                        latencyMs: latencyMs
-                    )
-                )
-            }
-        }
-
-        if let keepAwake = registry.utilities.first(where: { $0 is KeepAwakeUtility }) as? KeepAwakeUtility {
-            keepAwake.onHotkeyToggled = { [weak bridge, weak keepAwake] enabled in
-                guard let bridge, let keepAwake else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgePolicy.hudEventForUtilityToggle(
-                        utilityID: keepAwake.id,
-                        name: keepAwake.descriptor.name,
-                        symbolName: keepAwake.menuBarSymbolName,
-                        isEnabled: enabled
-                    )
-                )
-            }
-        }
-
-        if let audio = registry.utilities.first(where: { $0 is AudioControlUtility }) as? AudioControlUtility {
-            audio.onMicMuteToggled = { [weak bridge, weak audio] isMuted in
-                guard let bridge, let audio else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: audio.id,
-                        title: isMuted ? "Microphone Muted" : "Microphone Live",
-                        subtitle: audio.activeInputDevice?.name ?? "Default Input",
-                        symbolName: isMuted ? "mic.slash.fill" : "mic.fill",
-                        accent: isMuted ? .orange : .green,
-                        duration: 2.0
-                    )
-                )
-            }
-            audio.onBluetoothHijackBlocked = { [weak bridge, weak audio] reason in
-                guard let bridge, let audio else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: audio.id,
-                        title: "Bluetooth Mic Blocked",
-                        subtitle: reason,
-                        symbolName: "lock.shield.fill",
-                        accent: .blue,
-                        duration: 2.4
-                    )
-                )
-            }
-        }
-
-        if let quickToggles = registry.utilities.first(where: { $0 is QuickSystemTogglesUtility }) as? QuickSystemTogglesUtility {
-            quickToggles.onActionPerformed = { [weak bridge, weak quickToggles] title, subtitle, symbolName in
-                guard let bridge, let quickToggles else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: quickToggles.id,
-                        title: title,
-                        subtitle: subtitle ?? "",
-                        symbolName: symbolName,
-                        accent: .blue,
-                        duration: 1.8
-                    )
-                )
-            }
-        }
-
-        if let screenCapture = registry.utilities.first(where: { $0 is ScreenCaptureToolsUtility }) as? ScreenCaptureToolsUtility {
-            screenCapture.onClipboardCopied = { [weak bridge, weak screenCapture] title, subtitle, symbolName in
-                guard let bridge, let screenCapture else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: screenCapture.id,
-                        title: title,
-                        subtitle: subtitle ?? "",
-                        symbolName: symbolName,
-                        accent: .green,
-                        duration: 1.8
-                    )
-                )
-            }
-        }
-
-        if let menuBarHider = registry.utilities.first(where: { $0 is MenuBarHiderUtility }) as? MenuBarHiderUtility {
-            menuBarHider.onStateToggled = { [weak bridge, weak menuBarHider] state in
-                guard let bridge, let menuBarHider else { return }
-                let title: String
-                switch state {
-                case .collapsed:
-                    title = "Menu Bar Icons Hidden"
-                case .expandedHidden:
-                    title = "Hidden Icons Shown"
-                case .expandedAll:
-                    title = "All Menu Bar Icons Shown"
-                }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: menuBarHider.id,
-                        title: title,
-                        subtitle: menuBarHider.statusLine,
-                        symbolName: menuBarHider.descriptor.symbolName,
-                        accent: state.isExpanded ? .blue : .gray,
-                        duration: 1.6
-                    )
-                )
-            }
-        }
-
-        if let keyRemaps = registry.utilities.first(where: { $0 is KeyRemapsUtility }) as? KeyRemapsUtility {
-            keyRemaps.onHotkeyToggled = { [weak bridge, weak keyRemaps] enabled in
-                guard let bridge, let keyRemaps else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgePolicy.hudEventForUtilityToggle(
-                        utilityID: keyRemaps.id,
-                        name: keyRemaps.descriptor.name,
-                        symbolName: keyRemaps.descriptor.symbolName,
-                        isEnabled: enabled
-                    )
-                )
-            }
-        }
-
-        if let fileShelf = registry.utilities.first(where: { $0 is FileShelfUtility }) as? FileShelfUtility {
-            fileShelf.onShelfVisibilityChanged = { [weak bridge, weak fileShelf] isVisible in
-                guard let bridge, let fileShelf else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: fileShelf.id,
-                        title: isVisible ? "File Shelf Shown" : "File Shelf Hidden",
-                        subtitle: fileShelf.statusLine,
-                        symbolName: fileShelf.menuBarSymbolName,
-                        accent: isVisible ? .blue : .gray,
-                        duration: 1.5
-                    )
-                )
-            }
-        }
-
-        if let keyboardLock = registry.utilities.first(where: { $0 is KeyboardLockUtility }) as? KeyboardLockUtility {
-            keyboardLock.onLockStateChanged = { [weak bridge, weak keyboardLock] isLocked, detail in
-                guard let bridge, let keyboardLock else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: keyboardLock.id,
-                        title: isLocked ? "Keyboard Locked" : "Keyboard Unlocked",
-                        subtitle: detail ?? keyboardLock.statusLine,
-                        symbolName: isLocked ? "lock.fill" : "lock.open.fill",
-                        accent: isLocked ? .orange : .green,
-                        duration: 2.2
-                    )
-                )
-            }
-        }
-
-        if let deskflow = registry.utilities.first(where: { $0 is DeskflowUtility }) as? DeskflowUtility {
-            deskflow.onSharingToggled = { [weak bridge, weak deskflow] isActive, detail in
-                guard let bridge, let deskflow else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: deskflow.id,
-                        title: isActive ? "Deskflow Active" : "Deskflow Stopped",
-                        subtitle: detail,
-                        symbolName: deskflow.menuBarSymbolName,
-                        accent: isActive ? .green : .gray,
-                        duration: 1.8
-                    )
-                )
-            }
-        }
-
-        if let tailscale = registry.utilities.first(where: { $0 is TailscaleUtility }) as? TailscaleUtility {
-            tailscale.onConnectionToggled = { [weak bridge, weak tailscale] isConnected, detail in
-                guard let bridge, let tailscale else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: tailscale.id,
-                        title: isConnected ? "Tailscale Connected" : "Tailscale Disconnected",
-                        subtitle: detail,
-                        symbolName: tailscale.menuBarSymbolName,
-                        accent: isConnected ? .green : .gray,
-                        duration: 1.8
-                    )
-                )
-            }
-        }
-
-        if let airDrop = registry.utilities.first(where: { $0 is AirDropUtility }) as? AirDropUtility {
-            airDrop.onModeChanged = { [weak bridge, weak airDrop] mode, detail in
-                guard let bridge, let airDrop else { return }
-                let accent: OrviosBridgeHUDAccent
-                switch mode {
-                case .off:
-                    accent = .gray
-                case .contactsOnly:
-                    accent = .green
-                case .everyone:
-                    accent = .blue
-                }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: airDrop.id,
-                        title: "AirDrop · \(mode.shortLabel)",
-                        subtitle: detail,
-                        symbolName: mode.symbolName,
-                        accent: accent,
-                        duration: 2.0
-                    )
-                )
-            }
-        }
-
-        if let bluetooth = registry.utilities.first(where: { $0 is BluetoothUtility }) as? BluetoothUtility {
-            bluetooth.onPowerToggled = { [weak bridge, weak bluetooth] isPoweredOn, detail in
-                guard let bridge, let bluetooth else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: bluetooth.id,
-                        title: isPoweredOn ? "Bluetooth On" : "Bluetooth Off",
-                        subtitle: detail,
-                        symbolName: bluetooth.menuBarSymbolName,
-                        accent: isPoweredOn ? .blue : .gray,
-                        duration: 1.8
-                    )
-                )
-            }
-            bluetooth.onDeviceConnectionChanged = { [weak bridge, weak bluetooth] deviceName, isConnected in
-                guard let bridge, let bluetooth else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: bluetooth.id,
-                        title: deviceName,
-                        subtitle: isConnected ? "Connected" : "Disconnected",
-                        symbolName: bluetooth.descriptor.symbolName,
-                        accent: isConnected ? .blue : .gray,
-                        duration: 1.8
-                    )
-                )
-            }
-        }
-
-        if let usbCable = registry.utilities.first(where: { $0 is USBCableUtility }) as? USBCableUtility {
-            usbCable.onFaultDetected = { [weak bridge, weak usbCable] portName, detail in
-                guard let bridge, let usbCable else { return }
-                bridge.emitHUDEvent(
-                    OrviosBridgeHUDEvent(
-                        utilityID: usbCable.id,
-                        title: "\(portName) Fault",
-                        subtitle: detail,
-                        symbolName: "exclamationmark.triangle.fill",
-                        accent: .orange,
-                        duration: 3.0
-                    )
-                )
+        for utility in registry.utilities {
+            utility.onHUDEvent = { [weak bridge] event in
+                bridge?.emitHUDEvent(event)
             }
         }
     }
 
     private func syncMenuBarPinningStates() {
-        if let telemetry = registry.utilities.first(where: { $0 is SystemTelemetryUtility }) as? SystemTelemetryUtility {
-            telemetry.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(telemetry.id))
-        }
-        if let fotMob = registry.utilities.first(where: { $0 is FotMobUtility }) as? FotMobUtility {
-            fotMob.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(fotMob.id))
-        }
-        if let tailscale = registry.utilities.first(where: { $0 is TailscaleUtility }) as? TailscaleUtility {
-            tailscale.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(tailscale.id))
-        }
-        if let airDrop = registry.utilities.first(where: { $0 is AirDropUtility }) as? AirDropUtility {
-            airDrop.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(airDrop.id))
-        }
-        if let bluetooth = registry.utilities.first(where: { $0 is BluetoothUtility }) as? BluetoothUtility {
-            bluetooth.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(bluetooth.id))
-        }
-        if let usbCable = registry.utilities.first(where: { $0 is USBCableUtility }) as? USBCableUtility {
-            usbCable.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(usbCable.id))
+        for utility in registry.utilities {
+            utility.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(utility.id))
         }
     }
 
@@ -523,7 +208,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         registry.register(menuBarHider)
 
         let systemTelemetry = SystemTelemetryUtility()
-        systemTelemetry.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(systemTelemetry.id))
         registry.register(systemTelemetry)
 
         let keyRemaps = KeyRemapsUtility(permissionManager: permissionManager)
@@ -536,7 +220,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         registry.register(keyboardLock)
 
         let fotMob = FotMobUtility()
-        fotMob.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(fotMob.id))
         registry.register(fotMob)
 
         let deskflow = DeskflowUtility()
@@ -546,20 +229,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         registry.register(deskflow)
 
         let tailscale = TailscaleUtility()
-        tailscale.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(tailscale.id))
         registry.register(tailscale)
 
         let airDrop = AirDropUtility()
-        airDrop.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(airDrop.id))
         registry.register(airDrop)
 
         let bluetooth = BluetoothUtility()
-        bluetooth.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(bluetooth.id))
         registry.register(bluetooth)
 
         let usbCable = USBCableUtility()
-        usbCable.setMenuBarPinned(preferences.isUtilityEffectivelyPinned(usbCable.id))
         registry.register(usbCable)
+
+        syncMenuBarPinningStates()
     }
 
     private func wireNotchHostActions() {

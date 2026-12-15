@@ -63,7 +63,7 @@ public final class DisplayControlUtility: OrviosUtility {
     public private(set) var isMediaKeyTapRunning: Bool = false
 
     @ObservationIgnored
-    private let defaults: UserDefaults
+    private let configStore: CodableDefaultsStore<DisplayControlConfiguration>
     @ObservationIgnored
     private let ddcTransport = DDCTransport()
     @ObservationIgnored
@@ -130,6 +130,8 @@ public final class DisplayControlUtility: OrviosUtility {
         return "\(Int((first.brightness * 100).rounded()))%"
     }
 
+    public var isBusy: Bool { isProbingDisplays }
+
     public var statusLine: String {
         guard configuration.isEnabled else {
             return "Display control off"
@@ -152,8 +154,13 @@ public final class DisplayControlUtility: OrviosUtility {
         defaults: UserDefaults = .standard
     ) {
         self.permissionManager = permissionManager
-        self.defaults = defaults
-        self.configuration = Self.loadConfiguration(from: defaults)
+        let configStore = CodableDefaultsStore<DisplayControlConfiguration>(
+            key: Self.configStorageKey,
+            defaults: defaults,
+            category: "DisplayControl"
+        )
+        self.configStore = configStore
+        self.configuration = configStore.load(default: DisplayControlConfiguration())
 
         self.mediaKeyTap.onMediaKey = { [weak self] event in
             self?.handleMediaKey(event) ?? false
@@ -810,17 +817,6 @@ public final class DisplayControlUtility: OrviosUtility {
     }
 
     private func persistConfiguration() {
-        if let data = try? JSONEncoder().encode(configuration) {
-            defaults.set(data, forKey: Self.configStorageKey)
-        }
-    }
-
-    private static func loadConfiguration(from defaults: UserDefaults) -> DisplayControlConfiguration {
-        guard let data = defaults.data(forKey: configStorageKey),
-              let decoded = try? JSONDecoder().decode(DisplayControlConfiguration.self, from: data)
-        else {
-            return DisplayControlConfiguration()
-        }
-        return decoded
+        configStore.save(configuration)
     }
 }
