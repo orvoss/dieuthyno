@@ -91,7 +91,7 @@ struct BoringHeader: View {
                                 )
                             }
                             .buttonStyle(PlainButtonStyle())
-                            .help("New build available from orvoss/dieuthyno")
+                            .help("New build available from orvoss/orvios")
                             .popover(isPresented: $showForkUpdatePopover, arrowEdge: .bottom) {
                                 let liveUpdate = hostActions.updateSnapshot
                                 VStack(alignment: .leading, spacing: 8) {

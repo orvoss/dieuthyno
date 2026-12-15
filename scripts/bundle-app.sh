@@ -14,9 +14,40 @@ mkdir -p "$BUILD_DIR"
 
 echo "==> Building ${APP_NAME} & dieuthyno-smc (${ARCH}, release)..."
 if [[ "$ARCH" == "universal" ]]; then
-  swift build -c release --arch arm64 --arch x86_64 --product "$APP_NAME"
-  swift build -c release --arch arm64 --arch x86_64 --product dieuthyno-smc
-  BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+  # Build arm64 and x86_64 separately via SwiftPM's native llbuild backend and merge with lipo
+  # instead of dual --arch flags (which route through XCBuild and fail on Xcode 16 SwiftPM graphs).
+  swift build -c release --arch arm64 --product "$APP_NAME"
+  swift build -c release --arch arm64 --product dieuthyno-smc
+  ARM64_BIN_DIR="$(swift build -c release --arch arm64 --show-bin-path)"
+
+  swift build -c release --arch x86_64 --product "$APP_NAME"
+  swift build -c release --arch x86_64 --product dieuthyno-smc
+  X86_64_BIN_DIR="$(swift build -c release --arch x86_64 --show-bin-path)"
+
+  BIN_DIR="${BUILD_DIR}/universal-bin"
+  rm -rf "$BIN_DIR"
+  mkdir -p "$BIN_DIR"
+  lipo -create "${ARM64_BIN_DIR}/${APP_NAME}" "${X86_64_BIN_DIR}/${APP_NAME}" -output "${BIN_DIR}/${APP_NAME}"
+  lipo -create "${ARM64_BIN_DIR}/dieuthyno-smc" "${X86_64_BIN_DIR}/dieuthyno-smc" -output "${BIN_DIR}/dieuthyno-smc"
+  chmod 755 "${BIN_DIR}/${APP_NAME}" "${BIN_DIR}/dieuthyno-smc"
+
+  for fw in "${ARM64_BIN_DIR}"/*.framework; do
+    if [[ -d "$fw" ]]; then
+      fw_name="$(basename "$fw")"
+      ditto "$fw" "${BIN_DIR}/${fw_name}"
+      fw_stem="${fw_name%.framework}"
+      fw_bin="${BIN_DIR}/${fw_name}/${fw_stem}"
+      x86_fw_bin="${X86_64_BIN_DIR}/${fw_name}/${fw_stem}"
+      if [[ -f "$fw_bin" && -f "$x86_fw_bin" ]]; then
+        fw_bin_real="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$fw_bin")"
+        x86_fw_bin_real="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$x86_fw_bin")"
+        if ! lipo -info "$fw_bin_real" 2>/dev/null | grep -qw "x86_64"; then
+          lipo -create "$fw_bin_real" "$x86_fw_bin_real" -output "${fw_bin_real}.universal"
+          mv "${fw_bin_real}.universal" "$fw_bin_real"
+        fi
+      fi
+    fi
+  done
   XCODE_ARCHS="arm64 x86_64"
 else
   swift build -c release --arch "$ARCH" --product "$APP_NAME"

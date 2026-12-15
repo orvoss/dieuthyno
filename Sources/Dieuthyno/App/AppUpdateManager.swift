@@ -8,7 +8,7 @@ import Security
 @MainActor
 @Observable
 public final class AppUpdateManager {
-    public nonisolated static let repository = "orvoss/dieuthyno"
+    public nonisolated static let repository = "orvoss/orvios"
     public nonisolated static let releaseTag = "latest"
     public nonisolated static let manifestBaseURL = "https://github.com/\(repository)/releases/download/\(releaseTag)/release.json"
     public nonisolated static let releasesPageURL = "https://github.com/\(repository)/releases/tag/\(releaseTag)"
