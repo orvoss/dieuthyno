@@ -1,5 +1,130 @@
 import SwiftUI
 
+/// Standardized compact icon button used across popover headers, hub toolbars,
+/// and settings rows with consistent hover feedback, active tinting, and optional loading spinner.
+public struct DieuthynoIconButton: View {
+    private let symbolName: String
+    private let tooltip: String
+    private let tint: Color?
+    private let isActive: Bool
+    private let isBusy: Bool
+    private let isDisabled: Bool
+    private let width: CGFloat
+    private let height: CGFloat
+    private let action: () -> Void
+
+    @State private var isHovering = false
+
+    public init(
+        symbolName: String,
+        tooltip: String,
+        tint: Color? = nil,
+        isActive: Bool = false,
+        isBusy: Bool = false,
+        isDisabled: Bool = false,
+        width: CGFloat = 22,
+        height: CGFloat = 22,
+        action: @escaping () -> Void
+    ) {
+        self.symbolName = symbolName
+        self.tooltip = tooltip
+        self.tint = tint
+        self.isActive = isActive
+        self.isBusy = isBusy
+        self.isDisabled = isDisabled
+        self.width = width
+        self.height = height
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Group {
+                if isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.7)
+                } else {
+                    Image(systemName: symbolName)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(foregroundColor)
+                }
+            }
+            .frame(width: width, height: height)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(backgroundColor)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled || isBusy)
+        .onHover { isHovering = $0 }
+        .help(tooltip)
+    }
+
+    private var foregroundColor: Color {
+        if let tint {
+            return tint
+        }
+        return (isHovering && !isDisabled) ? .primary : .secondary
+    }
+
+    private var backgroundColor: Color {
+        if isActive, let tint {
+            return tint.opacity((isHovering && !isDisabled) ? 0.22 : 0.14)
+        }
+        return (isHovering && !isDisabled) ? DieuthynoSurface.elevatedFill : DieuthynoSurface.subtleFill
+    }
+}
+
+/// Label view matching `DieuthynoIconButton` chrome and hover feedback for `Menu` triggers.
+public struct DieuthynoIconMenuLabel: View {
+    private let symbolName: String
+    private let width: CGFloat
+    private let height: CGFloat
+    private let showsBadgeDot: Bool
+    private let badgeColor: Color
+
+    @State private var isHovering = false
+
+    public init(
+        symbolName: String,
+        width: CGFloat = 22,
+        height: CGFloat = 22,
+        showsBadgeDot: Bool = false,
+        badgeColor: Color = .accentColor
+    ) {
+        self.symbolName = symbolName
+        self.width = width
+        self.height = height
+        self.showsBadgeDot = showsBadgeDot
+        self.badgeColor = badgeColor
+    }
+
+    public var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Image(systemName: symbolName)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(isHovering ? Color.primary : Color.secondary)
+                .frame(width: width, height: height)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isHovering ? DieuthynoSurface.elevatedFill : DieuthynoSurface.subtleFill)
+                )
+
+            if showsBadgeDot {
+                Circle()
+                    .fill(badgeColor)
+                    .frame(width: 6, height: 6)
+                    .offset(x: 1, y: -1)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .onHover { isHovering = $0 }
+    }
+}
+
 /// Standardized header row for utility popovers: 30x30 tinted icon badge, title, status subtitle,
 /// optional trailing accessory (e.g. refresh button), and optional master enable toggle.
 public struct UtilityPopoverHeader<Accessory: View>: View {

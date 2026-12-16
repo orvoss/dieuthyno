@@ -70,34 +70,20 @@ public struct FotMobPopoverView: View {
     @ViewBuilder
     private var headerAccessory: some View {
         if utility.isEnabled && utility.configuration.hasSelectedTeam {
-            Button {
+            DieuthynoIconButton(
+                symbolName: "arrow.up.right.square",
+                tooltip: "Open team page in FotMob"
+            ) {
                 utility.openTeamPage()
-            } label: {
-                Image(systemName: "arrow.up.right.square")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(width: 22, height: 22)
             }
-            .buttonStyle(.borderless)
-            .help("Open team page in FotMob")
 
-            Button {
+            DieuthynoIconButton(
+                symbolName: "arrow.clockwise",
+                tooltip: "Refresh matches now",
+                isBusy: utility.isLoading
+            ) {
                 utility.refreshNow()
-            } label: {
-                Group {
-                    if utility.isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.75)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                }
-                .frame(width: 22, height: 22)
             }
-            .buttonStyle(.borderless)
-            .disabled(utility.isLoading)
-            .help("Refresh matches now")
         }
     }
 

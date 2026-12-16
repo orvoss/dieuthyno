@@ -86,24 +86,13 @@ public struct TailscalePopoverView: View {
         }
 
         if utility.isEnabled && utility.isInstalled {
-            Button {
+            DieuthynoIconButton(
+                symbolName: "arrow.clockwise",
+                tooltip: "Refresh Tailscale status",
+                isBusy: utility.isRefreshing || utility.isBusy
+            ) {
                 utility.refreshStatus()
-            } label: {
-                Group {
-                    if utility.isRefreshing || utility.isBusy {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.75)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                }
-                .frame(width: 22, height: 22)
             }
-            .buttonStyle(.borderless)
-            .disabled(utility.isRefreshing || utility.isBusy)
-            .help("Refresh Tailscale status")
         }
     }
 
@@ -135,7 +124,7 @@ public struct TailscalePopoverView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
 
-                Button("Settings…") {
+                Button("Set CLI Path…") {
                     openSettings()
                 }
                 .buttonStyle(.bordered)
@@ -414,14 +403,11 @@ public struct TailscalePopoverView: View {
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .center)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(filtered) { peer in
-                            peerRow(peer)
-                        }
+                VStack(spacing: 4) {
+                    ForEach(filtered) { peer in
+                        peerRow(peer)
                     }
                 }
-                .frame(maxHeight: 196)
             }
         }
     }

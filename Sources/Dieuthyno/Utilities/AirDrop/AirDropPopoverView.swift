@@ -79,25 +79,14 @@ public struct AirDropPopoverView: View {
     // MARK: - Header
 
     private var refreshButton: some View {
-        Button {
+        DieuthynoIconButton(
+            symbolName: "arrow.clockwise",
+            tooltip: "Refresh AirDrop status",
+            isBusy: utility.isBusy
+        ) {
             utility.refreshStatus()
             utility.refreshClipboardKind()
-        } label: {
-            Group {
-                if utility.isBusy {
-                    ProgressView()
-                        .controlSize(.small)
-                        .scaleEffect(0.75)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12, weight: .medium))
-                }
-            }
-            .frame(width: 22, height: 22)
         }
-        .buttonStyle(.borderless)
-        .disabled(utility.isBusy)
-        .help("Refresh AirDrop status")
     }
 
     // MARK: - Disabled / Warnings

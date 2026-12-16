@@ -110,6 +110,10 @@ public struct UtilitiesOverviewView: View {
                 }
                 .disabled(pinned == 0)
 
+                Button("Unhide All in Hub") {
+                    preferences.unhideAllHubUtilities()
+                }
+                .disabled(preferences.hiddenHubUtilityIDs.isEmpty)
             } label: {
                 Label("Bulk Actions", systemImage: "ellipsis.circle")
             }
@@ -163,6 +167,8 @@ public struct UtilitiesOverviewView: View {
     private func row(for utility: any DieuthynoUtility) -> some View {
         let descriptor = utility.descriptor
         let isPinned = preferences.isUtilityEffectivelyPinned(utility.id)
+        let isFavorite = preferences.isUtilityFavoriteInHub(utility.id)
+        let isHidden = preferences.isUtilityHiddenInHub(utility.id)
 
         return HStack(spacing: 10) {
             Image(systemName: descriptor.symbolName)
@@ -177,6 +183,14 @@ public struct UtilitiesOverviewView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(descriptor.name)
+                    if isHidden {
+                        Text("Hidden")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color.primary.opacity(0.06)))
+                    }
                     if utility.healthState.needsAttention {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 10))
@@ -192,27 +206,32 @@ public struct UtilitiesOverviewView: View {
 
             Spacer(minLength: 8)
 
-            Text(descriptor.category.title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Color.primary.opacity(0.06)))
-
-            Button {
-                preferences.toggleUtilityPinned(utility.id)
-            } label: {
-                Image(systemName: isPinned ? "pin.fill" : "pin")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(isPinned ? Color.accentColor : .secondary)
-                    .frame(width: 22, height: 22)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(isPinned ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
-                    )
+            DieuthynoIconButton(
+                symbolName: isFavorite ? "star.fill" : "star",
+                tooltip: isFavorite ? "Remove from Favorites" : "Favorite in Hub",
+                tint: isFavorite ? .yellow : nil,
+                isActive: isFavorite
+            ) {
+                preferences.toggleUtilityFavoriteInHub(utility.id)
             }
-            .buttonStyle(.plain)
-            .help(isPinned ? "Hide from Menu Bar" : "Show in Menu Bar")
+
+            DieuthynoIconButton(
+                symbolName: isPinned ? "pin.fill" : "pin",
+                tooltip: isPinned ? "Hide from Menu Bar" : "Show in Menu Bar",
+                tint: isPinned ? .accentColor : nil,
+                isActive: isPinned
+            ) {
+                preferences.toggleUtilityPinned(utility.id)
+            }
+
+            DieuthynoIconButton(
+                symbolName: isHidden ? "eye.slash.fill" : "eye",
+                tooltip: isHidden ? "Show in Hub" : "Hide from Hub",
+                tint: isHidden ? .orange : nil,
+                isActive: isHidden
+            ) {
+                preferences.setUtilityHiddenInHub(!isHidden, id: utility.id)
+            }
 
             Button("Configure") {
                 onSelectUtility(utility.id)

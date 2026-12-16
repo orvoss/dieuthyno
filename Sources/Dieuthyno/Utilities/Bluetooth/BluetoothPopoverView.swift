@@ -72,24 +72,13 @@ public struct BluetoothPopoverView: View {
     // MARK: - Header
 
     private var refreshButton: some View {
-        Button {
+        DieuthynoIconButton(
+            symbolName: "arrow.clockwise",
+            tooltip: "Refresh Bluetooth devices and battery levels",
+            isBusy: utility.isPowerBusy
+        ) {
             utility.refreshStatus(allowAuthorizationPrompt: true)
-        } label: {
-            Group {
-                if utility.isPowerBusy {
-                    ProgressView()
-                        .controlSize(.small)
-                        .scaleEffect(0.75)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12, weight: .medium))
-                }
-            }
-            .frame(width: 22, height: 22)
         }
-        .buttonStyle(.borderless)
-        .disabled(utility.isPowerBusy)
-        .help("Refresh Bluetooth devices and battery levels")
     }
 
     // MARK: - State Cards
@@ -236,30 +225,27 @@ public struct BluetoothPopoverView: View {
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .center)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        if !connected.isEmpty {
-                            ForEach(connected) { device in
-                                deviceRow(device)
-                            }
+                VStack(alignment: .leading, spacing: 4) {
+                    if !connected.isEmpty {
+                        ForEach(connected) { device in
+                            deviceRow(device)
                         }
+                    }
 
-                        if !connected.isEmpty && !disconnected.isEmpty {
-                            Text("Paired")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(.top, 4)
-                                .padding(.leading, 2)
-                        }
+                    if !connected.isEmpty && !disconnected.isEmpty {
+                        Text("Paired")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 4)
+                            .padding(.leading, 2)
+                    }
 
-                        if !disconnected.isEmpty {
-                            ForEach(disconnected) { device in
-                                deviceRow(device)
-                            }
+                    if !disconnected.isEmpty {
+                        ForEach(disconnected) { device in
+                            deviceRow(device)
                         }
                     }
                 }
-                .frame(maxHeight: 224)
             }
         }
     }

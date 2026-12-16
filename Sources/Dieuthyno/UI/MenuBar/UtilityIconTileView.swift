@@ -8,6 +8,7 @@ public struct UtilityIconTileView: View {
     let clickBehavior: UtilityTileClickBehavior
     let isPinned: Bool
     var isFavorite: Bool = false
+    var showFavoriteBadge: Bool = true
     var isHiddenInHub: Bool = false
     let onPrimaryAction: (_ optionPressed: Bool) -> Void
     let onToggleEnabled: () -> Void
@@ -19,89 +20,84 @@ public struct UtilityIconTileView: View {
 
     @State private var isHovering: Bool = false
 
+    private var isActive: Bool {
+        utility.healthState.isHealthyActive
+    }
+
+    private var needsAttention: Bool {
+        utility.healthState.needsAttention
+    }
+
     public var body: some View {
         Button {
             let optionPressed = NSEvent.modifierFlags.contains(.option)
             onPrimaryAction(optionPressed)
         } label: {
             VStack(spacing: 5) {
-                ZStack(alignment: .topTrailing) {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                ZStack {
+                    RoundedRectangle(cornerRadius: DieuthynoMetrics.tileCornerRadius, style: .continuous)
                         .fill(badgeBackground)
                         .frame(width: 36, height: 36)
                         .overlay(
                             Image(systemName: utility.descriptor.symbolName)
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 15.5, weight: .semibold))
                                 .foregroundStyle(badgeForeground)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            RoundedRectangle(cornerRadius: DieuthynoMetrics.tileCornerRadius, style: .continuous)
                                 .strokeBorder(badgeBorder, lineWidth: 0.75)
                         )
 
-                    statusBadgeDot
+                    cornerIndicator
 
-                    if isPinned {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(2.5)
-                            .background(Circle().fill(Color.accentColor))
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 1)
-                            )
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                            .offset(x: -2, y: 2)
-                    }
-
-                    if utility.prefersDirectTileAction {
+                    if utility.prefersDirectTileAction && isHovering {
                         Image(systemName: "arrow.up.forward")
                             .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(badgeForeground)
-                            .frame(width: 12, height: 12)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 13, height: 13)
                             .background(
                                 Circle()
-                                    .fill(.ultraThinMaterial)
-                                    .overlay(Circle().fill(Color.black.opacity(0.18)))
+                                    .fill(Color(nsColor: .windowBackgroundColor).opacity(0.92))
                             )
                             .overlay(
                                 Circle()
-                                    .strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5)
+                                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
                             )
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                            .offset(x: 2, y: 2)
+                            .offset(x: 3, y: 3)
                             .accessibilityHidden(true)
                     }
                 }
                 .frame(width: 36, height: 36)
 
-                HStack(spacing: 2) {
-                    if isFavorite {
+                HStack(spacing: 2.5) {
+                    if isFavorite && showFavoriteBadge {
                         Image(systemName: "star.fill")
-                            .font(.system(size: 7.5, weight: .bold))
+                            .font(.system(size: 7, weight: .bold))
                             .foregroundStyle(Color.yellow)
                             .accessibilityLabel("Favorite")
                     }
                     Text(utility.descriptor.shortName)
-                        .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? .primary : .secondary)
+                        .font(.system(size: 10.5, weight: (isSelected || isActive) ? .medium : .regular))
+                        .foregroundStyle(labelForeground)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.88)
                 }
             }
-            .opacity(isHiddenInHub ? 0.55 : 1.0)
-            .padding(.horizontal, 8)
+            .opacity(isHiddenInHub ? 0.5 : 1.0)
+            .padding(.horizontal, 4)
             .padding(.vertical, 7)
-            .frame(minWidth: 64)
+            .frame(maxWidth: .infinity)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: DieuthynoMetrics.tileCornerRadius, style: .continuous)
                     .fill(tileBackground)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(isSelected ? Color.accentColor.opacity(0.65) : Color.clear, lineWidth: 1.25)
+                RoundedRectangle(cornerRadius: DieuthynoMetrics.tileCornerRadius, style: .continuous)
+                    .strokeBorder(tileBorder, lineWidth: isSelected ? 1.25 : 0.5)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: DieuthynoMetrics.tileCornerRadius, style: .continuous))
+            .animation(.easeOut(duration: 0.12), value: isHovering)
         }
         .buttonStyle(.plain)
         .onHover { hovering in
@@ -132,44 +128,45 @@ public struct UtilityIconTileView: View {
     }
 
     @ViewBuilder
-    private var statusBadgeDot: some View {
-        switch utility.healthState {
-        case .active:
-            Circle()
-                .fill(Color.green)
-                .frame(width: 8, height: 8)
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5)
-                )
-                .offset(x: 2, y: -2)
-
-        case .needsPermission, .error:
+    private var cornerIndicator: some View {
+        if needsAttention {
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(.white, .orange)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .offset(x: 3.5, y: -3.5)
+        } else if isPinned {
+            Image(systemName: "pin.fill")
+                .font(.system(size: 6.5, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 12, height: 12)
+                .background(Circle().fill(Color.accentColor))
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 1)
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .offset(x: 3, y: -3)
-
-        case .disabled:
-            EmptyView()
         }
     }
 
     private var badgeBackground: Color {
         switch utility.healthState {
         case .active:
-            return Color.accentColor
+            return Color.accentColor.opacity(isHovering ? 0.22 : 0.15)
         case .needsPermission, .error:
-            return Color.orange.opacity(0.88)
+            return Color.orange.opacity(isHovering ? 0.24 : 0.17)
         case .disabled:
-            return Color.primary.opacity(0.08)
+            return Color.primary.opacity(isHovering ? 0.10 : 0.055)
         }
     }
 
     private var badgeForeground: Color {
         switch utility.healthState {
-        case .active, .needsPermission, .error:
-            return .white
+        case .active:
+            return Color.accentColor
+        case .needsPermission, .error:
+            return Color.orange
         case .disabled:
             return .secondary
         }
@@ -178,12 +175,19 @@ public struct UtilityIconTileView: View {
     private var badgeBorder: Color {
         switch utility.healthState {
         case .active:
-            return Color.white.opacity(0.18)
+            return Color.accentColor.opacity(isHovering ? 0.36 : 0.22)
         case .needsPermission, .error:
-            return Color.white.opacity(0.20)
+            return Color.orange.opacity(0.38)
         case .disabled:
-            return Color.primary.opacity(0.08)
+            return Color.primary.opacity(0.07)
         }
+    }
+
+    private var labelForeground: Color {
+        if isSelected || isActive || needsAttention {
+            return .primary
+        }
+        return .secondary
     }
 
     private var tileBackground: Color {
@@ -191,7 +195,17 @@ public struct UtilityIconTileView: View {
             return Color.accentColor.opacity(0.12)
         }
         if isHovering {
-            return Color.primary.opacity(0.06)
+            return Color.primary.opacity(0.065)
+        }
+        return Color.clear
+    }
+
+    private var tileBorder: Color {
+        if isSelected {
+            return Color.accentColor.opacity(0.6)
+        }
+        if isHovering {
+            return Color.primary.opacity(0.08)
         }
         return Color.clear
     }

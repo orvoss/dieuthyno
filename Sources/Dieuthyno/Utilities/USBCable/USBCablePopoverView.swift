@@ -39,15 +39,20 @@ public struct USBCablePopoverView: View {
                         copyFeedbackBanner(feedback)
                     }
 
-                    if snapshot.systemPower.isPluggedIn || snapshot.systemPower.hasBattery {
+                    if snapshot.systemPower.hasBattery
+                        || snapshot.systemPower.dcInWatts != nil
+                        || snapshot.systemPower.adapterRatedWatts != nil
+                    {
                         systemPowerCard(snapshot)
                     }
 
-                    if snapshot.systemPower.hasBattery {
+                    if snapshot.systemPower.hasBattery
+                        && (!snapshot.systemPower.isPluggedIn || !utility.significantEnergyEntries.isEmpty)
+                    {
                         significantEnergySection
                     }
 
-                    if PowerHardwareMonitor.shared.snapshot.hasBattery {
+                    if snapshot.systemPower.hasBattery {
                         chargeLimitCrossLinkCard
                     }
 
@@ -68,7 +73,8 @@ public struct USBCablePopoverView: View {
             utility.setPopoverVisible(true)
             reloadChargeLimitConfiguration()
         }
-        .onChange(of: utility.latestSnapshot?.timestamp) { _, _ in
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            // `reloadChargeLimitConfiguration()` only assigns `@State` when the stored value differs.
             reloadChargeLimitConfiguration()
         }
         .onDisappear {
@@ -81,43 +87,20 @@ public struct USBCablePopoverView: View {
     @ViewBuilder
     private var headerAccessory: some View {
         if utility.isEnabled && utility.latestSnapshot != nil {
-            Button {
+            DieuthynoIconButton(
+                symbolName: "doc.on.doc",
+                tooltip: "Copy USB-C cable diagnostics report"
+            ) {
                 utility.copyDiagnosticsReport()
-            } label: {
-                Image(systemName: "doc.on.doc")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(DieuthynoSurface.subtleFill)
-                    )
             }
-            .buttonStyle(.plain)
-            .help("Copy USB-C cable diagnostics report")
 
-            Button {
+            DieuthynoIconButton(
+                symbolName: "arrow.clockwise",
+                tooltip: "Refresh USB-C ports and power readings",
+                isBusy: utility.isRefreshing
+            ) {
                 utility.refreshNow()
-            } label: {
-                Group {
-                    if utility.isRefreshing {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.7)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(width: 22, height: 22)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(DieuthynoSurface.subtleFill)
-                )
             }
-            .buttonStyle(.plain)
-            .help("Refresh USB-C ports and power readings")
         }
     }
 
@@ -131,7 +114,7 @@ public struct USBCablePopoverView: View {
         return DieuthynoCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: DieuthynoMetrics.tileCornerRadius) {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: power.isPluggedIn ? "bolt.fill" : "battery.75percent")
+                Image(systemName: Self.powerSymbolName(for: power))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(accent)
 
@@ -218,6 +201,24 @@ public struct USBCablePopoverView: View {
                 }
             }
         }
+        }
+    }
+
+    /// SF Symbol for the system power card: a charging bolt while charging from external power,
+    /// a plain bolt while plugged in but not charging, otherwise a battery glyph matching the charge level.
+    static func powerSymbolName(for power: USBCableSystemPowerSummary) -> String {
+        if power.isPluggedIn {
+            return power.hasBattery && power.isCharging ? "battery.100percent.bolt" : "bolt.fill"
+        }
+        guard let percent = power.chargePercent else {
+            return "battery.50percent"
+        }
+        switch percent {
+        case ..<13: return "battery.0percent"
+        case ..<38: return "battery.25percent"
+        case ..<63: return "battery.50percent"
+        case ..<88: return "battery.75percent"
+        default: return "battery.100percent"
         }
     }
 
@@ -362,18 +363,15 @@ public struct USBCablePopoverView: View {
                     message: "Plug in a USB-C cable, charger, display, or MagSafe cable to inspect its live power, speed, and e-marker identity."
                 )
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(visiblePorts) { port in
-                            if port.isConnected {
-                                connectedPortCard(port, systemPower: snapshot.systemPower)
-                            } else {
-                                emptyPortRow(port)
-                            }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(visiblePorts) { port in
+                        if port.isConnected {
+                            connectedPortCard(port, systemPower: snapshot.systemPower)
+                        } else {
+                            emptyPortRow(port)
                         }
                     }
                 }
-                .frame(maxHeight: 360)
             }
         }
     }

@@ -18,11 +18,25 @@ public struct DisplayControlPopoverView: View {
             tint: iconTint,
             isEnabled: $utility.isEnabled,
             openSettings: openSettings,
+            headerAccessory: {
+                if utility.isEnabled {
+                    DieuthynoIconButton(
+                        symbolName: "arrow.clockwise",
+                        tooltip: "Re-scan external displays",
+                        isBusy: utility.isProbingDisplays
+                    ) {
+                        utility.refreshDisplays()
+                    }
+                }
+            },
             content: {
                 popoverContent
             },
             footerLeading: {
-                refreshButton
+                Text(footerSummary)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
         )
     }
@@ -49,10 +63,12 @@ public struct DisplayControlPopoverView: View {
                 )
             }
         } else {
-            Text("Turn on Display Control to adjust external monitor brightness and speaker volume via DDC/CI or software dimming.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            DieuthynoCard(horizontalPadding: 10, verticalPadding: 10) {
+                Text("Turn on Display Control to adjust external monitor brightness and speaker volume via DDC/CI or software dimming.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -169,15 +185,13 @@ public struct DisplayControlPopoverView: View {
         }
     }
 
-    private var refreshButton: some View {
-        Button {
-            utility.refreshDisplays()
-        } label: {
-            Label("Refresh", systemImage: "arrow.clockwise")
-                .font(.system(size: 11))
+    private var footerSummary: String {
+        guard utility.isEnabled else { return "Off" }
+        let count = utility.externalDisplays.count
+        if count == 0 {
+            return "DDC/CI & software dimming"
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
+        return count == 1 ? "1 external display" : "\(count) external displays"
     }
 
     private var iconTint: Color {

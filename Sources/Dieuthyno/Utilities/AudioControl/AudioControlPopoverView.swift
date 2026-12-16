@@ -22,9 +22,10 @@ public struct AudioControlPopoverView: View {
                 popoverContent
             },
             footerLeading: {
-                Text("Event-driven · 0% idle")
+                Text(footerSummary)
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
         )
     }
@@ -148,13 +149,8 @@ public struct AudioControlPopoverView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 2)
-            } else if devices.count <= 4 {
-                deviceRowsList(devices: devices, activeID: activeID, isInput: isInput, onSelect: onSelect)
             } else {
-                ScrollView {
-                    deviceRowsList(devices: devices, activeID: activeID, isInput: isInput, onSelect: onSelect)
-                }
-                .frame(height: 116)
+                deviceRowsList(devices: devices, activeID: activeID, isInput: isInput, onSelect: onSelect)
             }
         }
     }
@@ -167,25 +163,48 @@ public struct AudioControlPopoverView: View {
     ) -> some View {
         VStack(spacing: 2) {
             ForEach(devices) { device in
-                deviceRow(
+                AudioDeviceRow(
                     device: device,
                     isActive: device.id == activeID,
                     isPreferredLock: isInput && utility.configuration.preferredInputDeviceUID == device.uid,
-                    isInput: isInput
-                ) {
-                    onSelect(device)
-                }
+                    isInput: isInput,
+                    action: {
+                        onSelect(device)
+                    }
+                )
             }
         }
     }
 
-    private func deviceRow(
-        device: AudioDeviceInfo,
-        isActive: Bool,
-        isPreferredLock: Bool,
-        isInput: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
+    private var footerSummary: String {
+        guard utility.isEnabled else { return "Off" }
+        if let input = utility.activeInputDevice {
+            return "Mic: \(input.name)"
+        }
+        return "Output & Input"
+    }
+
+    private var iconTint: Color {
+        if !utility.isEnabled {
+            return .secondary
+        }
+        if utility.isMicMuted {
+            return .red
+        }
+        return .accentColor
+    }
+}
+
+private struct AudioDeviceRow: View {
+    let device: AudioDeviceInfo
+    let isActive: Bool
+    let isPreferredLock: Bool
+    let isInput: Bool
+    let action: () -> Void
+
+    @State private var isHovering = false
+
+    var body: some View {
         Button(action: action) {
             HStack(spacing: 7) {
                 Image(systemName: isInput ? device.transportType.inputSymbolName : device.transportType.outputSymbolName(isHeadphone: device.isHeadphoneOutput))
@@ -217,20 +236,15 @@ public struct AudioControlPopoverView: View {
             .padding(.vertical, 5)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isActive ? Color.accentColor.opacity(0.12) : Color.clear)
+                    .fill(
+                        isActive
+                            ? Color.accentColor.opacity(0.12)
+                            : (isHovering ? Color.primary.opacity(0.06) : Color.clear)
+                    )
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private var iconTint: Color {
-        if !utility.isEnabled {
-            return .secondary
-        }
-        if utility.isMicMuted {
-            return .red
-        }
-        return .accentColor
+        .onHover { isHovering = $0 }
     }
 }

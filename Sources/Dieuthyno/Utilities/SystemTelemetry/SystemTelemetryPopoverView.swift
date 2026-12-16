@@ -22,20 +22,12 @@ public struct SystemTelemetryPopoverView: View {
             openSettings: openSettings,
             headerAccessory: {
                 if utility.isEnabled {
-                    Button {
+                    DieuthynoIconButton(
+                        symbolName: "arrow.clockwise",
+                        tooltip: "Refresh telemetry now"
+                    ) {
                         utility.refreshNow()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 22, height: 22)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(DieuthynoSurface.subtleFill)
-                            )
                     }
-                    .buttonStyle(.plain)
-                    .help("Refresh telemetry now")
                 }
             },
             content: {

@@ -929,6 +929,7 @@ public struct USBCablePortInfo: Identifiable, Codable, Equatable, Hashable, Send
     }
 
     public var isChargingInput: Bool {
+        guard isConnected else { return false }
         if let negotiated = negotiatedPower, negotiated.maxPowerWatts > 0 {
             return true
         }
@@ -1076,6 +1077,7 @@ public struct USBCableSnapshot: Codable, Equatable, Sendable {
     }
 
     public var activeChargingPort: USBCablePortInfo? {
+        guard systemPower.isPluggedIn else { return nil }
         let charging = connectedPorts.filter(\.isChargingInput)
         return charging.max { lhs, rhs in
             let lw = lhs.livePower?.watts ?? lhs.negotiatedPower?.maxPowerWatts ?? 0
@@ -1085,6 +1087,7 @@ public struct USBCableSnapshot: Codable, Equatable, Sendable {
     }
 
     public var primaryLivePowerWatts: Double? {
+        guard systemPower.isPluggedIn else { return nil }
         if let dcIn = systemPower.dcInWatts, dcIn > 0.2 {
             return dcIn
         }
@@ -1094,7 +1097,7 @@ public struct USBCableSnapshot: Codable, Equatable, Sendable {
         if let negotiated = activeChargingPort?.negotiatedPower?.maxPowerWatts, negotiated > 0 {
             return negotiated
         }
-        if let rated = systemPower.adapterRatedWatts, systemPower.isPluggedIn, rated > 0 {
+        if let rated = systemPower.adapterRatedWatts, rated > 0 {
             return Double(rated)
         }
         return nil

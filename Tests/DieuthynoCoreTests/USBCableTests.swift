@@ -360,6 +360,469 @@ final class USBCableTests: XCTestCase {
         XCTAssertTrue(report.contains("5V / 9V / 20V"))
     }
 
+    func testUnpluggedMacBookNeverReportsStaleChargerOrLivePower() {
+        // Even if a port model carries a stale contract or disconnected state while on battery,
+        // activeChargingPort, primaryLivePowerWatts, and statusLine must not report a charger.
+        let disconnectedPort = USBCablePortInfo(
+            id: "Port-USB-C@1",
+            serviceName: "Port-USB-C@1",
+            displayName: "USB-C Port 1",
+            portKind: .usbC,
+            portNumber: 1,
+            isConnected: false,
+            negotiatedPower: USBPDPowerProfile(voltageMillivolts: 20_000, maxCurrentMilliamps: 5_000)
+        )
+        XCTAssertFalse(disconnectedPort.isChargingInput)
+
+        let connectedDataOnlyPort = USBCablePortInfo(
+            id: "Port-USB-C@2",
+            serviceName: "Port-USB-C@2",
+            displayName: "USB-C Port 2",
+            portKind: .usbC,
+            portNumber: 2,
+            isConnected: true,
+            negotiatedPower: USBPDPowerProfile(voltageMillivolts: 20_000, maxCurrentMilliamps: 5_000)
+        )
+        let onBatterySnapshot = USBCableSnapshot(
+            isAppleSilicon: true,
+            ports: [disconnectedPort, connectedDataOnlyPort],
+            systemPower: USBCableSystemPowerSummary(
+                hasBattery: true,
+                chargePercent: 72,
+                isPluggedIn: false,
+                isCharging: false
+            )
+        )
+
+        XCTAssertNil(onBatterySnapshot.activeChargingPort)
+        XCTAssertNil(onBatterySnapshot.primaryLivePowerWatts)
+        XCTAssertNil(USBCableDiagnostics.menuBarTitle(snapshot: onBatterySnapshot, style: .powerWatts))
+        XCTAssertFalse(USBCableDiagnostics.statusLine(for: onBatterySnapshot).contains("W in"))
+    }
+
+    // MARK: - Port Key Resolution
+
+    func testParentPortKeyRejectsPriorityOnlyServices() {
+        // A service with no explicit parent port type / number must never resolve to "0/1" from `Priority = 1`,
+        // which would collide with USB-C Port 1.
+        XCTAssertNil(USBCablePortAssembly.resolveParentPortKey(portType: nil, portNumber: nil, priority: 1))
+        XCTAssertNil(USBCablePortAssembly.resolveParentPortKey(portType: nil, portNumber: nil, priority: nil))
+        XCTAssertNil(USBCablePortAssembly.resolveParentPortKey(portType: nil, portNumber: nil, priority: 0x1_02))
+    }
+
+    func testParentPortKeyAcceptsExplicitTypeOrNumber() {
+        XCTAssertEqual(USBCablePortAssembly.resolveParentPortKey(portType: 2, portNumber: 3), "2/3")
+        XCTAssertEqual(USBCablePortAssembly.resolveParentPortKey(portType: 2, portNumber: 3, priority: 9), "2/3")
+
+        // Explicit number only: type defaults to 0, `Priority` is ignored.
+        XCTAssertEqual(USBCablePortAssembly.resolveParentPortKey(portType: nil, portNumber: 2, priority: 1), "0/2")
+
+        // Explicit type only: `Priority` low byte supplies the number, otherwise 0.
+        XCTAssertEqual(USBCablePortAssembly.resolveParentPortKey(portType: 17, portNumber: nil), "17/0")
+        XCTAssertEqual(USBCablePortAssembly.resolveParentPortKey(portType: 17, portNumber: nil, priority: 2), "17/2")
+        XCTAssertEqual(USBCablePortAssembly.resolveParentPortKey(portType: 17, portNumber: nil, priority: 0x1_03), "17/3")
+    }
+
+    func testPortKeyMatchingPrefersUUIDThenFallsBackToPortKey() {
+        // Both UUIDs present: they decide, even if the port keys agree.
+        XCTAssertTrue(USBCablePortAssembly.matches(
+            candidateUUID: "aa", candidatePortKey: "2/9", portUUID: "aa", portKey: "2/1"
+        ))
+        XCTAssertFalse(USBCablePortAssembly.matches(
+            candidateUUID: "aa", candidatePortKey: "2/1", portUUID: "bb", portKey: "2/1"
+        ))
+        // Missing UUID on either side: use the parent port key.
+        XCTAssertTrue(USBCablePortAssembly.matches(
+            candidateUUID: nil, candidatePortKey: "2/1", portUUID: "bb", portKey: "2/1"
+        ))
+        XCTAssertFalse(USBCablePortAssembly.matches(
+            candidateUUID: "aa", candidatePortKey: "2/2", portUUID: nil, portKey: "2/1"
+        ))
+        // Nothing to compare.
+        XCTAssertFalse(USBCablePortAssembly.matches(
+            candidateUUID: nil, candidatePortKey: nil, portUUID: "bb", portKey: "2/1"
+        ))
+    }
+
+    func testPriorityOnlyPowerSourceNeverMatchesPortWithMissingPortType() {
+        // Port controllers that omit `PortType` get type code 0, i.e. port key "0/1" for Port 1.
+        let port = makeRawPort(name: "Port-USB-C@1", number: 1, typeCode: 0, active: true, uuid: nil)
+        let priorityKey = USBCablePortAssembly.resolveParentPortKey(portType: nil, portNumber: nil, priority: 1)
+        let stray = USBCablePowerSourceCandidate(
+            portKey: priorityKey,
+            normalizedUUID: nil,
+            winning: USBPDPowerProfile(voltageMillivolts: 20_000, maxCurrentMilliamps: 3_000),
+            options: []
+        )
+        XCTAssertFalse(USBCablePortAssembly.matches(stray, port: port))
+
+        let assembled = USBCablePortAssembly.assemblePort(
+            raw: port,
+            displayName: "USB-C Port 1",
+            isSystemPluggedIn: true,
+            powerSources: [stray],
+            smcChannels: [],
+            smcContracts: [],
+            cableIdentity: nil,
+            partnerIdentity: nil,
+            transport: USBCableTransportInfo(),
+            attachedDeviceNames: []
+        )
+        XCTAssertNil(assembled.negotiatedPower)
+        XCTAssertTrue(assembled.offeredProfiles.isEmpty)
+    }
+
+    // MARK: - Idle Port Filtering
+
+    func testSecondaryScanOnlySkippedWhenEveryPortExplicitlyIdle() {
+        XCTAssertFalse(USBCablePortAssembly.requiresSecondaryScan(connectionStates: []))
+        XCTAssertFalse(USBCablePortAssembly.requiresSecondaryScan(connectionStates: [false, false]))
+        XCTAssertTrue(USBCablePortAssembly.requiresSecondaryScan(connectionStates: [false, true]))
+        XCTAssertTrue(USBCablePortAssembly.requiresSecondaryScan(connectionStates: [true]))
+        // A port that does not report `ConnectionActive` could still be attached.
+        XCTAssertTrue(USBCablePortAssembly.requiresSecondaryScan(connectionStates: [false, nil]))
+    }
+
+    func testIdlePortIgnoresStaleChargerSMCAndTransportMetadata() {
+        let uuid = String(repeating: "ab", count: 16)
+        let port = makeRawPort(
+            name: "Port-USB-C@1",
+            number: 1,
+            active: false,
+            uuid: uuid,
+            transports: ["USB3"],
+            overcurrentCount: 4,
+            connectionCount: 7,
+            plugEventCount: 9,
+            firmwareVersion: "01 02",
+            ldcmState: "Idle"
+        )
+        let staleSource = USBCablePowerSourceCandidate(
+            portKey: port.portKey,
+            normalizedUUID: uuid,
+            winning: USBPDPowerProfile(voltageMillivolts: 20_000, maxCurrentMilliamps: 5_000),
+            options: [USBPDPowerProfile(voltageMillivolts: 5_000, maxCurrentMilliamps: 3_000)]
+        )
+        let staleChannel = USBCableSMCPortChannel(channel: 1, uuid: uuid, present: true, volts: 20, amps: 3)
+        let staleContract = USBCableSMCPortContract(
+            channel: 1, uuid: uuid, powerMW: 100_000, voltageMV: 20_000, currentMA: 5_000
+        )
+
+        let info = USBCablePortAssembly.assemblePort(
+            raw: port,
+            displayName: "USB-C Port 1",
+            isSystemPluggedIn: true,
+            powerSources: [staleSource],
+            smcChannels: [staleChannel],
+            smcContracts: [staleContract],
+            cableIdentity: nil,
+            partnerIdentity: nil,
+            transport: USBCableTransportInfo(activeTransports: ["USB3"], usb3MaxGbps: 10),
+            attachedDeviceNames: ["Stale SSD"]
+        )
+
+        XCTAssertFalse(info.isConnected)
+        XCTAssertNil(info.negotiatedPower)
+        XCTAssertNil(info.livePower)
+        XCTAssertTrue(info.offeredProfiles.isEmpty)
+        XCTAssertTrue(info.connectedDeviceNames.isEmpty)
+        XCTAssertEqual(info.transport, USBCableTransportInfo())
+        XCTAssertFalse(info.isChargingInput)
+
+        // Counters and firmware still come from the controller.
+        XCTAssertEqual(info.overcurrentCount, 4)
+        XCTAssertEqual(info.connectionCount, 7)
+        XCTAssertEqual(info.plugEventCount, 9)
+        XCTAssertEqual(info.firmwareVersion, "01 02")
+        XCTAssertEqual(info.ldcmState, "Idle")
+        XCTAssertEqual(info, USBCablePortAssembly.idlePort(raw: port, displayName: "USB-C Port 1"))
+    }
+
+    // MARK: - Active Port Assembly
+
+    func testActivePortAttributesMatchingPowerSourceAndLiveSMCChannel() throws {
+        let uuid = String(repeating: "01", count: 16)
+        let otherUUID = String(repeating: "02", count: 16)
+        let port = makeRawPort(name: "Port-USB-C@2", number: 2, active: true, uuid: uuid)
+
+        let winning = USBPDPowerProfile(voltageMillivolts: 20_000, maxCurrentMilliamps: 3_000)
+        let offered = [
+            winning,
+            USBPDPowerProfile(voltageMillivolts: 9_000, maxCurrentMilliamps: 3_000)
+        ]
+        let sources = [
+            USBCablePowerSourceCandidate(portKey: nil, normalizedUUID: otherUUID, winning: USBPDPowerProfile(voltageMillivolts: 5_000, maxCurrentMilliamps: 500), options: []),
+            USBCablePowerSourceCandidate(portKey: nil, normalizedUUID: uuid, winning: winning, options: offered)
+        ]
+        let channels = [
+            USBCableSMCPortChannel(channel: 1, uuid: otherUUID, present: true, volts: 5, amps: 0.5),
+            USBCableSMCPortChannel(channel: 2, uuid: uuid, present: true, volts: 20.1, amps: 2.5)
+        ]
+
+        let info = USBCablePortAssembly.assemblePort(
+            raw: port,
+            displayName: "USB-C Port 2",
+            isSystemPluggedIn: true,
+            powerSources: sources,
+            smcChannels: channels,
+            smcContracts: [],
+            cableIdentity: nil,
+            partnerIdentity: nil,
+            transport: USBCableTransportInfo(),
+            attachedDeviceNames: []
+        )
+
+        XCTAssertTrue(info.isConnected)
+        XCTAssertEqual(info.negotiatedPower, winning)
+        XCTAssertEqual(info.offeredProfiles, offered)
+        let live = try XCTUnwrap(info.livePower)
+        XCTAssertEqual(live.source, .smcPortChannel)
+        XCTAssertEqual(live.watts, 20.1 * 2.5, accuracy: 0.0001)
+        XCTAssertEqual(live.voltageVolts ?? 0, 20.1, accuracy: 0.0001)
+        XCTAssertEqual(live.currentAmps ?? 0, 2.5, accuracy: 0.0001)
+        XCTAssertTrue(info.isChargingInput)
+    }
+
+    func testSMCContractSynthesizesNegotiatedPowerWhenNoPowerSourceExists() throws {
+        let uuid = String(repeating: "03", count: 16)
+        let port = makeRawPort(name: "Port-USB-C@1", number: 1, active: true, uuid: uuid)
+        let contract = USBCableSMCPortContract(
+            channel: 1, uuid: uuid, powerMW: 60_000, voltageMV: 20_000, currentMA: 3_000
+        )
+
+        let info = USBCablePortAssembly.assemblePort(
+            raw: port,
+            displayName: "USB-C Port 1",
+            isSystemPluggedIn: true,
+            powerSources: [],
+            smcChannels: [],
+            smcContracts: [contract],
+            cableIdentity: nil,
+            partnerIdentity: nil,
+            transport: USBCableTransportInfo(),
+            attachedDeviceNames: []
+        )
+
+        let negotiated = try XCTUnwrap(info.negotiatedPower)
+        XCTAssertEqual(negotiated.voltageMillivolts, 20_000)
+        XCTAssertEqual(negotiated.maxCurrentMilliamps, 3_000)
+        XCTAssertEqual(negotiated.maxPowerMilliwatts, 60_000)
+        XCTAssertTrue(negotiated.isFixedSupply)
+        XCTAssertTrue(info.offeredProfiles.isEmpty)
+        XCTAssertNil(info.livePower)
+        XCTAssertTrue(info.isConnected)
+    }
+
+    func testPowerSourceWinsOverSMCContract() {
+        let uuid = String(repeating: "04", count: 16)
+        let port = makeRawPort(name: "Port-USB-C@1", number: 1, active: true, uuid: uuid)
+        let winning = USBPDPowerProfile(voltageMillivolts: 15_000, maxCurrentMilliamps: 3_000)
+
+        let info = USBCablePortAssembly.assemblePort(
+            raw: port,
+            displayName: "USB-C Port 1",
+            isSystemPluggedIn: true,
+            powerSources: [USBCablePowerSourceCandidate(portKey: nil, normalizedUUID: uuid, winning: winning, options: [])],
+            smcChannels: [],
+            smcContracts: [USBCableSMCPortContract(channel: 1, uuid: uuid, powerMW: 100_000, voltageMV: 20_000, currentMA: 5_000)],
+            cableIdentity: nil,
+            partnerIdentity: nil,
+            transport: USBCableTransportInfo(),
+            attachedDeviceNames: []
+        )
+        XCTAssertEqual(info.negotiatedPower, winning)
+    }
+
+    func testSMCEdgeCasesProduceNoContractOrLivePower() {
+        let uuid = String(repeating: "05", count: 16)
+
+        func assemble(
+            channels: [USBCableSMCPortChannel],
+            contracts: [USBCableSMCPortContract],
+            uuid portUUID: String? = uuid
+        ) -> USBCablePortInfo {
+            let raw = makeRawPort(name: "Port-USB-C@1", number: 1, active: true, uuid: portUUID)
+            return USBCablePortAssembly.assemblePort(
+                raw: raw,
+                displayName: "USB-C Port 1",
+                isSystemPluggedIn: true,
+                powerSources: [],
+                smcChannels: channels,
+                smcContracts: contracts,
+                cableIdentity: nil,
+                partnerIdentity: nil,
+                transport: USBCableTransportInfo(),
+                attachedDeviceNames: []
+            )
+        }
+
+        // Zero-power contract is ignored.
+        let zeroContract = USBCableSMCPortContract(channel: 1, uuid: uuid, powerMW: 0, voltageMV: 20_000, currentMA: 3_000)
+        XCTAssertNil(assemble(channels: [], contracts: [zeroContract]).negotiatedPower)
+
+        // Channel readings below the noise floor do not become live power.
+        let lowVolts = USBCableSMCPortChannel(channel: 1, uuid: uuid, present: true, volts: 0.4, amps: 3)
+        let lowAmps = USBCableSMCPortChannel(channel: 1, uuid: uuid, present: true, volts: 20, amps: 0.01)
+        let notPresent = USBCableSMCPortChannel(channel: 1, uuid: uuid, present: false, volts: 20, amps: 3)
+        XCTAssertNil(assemble(channels: [lowVolts], contracts: []).livePower)
+        XCTAssertNil(assemble(channels: [lowAmps], contracts: []).livePower)
+        XCTAssertNil(assemble(channels: [notPresent], contracts: []).livePower)
+
+        // Channels / contracts for another port's UUID are not attributed.
+        let foreign = String(repeating: "ff", count: 16)
+        let foreignChannel = USBCableSMCPortChannel(channel: 2, uuid: foreign, present: true, volts: 20, amps: 3)
+        let foreignContract = USBCableSMCPortContract(channel: 2, uuid: foreign, powerMW: 60_000, voltageMV: 20_000, currentMA: 3_000)
+        let foreignResult = assemble(channels: [foreignChannel], contracts: [foreignContract])
+        XCTAssertNil(foreignResult.livePower)
+        XCTAssertNil(foreignResult.negotiatedPower)
+
+        // A port without a controller UUID can never match SMC channels.
+        let matching = USBCableSMCPortChannel(channel: 1, uuid: uuid, present: true, volts: 20, amps: 3)
+        let matchingContract = USBCableSMCPortContract(channel: 1, uuid: uuid, powerMW: 60_000, voltageMV: 20_000, currentMA: 3_000)
+        let noUUIDResult = assemble(channels: [matching], contracts: [matchingContract], uuid: nil)
+        XCTAssertNil(noUUIDResult.livePower)
+        XCTAssertNil(noUUIDResult.negotiatedPower)
+    }
+
+    func testChargerAndSMCDataIgnoredWhileSystemIsOnBattery() {
+        let uuid = String(repeating: "06", count: 16)
+        let port = makeRawPort(name: "Port-USB-C@1", number: 1, active: true, uuid: uuid)
+
+        let info = USBCablePortAssembly.assemblePort(
+            raw: port,
+            displayName: "USB-C Port 1",
+            isSystemPluggedIn: false,
+            powerSources: [USBCablePowerSourceCandidate(
+                portKey: nil,
+                normalizedUUID: uuid,
+                winning: USBPDPowerProfile(voltageMillivolts: 20_000, maxCurrentMilliamps: 3_000),
+                options: [USBPDPowerProfile(voltageMillivolts: 9_000, maxCurrentMilliamps: 3_000)]
+            )],
+            smcChannels: [USBCableSMCPortChannel(channel: 1, uuid: uuid, present: true, volts: 20, amps: 3)],
+            smcContracts: [USBCableSMCPortContract(channel: 1, uuid: uuid, powerMW: 60_000, voltageMV: 20_000, currentMA: 3_000)],
+            cableIdentity: nil,
+            partnerIdentity: nil,
+            transport: USBCableTransportInfo(),
+            attachedDeviceNames: []
+        )
+
+        // The controller itself reports the port active (e.g. a data-only device).
+        XCTAssertTrue(info.isConnected)
+        XCTAssertNil(info.negotiatedPower)
+        XCTAssertNil(info.livePower)
+        XCTAssertTrue(info.offeredProfiles.isEmpty)
+        XCTAssertFalse(info.isChargingInput)
+    }
+
+    func testUnknownConnectionStateInfersConnectionFromTransportsAndDevices() {
+        func assemble(
+            transports: [String],
+            devices: [String]
+        ) -> USBCablePortInfo {
+            USBCablePortAssembly.assemblePort(
+                raw: makeRawPort(name: "Port-USB-C@1", number: 1, active: nil, uuid: nil, transports: transports),
+                displayName: "USB-C Port 1",
+                isSystemPluggedIn: true,
+                powerSources: [],
+                smcChannels: [],
+                smcContracts: [],
+                cableIdentity: nil,
+                partnerIdentity: nil,
+                transport: USBCableTransportInfo(activeTransports: transports),
+                attachedDeviceNames: devices
+            )
+        }
+
+        XCTAssertFalse(assemble(transports: [], devices: []).isConnected)
+        XCTAssertTrue(assemble(transports: ["USB2"], devices: []).isConnected)
+
+        let withDevices = assemble(transports: [], devices: ["Keyboard", "Mouse", "Keyboard"])
+        XCTAssertTrue(withDevices.isConnected)
+        XCTAssertEqual(withDevices.connectedDeviceNames, ["Keyboard", "Mouse"])
+    }
+
+    func testPortAssemblyPreservesIdentityTransportAndControllerFields() {
+        let uuid = String(repeating: "07", count: 16)
+        let raw = USBCableRawPortState(
+            serviceName: "Port-USB-C@3",
+            portKind: .usbC,
+            portTypeCode: 2,
+            portNumber: 3,
+            connectionActive: true,
+            plugOrientation: 2,
+            activeCable: true,
+            opticalCable: false,
+            transportsActive: ["CIO"],
+            overcurrentCount: 1,
+            connectionCount: 5,
+            plugEventCount: 6,
+            firmwareVersion: "AA BB",
+            ldcmState: "Idle",
+            normalizedUUID: uuid
+        )
+        let transport = USBCableTransportInfo(activeTransports: ["CIO"], cioLinkSpeedGbps: 40)
+        let partner = USBCablePartnerIdentity(vendorID: 0x05AC, productID: 0x1234, specRevision: 3, idHeader: nil)
+
+        let info = USBCablePortAssembly.assemblePort(
+            raw: raw,
+            displayName: "USB-C Port 3",
+            isSystemPluggedIn: false,
+            powerSources: [],
+            smcChannels: [],
+            smcContracts: [],
+            cableIdentity: nil,
+            partnerIdentity: partner,
+            transport: transport,
+            attachedDeviceNames: []
+        )
+
+        XCTAssertEqual(raw.portKey, "2/3")
+        XCTAssertEqual(info.id, "Port-USB-C@3")
+        XCTAssertEqual(info.displayName, "USB-C Port 3")
+        XCTAssertEqual(info.portNumber, 3)
+        XCTAssertEqual(info.plugOrientation, 2)
+        XCTAssertEqual(info.controllerActiveCable, true)
+        XCTAssertEqual(info.controllerOpticalCable, false)
+        XCTAssertEqual(info.partnerIdentity, partner)
+        XCTAssertEqual(info.transport, transport)
+        XCTAssertEqual(info.overcurrentCount, 1)
+        XCTAssertEqual(info.connectionCount, 5)
+        XCTAssertEqual(info.plugEventCount, 6)
+        XCTAssertEqual(info.firmwareVersion, "AA BB")
+        XCTAssertEqual(info.ldcmState, "Idle")
+    }
+
+    // MARK: - Helpers
+
+    private func makeRawPort(
+        name: String,
+        number: Int,
+        typeCode: Int = 2,
+        active: Bool?,
+        uuid: String?,
+        transports: [String] = [],
+        overcurrentCount: Int = 0,
+        connectionCount: Int? = nil,
+        plugEventCount: Int? = nil,
+        firmwareVersion: String? = nil,
+        ldcmState: String? = nil
+    ) -> USBCableRawPortState {
+        USBCableRawPortState(
+            serviceName: name,
+            portKind: .usbC,
+            portTypeCode: typeCode,
+            portNumber: number,
+            connectionActive: active,
+            transportsActive: transports,
+            overcurrentCount: overcurrentCount,
+            connectionCount: connectionCount,
+            plugEventCount: plugEventCount,
+            firmwareVersion: firmwareVersion,
+            ldcmState: ldcmState,
+            normalizedUUID: uuid
+        )
+    }
+
     // MARK: - Configuration Persistence
 
     func testConfigurationCodableRoundTripAndClamping() throws {

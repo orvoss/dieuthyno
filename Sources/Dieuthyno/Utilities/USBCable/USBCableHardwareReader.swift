@@ -23,7 +23,7 @@ public actor USBCableHardwareReader {
         "IOPortTransportComponentCCUSBPDSOPpp"
     ]
 
-    private static let magSafePortTypeCode = 17
+    private static let magSafePortTypeCode = USBCablePortAssembly.magSafePortTypeCode
 
     private let smcReader = ReadOnlySMCPowerClient()
 
@@ -33,17 +33,26 @@ public actor USBCableHardwareReader {
     public func sample(now: Date = Date()) -> USBCableSnapshot {
         let appleSilicon = Self.detectAppleSilicon()
         let rawPorts = Self.readPortControllers()
-        let sopIdentities = Self.readSOPIdentities()
-        let powerSources = Self.readPowerSources()
-        let usb3Transports = Self.readUSB3Transports()
-        let cioCapabilities = Self.readCIOCapabilities()
-        let displayTransports = Self.readDisplayPortTransports()
-        let usbDevices = Self.readConnectedUSBDevices()
+
+        // Ports that explicitly report `ConnectionActive == false` ignore every cached secondary property,
+        // so skip walking the SOP / power-source / transport / USB-device trees and per-port SMC keys
+        // entirely when every port is idle.
+        let scanSecondaryTrees = USBCablePortAssembly.requiresSecondaryScan(
+            connectionStates: rawPorts.map(\.connectionActive)
+        )
+
+        let sopIdentities = scanSecondaryTrees ? Self.readSOPIdentities() : []
+        let powerSources = scanSecondaryTrees ? Self.readPowerSources() : []
+        let usb3Transports = scanSecondaryTrees ? Self.readUSB3Transports() : []
+        let cioCapabilities = scanSecondaryTrees ? Self.readCIOCapabilities() : []
+        let displayTransports = scanSecondaryTrees ? Self.readDisplayPortTransports() : []
+        let usbDevices = scanSecondaryTrees ? Self.readConnectedUSBDevices() : []
 
         let batteryInfo = Self.readAppleSmartBattery()
         let smcAvailable = smcReader.open()
-        let smcChannels = smcAvailable ? smcReader.readPortPowerChannels() : []
-        let smcContracts = smcAvailable ? smcReader.readPortContracts() : []
+        let smcPortReadings = (smcAvailable && scanSecondaryTrees)
+            ? smcReader.readPortChannelsAndContracts()
+            : (channels: [], contracts: [])
         let smcDCIn = smcAvailable ? smcReader.readSystemDCIn() : nil
         let smcBatteryDischargeMW = smcAvailable ? smcReader.readBatteryPowerMW() : nil
 
@@ -55,6 +64,18 @@ public actor USBCableHardwareReader {
         )
 
         var ports: [USBCablePortInfo] = rawPorts.map { rawPort in
+            let displayName = Self.friendlyPortName(
+                serviceName: rawPort.serviceName,
+                portKind: rawPort.portKind,
+                portNumber: rawPort.portNumber
+            )
+
+            // When the port controller explicitly reports nothing is attached, ignore any cached
+            // IOKit power-source / SOP / SMC contract properties that macOS retains after unplugging.
+            if rawPort.connectionActive == false {
+                return USBCablePortAssembly.idlePort(raw: rawPort.state, displayName: displayName)
+            }
+
             let matchedIdentities = sopIdentities.filter { $0.matches(port: rawPort) }
             let cableRaw = matchedIdentities.first(where: { $0.isCableEndpoint })
             let partnerRaw = matchedIdentities.first(where: { $0.endpoint == .sop })
@@ -79,40 +100,6 @@ public actor USBCableHardwareReader {
                 )
             }
 
-            let matchedPower = powerSources.first(where: { $0.matches(port: rawPort) })
-            let matchedSMCChannel = smcChannels.first(where: { channel in
-                guard let portUUID = rawPort.normalizedUUID else { return false }
-                return channel.uuid == portUUID
-            })
-            let matchedSMCContract = smcContracts.first(where: { contract in
-                guard let portUUID = rawPort.normalizedUUID else { return false }
-                return contract.uuid == portUUID
-            })
-
-            var negotiatedPower = matchedPower?.winning
-            if negotiatedPower == nil, let smcContract = matchedSMCContract, smcContract.powerMW > 0 {
-                negotiatedPower = USBPDPowerProfile(
-                    voltageMillivolts: smcContract.voltageMV,
-                    maxCurrentMilliamps: smcContract.currentMA,
-                    maxPowerMilliwatts: smcContract.powerMW,
-                    isFixedSupply: true
-                )
-            }
-
-            let offeredProfiles = matchedPower?.options ?? []
-
-            let livePower: USBCableLivePower?
-            if let ch = matchedSMCChannel, ch.present, ch.volts > 0.5, ch.amps > 0.01 {
-                livePower = USBCableLivePower(
-                    watts: ch.volts * ch.amps,
-                    voltageVolts: ch.volts,
-                    currentAmps: ch.amps,
-                    source: .smcPortChannel
-                )
-            } else {
-                livePower = nil
-            }
-
             let usb3 = usb3Transports.first(where: { $0.matches(port: rawPort) })
             let cio = cioCapabilities.first(where: { $0.matches(port: rawPort) })
             let dp = displayTransports.first(where: { $0.matches(port: rawPort) })
@@ -132,38 +119,18 @@ public actor USBCableHardwareReader {
                 .filter { $0.matches(port: rawPort) }
                 .map(\.name)
 
-            let isConnected = rawPort.connectionActive
-                || negotiatedPower != nil
-                || (livePower?.watts ?? 0) >= 0.5
-                || !rawPort.transportsActive.isEmpty
-                || !attachedDevices.isEmpty
-
-            return USBCablePortInfo(
-                id: rawPort.serviceName,
-                serviceName: rawPort.serviceName,
-                displayName: Self.friendlyPortName(
-                    serviceName: rawPort.serviceName,
-                    portKind: rawPort.portKind,
-                    portNumber: rawPort.portNumber
-                ),
-                portKind: rawPort.portKind,
-                portNumber: rawPort.portNumber,
-                isConnected: isConnected,
-                plugOrientation: rawPort.plugOrientation,
-                controllerActiveCable: rawPort.activeCable,
-                controllerOpticalCable: rawPort.opticalCable,
+            // Incoming charger power / PD contracts are only attributed while the system is on external power.
+            return USBCablePortAssembly.assemblePort(
+                raw: rawPort.state,
+                displayName: displayName,
+                isSystemPluggedIn: systemPower.isPluggedIn,
+                powerSources: powerSources,
+                smcChannels: smcPortReadings.channels,
+                smcContracts: smcPortReadings.contracts,
                 cableIdentity: cableIdentity,
                 partnerIdentity: partnerIdentity,
-                negotiatedPower: negotiatedPower,
-                offeredProfiles: offeredProfiles,
-                livePower: livePower,
                 transport: transport,
-                connectedDeviceNames: Self.uniquePreservingOrder(attachedDevices),
-                overcurrentCount: rawPort.overcurrentCount,
-                connectionCount: rawPort.connectionCount,
-                plugEventCount: rawPort.plugEventCount,
-                firmwareVersion: rawPort.firmwareVersion,
-                ldcmState: rawPort.ldcmState
+                attachedDeviceNames: attachedDevices
             )
         }
 
@@ -313,25 +280,15 @@ public actor USBCableHardwareReader {
 
     private struct RawPortController {
         let entryID: UInt64
-        let serviceName: String
-        let portKind: USBCablePortKind
-        let portTypeCode: Int
-        let portNumber: Int
-        let connectionActive: Bool
-        let plugOrientation: Int?
-        let activeCable: Bool?
-        let opticalCable: Bool?
-        let transportsActive: [String]
-        let overcurrentCount: Int
-        let connectionCount: Int?
-        let plugEventCount: Int?
-        let firmwareVersion: String?
-        let ldcmState: String?
-        let normalizedUUID: String?
+        let state: USBCableRawPortState
 
-        var portKey: String {
-            "\(portTypeCode)/\(portNumber)"
-        }
+        var serviceName: String { state.serviceName }
+        var portKind: USBCablePortKind { state.portKind }
+        var portNumber: Int { state.portNumber }
+        var connectionActive: Bool? { state.connectionActive }
+        var transportsActive: [String] { state.transportsActive }
+        var normalizedUUID: String? { state.normalizedUUID }
+        var portKey: String { state.portKey }
     }
 
     private static func readPortControllers() -> [RawPortController] {
@@ -362,7 +319,7 @@ public actor USBCableHardwareReader {
 
                 let portTypeCode = intValue(readProperty(service, key: "PortType")) ?? (portKind == .magSafe ? magSafePortTypeCode : 0)
                 let portNumber = intValue(readProperty(service, key: "PortNumber")) ?? parsePortNumber(from: serviceName) ?? 0
-                let connectionActive = boolValue(readProperty(service, key: "ConnectionActive")) ?? false
+                let connectionActive = boolValue(readProperty(service, key: "ConnectionActive"))
                 let plugOrientation = intValue(readProperty(service, key: "PlugOrientation"))
                 let activeCable = boolValue(readProperty(service, key: "ActiveCable"))
                 let opticalCable = boolValue(readProperty(service, key: "OpticalCable"))
@@ -376,21 +333,23 @@ public actor USBCableHardwareReader {
 
                 return RawPortController(
                     entryID: entryID,
-                    serviceName: serviceName,
-                    portKind: portKind,
-                    portTypeCode: portTypeCode,
-                    portNumber: portNumber,
-                    connectionActive: connectionActive,
-                    plugOrientation: plugOrientation,
-                    activeCable: activeCable,
-                    opticalCable: opticalCable,
-                    transportsActive: transportsActive,
-                    overcurrentCount: overcurrentCount,
-                    connectionCount: connectionCount,
-                    plugEventCount: plugEventCount,
-                    firmwareVersion: firmwareVersion,
-                    ldcmState: ldcmState,
-                    normalizedUUID: uuid
+                    state: USBCableRawPortState(
+                        serviceName: serviceName,
+                        portKind: portKind,
+                        portTypeCode: portTypeCode,
+                        portNumber: portNumber,
+                        connectionActive: connectionActive,
+                        plugOrientation: plugOrientation,
+                        activeCable: activeCable,
+                        opticalCable: opticalCable,
+                        transportsActive: transportsActive,
+                        overcurrentCount: overcurrentCount,
+                        connectionCount: connectionCount,
+                        plugEventCount: plugEventCount,
+                        firmwareVersion: firmwareVersion,
+                        ldcmState: ldcmState,
+                        normalizedUUID: uuid
+                    )
                 )
             }
 
@@ -425,7 +384,7 @@ public actor USBCableHardwareReader {
     private struct RawSOPIdentity {
         let entryID: UInt64
         let endpoint: RawSOPEndpoint
-        let portKey: String
+        let portKey: String?
         let normalizedUUID: String?
         let vendorID: Int
         let productID: Int
@@ -438,10 +397,12 @@ public actor USBCableHardwareReader {
         }
 
         func matches(port: RawPortController) -> Bool {
-            if let uuid = normalizedUUID, let portUUID = port.normalizedUUID {
-                return uuid == portUUID
-            }
-            return portKey == port.portKey
+            USBCablePortAssembly.matches(
+                candidateUUID: normalizedUUID,
+                candidatePortKey: portKey,
+                portUUID: port.normalizedUUID,
+                portKey: port.portKey
+            )
         }
     }
 
@@ -451,6 +412,9 @@ public actor USBCableHardwareReader {
 
         for className in sopIdentityClasses {
             let found = enumerateServices(matchingClass: className) { service -> RawSOPIdentity? in
+                if boolValue(readProperty(service, key: "Active")) == false {
+                    return nil
+                }
                 var entryID: UInt64 = 0
                 guard IORegistryEntryGetRegistryEntryID(service, &entryID) == KERN_SUCCESS else {
                     return nil
@@ -558,28 +522,20 @@ public actor USBCableHardwareReader {
 
     // MARK: - Power Sources (`IOPortFeaturePowerSource`)
 
-    private struct RawPowerSource {
-        let portKey: String
-        let normalizedUUID: String?
-        let winning: USBPDPowerProfile?
-        let options: [USBPDPowerProfile]
-
-        func matches(port: RawPortController) -> Bool {
-            if let uuid = normalizedUUID, let portUUID = port.normalizedUUID {
-                return uuid == portUUID
+    private static func readPowerSources() -> [USBCablePowerSourceCandidate] {
+        enumerateServices(matchingClass: "IOPortFeaturePowerSource") { service -> USBCablePowerSourceCandidate? in
+            if boolValue(readProperty(service, key: "Active")) == false
+                || boolValue(readProperty(service, key: "PowerSourceActive")) == false
+                || boolValue(readProperty(service, key: "ConnectionActive")) == false
+            {
+                return nil
             }
-            return portKey == port.portKey
-        }
-    }
-
-    private static func readPowerSources() -> [RawPowerSource] {
-        enumerateServices(matchingClass: "IOPortFeaturePowerSource") { service -> RawPowerSource? in
             let parent = parentPortKey(service: service)
             let uuid = normalizeUUID(hpmControllerUUID(for: service))
             let winning = parsePowerOption(readProperty(service, key: "WinningPowerSourceOption"))
             let options = parsePowerOptions(readProperty(service, key: "PowerSourceOptions"))
             guard winning != nil || !options.isEmpty else { return nil }
-            return RawPowerSource(
+            return USBCablePowerSourceCandidate(
                 portKey: parent,
                 normalizedUUID: uuid,
                 winning: winning,
@@ -624,17 +580,19 @@ public actor USBCableHardwareReader {
     // MARK: - Active Transports (USB3, CIO/Thunderbolt, DisplayPort)
 
     private struct RawUSB3Transport {
-        let portKey: String
+        let portKey: String?
         let normalizedUUID: String?
         let signalingDescription: String?
         let maxGbps: Double?
         let dataRole: String?
 
         func matches(port: RawPortController) -> Bool {
-            if let uuid = normalizedUUID, let portUUID = port.normalizedUUID {
-                return uuid == portUUID
-            }
-            return portKey == port.portKey
+            USBCablePortAssembly.matches(
+                candidateUUID: normalizedUUID,
+                candidatePortKey: portKey,
+                portUUID: port.normalizedUUID,
+                portKey: port.portKey
+            )
         }
     }
 
@@ -676,7 +634,7 @@ public actor USBCableHardwareReader {
     }
 
     private struct RawCIOCapability {
-        let portKey: String
+        let portKey: String?
         let normalizedUUID: String?
         let cableGeneration: Int?
         let generation: Int?
@@ -684,10 +642,12 @@ public actor USBCableHardwareReader {
         let asymmetricModeSupported: Bool?
 
         func matches(port: RawPortController) -> Bool {
-            if let uuid = normalizedUUID, let portUUID = port.normalizedUUID {
-                return uuid == portUUID
-            }
-            return portKey == port.portKey
+            USBCablePortAssembly.matches(
+                candidateUUID: normalizedUUID,
+                candidatePortKey: portKey,
+                portUUID: port.normalizedUUID,
+                portKey: port.portKey
+            )
         }
     }
 
@@ -736,15 +696,17 @@ public actor USBCableHardwareReader {
     }
 
     private struct RawDisplayPortTransport {
-        let portKey: String
+        let portKey: String?
         let normalizedUUID: String?
         let displayInfo: USBCableDisplayInfo
 
         func matches(port: RawPortController) -> Bool {
-            if let uuid = normalizedUUID, let portUUID = port.normalizedUUID {
-                return uuid == portUUID
-            }
-            return portKey == port.portKey
+            USBCablePortAssembly.matches(
+                candidateUUID: normalizedUUID,
+                candidatePortKey: portKey,
+                portUUID: port.normalizedUUID,
+                portKey: port.portKey
+            )
         }
     }
 
@@ -1098,14 +1060,13 @@ public actor USBCableHardwareReader {
         return cleaned.count == 32 ? cleaned : nil
     }
 
-    private static func parentPortKey(service: io_service_t) -> String {
+    private static func parentPortKey(service: io_service_t) -> String? {
         let type = intValue(readProperty(service, key: "ParentBuiltInPortType"))
             ?? intValue(readProperty(service, key: "ParentPortType"))
-            ?? 0
         let number = intValue(readProperty(service, key: "ParentBuiltInPortNumber"))
             ?? intValue(readProperty(service, key: "ParentPortNumber"))
-            ?? Int(((readProperty(service, key: "Priority") as? NSNumber)?.uint64Value ?? 0) & 0xFF)
-        return "\(type)/\(number)"
+        let priority = intValue(readProperty(service, key: "Priority"))
+        return USBCablePortAssembly.resolveParentPortKey(portType: type, portNumber: number, priority: priority)
     }
 
     private static func friendlyPortName(serviceName: String, portKind: USBCablePortKind, portNumber: Int) -> String {
@@ -1151,11 +1112,6 @@ public actor USBCableHardwareReader {
         guard let data = value as? Data, !data.isEmpty else { return nil }
         return data.map { String(format: "%02X", $0) }.joined(separator: " ")
     }
-
-    private static func uniquePreservingOrder(_ items: [String]) -> [String] {
-        var seen: Set<String> = []
-        return items.filter { seen.insert($0).inserted }
-    }
 }
 
 // MARK: - Read-Only AppleSMC Power Sensor Client
@@ -1163,22 +1119,6 @@ public actor USBCableHardwareReader {
 /// Lightweight, strictly read-only AppleSMC client for live per-port voltage/current (`D1..D4`)
 /// and system DC-in power (`VD0R`/`ID0R`/`PDTR`). Degrades cleanly when unavailable.
 private final class ReadOnlySMCPowerClient: @unchecked Sendable {
-    struct PortPowerChannel {
-        let channel: Int
-        let uuid: String
-        let present: Bool
-        let volts: Double
-        let amps: Double
-    }
-
-    struct PortContract {
-        let channel: Int
-        let uuid: String
-        let powerMW: Int
-        let voltageMV: Int
-        let currentMA: Int
-    }
-
     struct SystemDCIn {
         let watts: Double
         let volts: Double?
@@ -1187,6 +1127,10 @@ private final class ReadOnlySMCPowerClient: @unchecked Sendable {
 
     private var connection: io_connect_t = 0
     private let lock = NSRecursiveLock()
+
+    /// SMC key name -> `keyInfo.dataSize`. A key's size never changes while the machine is running,
+    /// so the `getKeyInfo` round trip is only needed once per key. Guarded by `lock`.
+    private var keyDataSizeCache: [String: UInt32] = [:]
 
     deinit {
         close()
@@ -1216,55 +1160,53 @@ private final class ReadOnlySMCPowerClient: @unchecked Sendable {
             IOServiceClose(connection)
             connection = 0
         }
+        keyDataSizeCache.removeAll()
     }
 
-    func readPortPowerChannels() -> [PortPowerChannel] {
+    /// Reads per-port power channels and PD contracts in a single `D1..D4` pass.
+    ///
+    /// `D{n}PR` is read first; ports where it reports nothing present are skipped without reading any
+    /// voltage / current / contract key (AppleSMC retains the last negotiated `D{n}MP/MV/MI` contract after
+    /// unplugging, so those values must never be attributed to an empty port). `D{n}UI` is read at most once per port.
+    func readPortChannelsAndContracts() -> (channels: [USBCableSMCPortChannel], contracts: [USBCableSMCPortContract]) {
         lock.lock()
         defer { lock.unlock() }
-        guard open() else { return [] }
+        guard open() else { return ([], []) }
 
-        var channels: [PortPowerChannel] = []
+        var channels: [USBCableSMCPortChannel] = []
+        var contracts: [USBCableSMCPortContract] = []
         for idx in 1...4 {
-            guard let uuid = readUUID("D\(idx)UI") else { continue }
+            guard (readUInt8("D\(idx)PR") ?? 0) >= 1,
+                  let uuid = readUUID("D\(idx)UI")
+            else {
+                continue
+            }
+
             let volts = Double(readFloat("D\(idx)JV") ?? 0)
             let amps = Double(readFloat("D\(idx)JI") ?? 0)
-            let present = (readUInt8("D\(idx)PR") ?? 0) >= 1
             channels.append(
-                PortPowerChannel(
+                USBCableSMCPortChannel(
                     channel: idx,
                     uuid: uuid,
-                    present: present,
+                    present: true,
                     volts: max(0, volts),
                     amps: max(0, amps)
                 )
             )
-        }
-        return channels
-    }
 
-    func readPortContracts() -> [PortContract] {
-        lock.lock()
-        defer { lock.unlock() }
-        guard open() else { return [] }
-
-        var contracts: [PortContract] = []
-        for idx in 1...4 {
-            guard let uuid = readUUID("D\(idx)UI") else { continue }
             let powerMW = readBigEndianInt("D\(idx)MP") ?? 0
             guard powerMW > 0 else { continue }
-            let voltageMV = readBigEndianInt("D\(idx)MV") ?? 0
-            let currentMA = readBigEndianInt("D\(idx)MI") ?? 0
             contracts.append(
-                PortContract(
+                USBCableSMCPortContract(
                     channel: idx,
                     uuid: uuid,
                     powerMW: powerMW,
-                    voltageMV: voltageMV,
-                    currentMA: currentMA
+                    voltageMV: readBigEndianInt("D\(idx)MV") ?? 0,
+                    currentMA: readBigEndianInt("D\(idx)MI") ?? 0
                 )
             )
         }
-        return contracts
+        return (channels, contracts)
     }
 
     func readSystemDCIn() -> SystemDCIn? {
@@ -1329,16 +1271,30 @@ private final class ReadOnlySMCPowerClient: @unchecked Sendable {
     }
 
     private func readKey(_ key: String) -> [UInt8]? {
-        guard connection != 0,
-              let infoRequest = SMCPacket.makeKeyInfoRequest(key: key),
-              let infoResponse = callSMC(infoRequest),
-              infoResponse.dataSize > 0,
-              let readRequest = SMCPacket.makeReadRequest(key: key, dataSize: infoResponse.dataSize),
+        lock.lock()
+        defer { lock.unlock() }
+        guard connection != 0 else { return nil }
+
+        let dataSize: UInt32
+        if let cached = keyDataSizeCache[key] {
+            dataSize = cached
+        } else {
+            guard let infoRequest = SMCPacket.makeKeyInfoRequest(key: key),
+                  let infoResponse = callSMC(infoRequest),
+                  infoResponse.dataSize > 0
+            else {
+                return nil
+            }
+            dataSize = infoResponse.dataSize
+            keyDataSizeCache[key] = dataSize
+        }
+
+        guard let readRequest = SMCPacket.makeReadRequest(key: key, dataSize: dataSize),
               let readResponse = callSMC(readRequest)
         else {
             return nil
         }
-        return readResponse.payloadBytes(count: Int(infoResponse.dataSize))
+        return readResponse.payloadBytes(count: Int(dataSize))
     }
 
     private func callSMC(_ request: SMCPacket) -> SMCPacket? {

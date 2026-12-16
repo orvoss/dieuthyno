@@ -84,7 +84,7 @@ public struct GeneralSettingsView: View {
                         Text("Individual Menu Bar Icons")
                         Text(
                             pinnedCount == 0
-                                ? "Use the pin button below or the “Show in Menu Bar” toggle in any utility to show it individually."
+                                ? "Use the pin button in Utilities or the “Show in Menu Bar” toggle in any utility to show it individually."
                                 : "\(pinnedCount) \(pinnedCount == 1 ? "utility is" : "utilities are") shown individually in the menu bar."
                         )
                         .font(.caption)

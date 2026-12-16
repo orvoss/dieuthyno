@@ -132,7 +132,7 @@ public struct MaccyPopoverView: View {
                 .controlSize(.small)
                 .disabled(utility.isRequestingPreferencesAccess)
 
-                Button("Settings…") {
+                Button("Set Shortcut…") {
                     openSettings()
                 }
                 .buttonStyle(.bordered)

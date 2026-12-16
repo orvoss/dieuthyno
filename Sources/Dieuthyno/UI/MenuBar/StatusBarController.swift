@@ -31,6 +31,7 @@ public final class StatusBarController: NSObject {
     private var lastMainButtonState: RenderedButtonState?
     private var panel: UtilityBarPanel?
     private var hostingView: NSHostingView<UtilityBarView>?
+    private let hubSession = HubPanelSessionState()
 
     private var pinnedStatusItems: [String: NSStatusItem] = [:]
     private var pinnedBadgeViews: [String: NSView] = [:]
@@ -397,6 +398,7 @@ public final class StatusBarController: NSObject {
 
         let header = NSMenuItem(title: utility.descriptor.name, action: nil, keyEquivalent: "")
         header.isEnabled = false
+        header.image = menuSymbol(utility.descriptor.symbolName)
         menu.addItem(header)
         menu.addItem(.separator())
 
@@ -407,6 +409,7 @@ public final class StatusBarController: NSObject {
         )
         toggleItem.target = self
         toggleItem.representedObject = utility.id
+        toggleItem.image = menuSymbol("power")
         menu.addItem(toggleItem)
 
         let controlsItem = NSMenuItem(
@@ -416,6 +419,7 @@ public final class StatusBarController: NSObject {
         )
         controlsItem.target = self
         controlsItem.representedObject = utility.id
+        controlsItem.image = menuSymbol("slider.horizontal.3")
         menu.addItem(controlsItem)
 
         let settingsItem = NSMenuItem(
@@ -425,6 +429,7 @@ public final class StatusBarController: NSObject {
         )
         settingsItem.target = self
         settingsItem.representedObject = utility.id
+        settingsItem.image = menuSymbol("gearshape")
         menu.addItem(settingsItem)
 
         menu.addItem(.separator())
@@ -436,6 +441,7 @@ public final class StatusBarController: NSObject {
         )
         unpinItem.target = self
         unpinItem.representedObject = utility.id
+        unpinItem.image = menuSymbol("pin.slash")
         menu.addItem(unpinItem)
 
         menu.popUp(
@@ -528,6 +534,7 @@ public final class StatusBarController: NSObject {
     public func dismissAllPopovers() {
         removeDismissMonitors()
         panel?.orderOut(nil)
+        hubSession.resetTransientState()
         registry.selectedUtilityID = nil
         pinnedPopoverPanel?.orderOut(nil)
         activePinnedUtilityID = nil
@@ -583,12 +590,13 @@ public final class StatusBarController: NSObject {
         if isPanelVisible {
             dismissPanel()
         } else {
-            showPanel(autoSelectAttentionUtility: true)
+            showPanel(autoSelectAttentionUtility: false)
         }
     }
 
     private func dismissMainHubPanelOnly() {
         panel?.orderOut(nil)
+        hubSession.resetTransientState()
         registry.selectedUtilityID = nil
     }
 
@@ -673,6 +681,7 @@ public final class StatusBarController: NSObject {
             keyEquivalent: ""
         )
         openBarItem.target = self
+        openBarItem.image = menuSymbol("square.grid.2x2")
         menu.addItem(openBarItem)
 
         menu.addItem(makeUpdateMenuItem())
@@ -683,6 +692,7 @@ public final class StatusBarController: NSObject {
             keyEquivalent: ","
         )
         settingsItem.target = self
+        settingsItem.image = menuSymbol("gearshape")
         menu.addItem(settingsItem)
 
         menu.addItem(.separator())
@@ -693,6 +703,7 @@ public final class StatusBarController: NSObject {
             keyEquivalent: "q"
         )
         quitItem.target = self
+        quitItem.image = menuSymbol("power")
         menu.addItem(quitItem)
 
         menu.popUp(
@@ -711,7 +722,16 @@ public final class StatusBarController: NSObject {
         item.target = self
         item.representedObject = utility.id
         item.state = utility.isEnabled ? .on : .off
+        item.image = menuSymbol(utility.descriptor.symbolName)
         return item
+    }
+
+    private func menuSymbol(_ name: String) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        return image
     }
 
     private func makeUpdateMenuItem() -> NSMenuItem {
@@ -724,6 +744,7 @@ public final class StatusBarController: NSObject {
                 keyEquivalent: ""
             )
             item.target = self
+            item.image = menuSymbol("arrow.down.circle")
             return item
 
         case .downloading(let progress):
@@ -734,16 +755,19 @@ public final class StatusBarController: NSObject {
                 keyEquivalent: ""
             )
             item.target = self
+            item.image = menuSymbol("arrow.down.circle")
             return item
 
         case .installing:
             let item = NSMenuItem(title: "Installing Update…", action: nil, keyEquivalent: "")
             item.isEnabled = false
+            item.image = menuSymbol("arrow.triangle.2.circlepath")
             return item
 
         case .checking:
             let item = NSMenuItem(title: "Checking for Updates…", action: nil, keyEquivalent: "")
             item.isEnabled = false
+            item.image = menuSymbol("arrow.clockwise")
             return item
 
         case .idle, .upToDate, .failed:
@@ -753,6 +777,7 @@ public final class StatusBarController: NSObject {
                 keyEquivalent: ""
             )
             item.target = self
+            item.image = menuSymbol("arrow.triangle.2.circlepath")
             return item
         }
     }
@@ -798,6 +823,7 @@ public final class StatusBarController: NSObject {
             preferences: preferences,
             launchAtLogin: launchAtLogin,
             updateManager: updateManager,
+            session: hubSession,
             onOpenSettings: { [weak self] utilityID in
                 self?.dismissAllPopovers()
                 self?.onOpenSettings(utilityID)
@@ -949,13 +975,52 @@ public final class StatusBarController: NSObject {
         }
 
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            if event.keyCode == 53 { // Escape
-                MainActor.assumeIsolated {
-                    self?.dismissAllPopovers()
+            // Only act on keys destined for our own panels; leave events for NSMenu popups,
+            // Settings, alerts, etc. untouched.
+            guard let eventWindow = event.window else { return event }
+            let keyCode = event.keyCode
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let character = event.charactersIgnoringModifiers?.lowercased()
+
+            // Return only a Bool from the main-actor hop so the non-Sendable NSEvent never crosses it.
+            let handled: Bool = MainActor.assumeIsolated {
+                guard let self else { return false }
+                let isHubWindow = eventWindow === self.panel && self.isPanelVisible
+                let isPinnedWindow = eventWindow === self.pinnedPopoverPanel && self.isPinnedPopoverVisible
+
+                if keyCode == 53 { // Escape
+                    if isHubWindow {
+                        if self.registry.selectedUtilityID != nil {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                                self.registry.selectedUtilityID = nil
+                            }
+                        } else if !self.hubSession.searchText.isEmpty {
+                            self.hubSession.searchText = ""
+                        } else {
+                            self.dismissAllPopovers()
+                        }
+                        return true
+                    }
+                    if isPinnedWindow {
+                        self.dismissAllPopovers()
+                        return true
+                    }
+                    return false
                 }
-                return nil
+
+                if isHubWindow,
+                   self.registry.selectedUtilityID == nil,
+                   modifiers.contains(.command),
+                   !modifiers.contains(.control),
+                   !modifiers.contains(.option),
+                   character == "f" {
+                    self.hubSession.requestSearchFocus()
+                    return true
+                }
+
+                return false
             }
-            return event
+            return handled ? nil : event
         }
     }
 

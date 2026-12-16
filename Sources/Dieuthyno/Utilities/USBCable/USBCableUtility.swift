@@ -239,6 +239,9 @@ public final class USBCableUtility: DieuthynoUtility {
         stopPollingTimer()
         removeHardwareObservers()
         removeSleepWakeObservers()
+        sampleTask?.cancel()
+        sampleTask = nil
+        isRefreshing = false
         let reader = self.reader
         Task {
             await reader.closeConnections()
@@ -332,6 +335,9 @@ public final class USBCableUtility: DieuthynoUtility {
         if !newValue.isEnabled {
             stopPollingTimer()
             removeHardwareObservers()
+            sampleTask?.cancel()
+            sampleTask = nil
+            isRefreshing = false
             notifyStateChangeIfNeeded()
             return
         }
@@ -437,10 +443,14 @@ public final class USBCableUtility: DieuthynoUtility {
             significantEnergyEntries = energyEntries
         }
 
-        if let watts = snapshot.primaryLivePowerWatts, watts.isFinite {
+        // The sparkline tracks incoming charger power only: while unplugged keep it empty
+        // instead of filling it with flat zeroes.
+        if !snapshot.systemPower.isPluggedIn {
+            if !powerHistory.isEmpty {
+                powerHistory.removeAll()
+            }
+        } else if let watts = snapshot.primaryLivePowerWatts, watts.isFinite {
             powerHistory.append(max(0.0, watts))
-        } else if !snapshot.systemPower.isPluggedIn {
-            powerHistory.append(0.0)
         }
 
         // Detect newly incremented overcurrent counts or new liquid detection alerts mid-session.
@@ -605,6 +615,7 @@ public final class USBCableUtility: DieuthynoUtility {
         stopPollingTimer()
         sampleTask?.cancel()
         sampleTask = nil
+        isRefreshing = false
         debounceRefreshTask?.cancel()
         debounceRefreshTask = nil
     }
