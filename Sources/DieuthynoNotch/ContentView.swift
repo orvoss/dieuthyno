@@ -24,6 +24,7 @@ struct ContentView: View {
     @ObservedObject var protonPassState = ProtonPassManager.shared.notchState
     @ObservedObject var maccyState = MaccyManager.shared.notchState
     @ObservedObject var dieuthynoState = DieuthynoManager.shared.notchState
+    @ObservedObject var calendarManager = CalendarManager.shared
     @State private var hoverTask: Task<Void, Never>?
     @State private var isHovering: Bool = false
     @State private var anyDropDebounceTask: Task<Void, Never>?
@@ -133,8 +134,19 @@ struct ContentView: View {
         resolvedClosedNotchView == .cat && vm.hasPhysicalNotch
     }
 
+    private var currentOpenNotchWidth: CGFloat {
+        switch coordinator.currentView {
+        case .calendar:
+            return calendarOpenNotchSize.width
+        default:
+            return openNotchSize.width
+        }
+    }
+
     private var currentOpenNotchHeight: CGFloat {
         switch coordinator.currentView {
+        case .calendar:
+            return calendarOpenNotchSize.height
         case .omnia:
             return maxOpenNotchHeight
         case .protonPass, .clipboard:
@@ -160,6 +172,7 @@ struct ContentView: View {
             || omniaState.isKeepingNotchOpen
             || protonPassState.isKeepingNotchOpen
             || maccyState.isKeepingNotchOpen
+            || calendarManager.isKeepingNotchOpen
     }
 
     private var computedChinWidth: CGFloat {
@@ -233,13 +246,17 @@ struct ContentView: View {
                     )
                 
                 let interactiveLayout = mainLayout
-                    .frame(height: vm.notchState == .open ? currentOpenNotchHeight : nil)
+                    .frame(
+                        width: vm.notchState == .open ? currentOpenNotchWidth : nil,
+                        height: vm.notchState == .open ? currentOpenNotchHeight : nil
+                    )
                     .conditionalModifier(true) { view in
                         let openAnimation = Animation.spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
                         let closeAnimation = Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
                         
                         return view
                             .animation(vm.notchState == .open ? openAnimation : closeAnimation, value: vm.notchState)
+                            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: currentOpenNotchWidth)
                             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: currentOpenNotchHeight)
                             .animation(.smooth, value: gestureProgress)
                     }
@@ -374,7 +391,7 @@ struct ContentView: View {
                 }
 
                 vm.dropEvent = false
-                if !SharingStateManager.shared.preventNotchClose && !omniaState.isKeepingNotchOpen {
+                if !SharingStateManager.shared.preventNotchClose && !omniaState.isKeepingNotchOpen && !calendarManager.isKeepingNotchOpen {
                     vm.close()
                 }
             }
@@ -507,6 +524,8 @@ struct ContentView: View {
                         NotchHomeView(albumArtNamespace: albumArtNamespace)
                     case .shelf:
                         ShelfView()
+                    case .calendar:
+                        CalendarView()
                     case .clipboard:
                         MaccyView()
                     case .aiUsage:
@@ -704,11 +723,17 @@ struct ContentView: View {
         if newState == .closed && omniaState.isKeepingNotchOpen {
             OmniaManager.shared.endComposing()
         }
+        if newState == .closed && calendarManager.isKeepingNotchOpen {
+            calendarManager.endEditing()
+        }
         if newState == .open {
             DieuthynoManager.shared.dismissHUDToast()
         }
         if newState == .open && coordinator.currentView == .aiUsage {
             AIUsageManager.shared.refreshIfStale(tabOpening: true)
+        }
+        if newState == .open && coordinator.currentView == .calendar {
+            calendarManager.handleTabOpened()
         }
         syncOmniaKeyInputAvailability()
     }
@@ -716,6 +741,9 @@ struct ContentView: View {
     private func handleCurrentViewChange(_ newView: NotchViews) {
         if newView != .omnia && omniaState.isKeepingNotchOpen {
             OmniaManager.shared.endComposing()
+        }
+        if newView != .calendar && calendarManager.isKeepingNotchOpen {
+            calendarManager.endEditing()
         }
         if newView != .protonPass {
             ProtonPassManager.shared.handleTabHidden()
@@ -725,6 +753,9 @@ struct ContentView: View {
         }
         if newView == .aiUsage && vm.notchState == .open {
             AIUsageManager.shared.refreshIfStale(tabOpening: true)
+        }
+        if newView == .calendar && vm.notchState == .open {
+            calendarManager.handleTabOpened()
         }
         syncOmniaKeyInputAvailability()
     }
@@ -742,9 +773,10 @@ struct ContentView: View {
         if vm.notchState == .open && coordinator.currentView == .protonPass {
             return
         }
-        let allow = (vm.notchState == .open && (coordinator.currentView == .omnia || coordinator.currentView == .clipboard))
+        let allow = (vm.notchState == .open && (coordinator.currentView == .omnia || coordinator.currentView == .clipboard || coordinator.currentView == .calendar))
             || omniaState.isKeepingNotchOpen
             || maccyState.isKeepingNotchOpen
+            || calendarManager.isKeepingNotchOpen
         NotificationCenter.default.post(
             name: .omniaKeyInputChanged,
             object: nil,
@@ -847,7 +879,7 @@ struct ContentView: View {
             withAnimation(animationSpring) {
                 isHovering = false
             }
-            if !SharingStateManager.shared.preventNotchClose && !omniaState.isKeepingNotchOpen {
+            if !SharingStateManager.shared.preventNotchClose && !omniaState.isKeepingNotchOpen && !calendarManager.isKeepingNotchOpen {
                 ProtonPassManager.shared.cancelKeepOpen()
                 gestureProgress = .zero
                 vm.close()

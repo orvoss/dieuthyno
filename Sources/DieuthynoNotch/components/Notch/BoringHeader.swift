@@ -25,7 +25,7 @@ struct BoringHeader: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack {
-                if (!tvm.isEmpty || coordinator.alwaysShowTabs) && (Defaults[.boringShelf] || Defaults[.enableMaccyClipboard] || Defaults[.enableAIUsage] || Defaults[.enableOmnia] || Defaults[.enableProtonPass]) {
+                if (!tvm.isEmpty || coordinator.alwaysShowTabs) && (Defaults[.boringShelf] || Defaults[.showCalendar] || Defaults[.enableMaccyClipboard] || Defaults[.enableAIUsage] || Defaults[.enableOmnia] || Defaults[.enableProtonPass]) {
                     TabSelectionView()
                 } else if vm.notchState == .open {
                     EmptyView()
@@ -111,6 +111,7 @@ struct BoringHeader: View {
                                         Text(liveUpdate.title)
                                             .font(.system(size: 11, weight: .medium))
                                             .lineLimit(2)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
 
                                     ForEach(Array(liveUpdate.noteLines.prefix(3).enumerated()), id: \.offset) { _, line in
@@ -140,7 +141,10 @@ struct BoringHeader: View {
                                         Text(err)
                                             .font(.system(size: 10))
                                             .foregroundStyle(.red)
-                                            .lineLimit(3)
+                                            .lineLimit(4)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .textSelection(.enabled)
+                                            .help(err)
                                     }
 
                                     Divider()

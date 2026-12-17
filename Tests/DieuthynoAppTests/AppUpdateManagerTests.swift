@@ -288,3 +288,44 @@ final class AppUpdateManagerStateTests: XCTestCase {
         XCTAssertFalse(manager.shouldShowMenuBarBanner)
     }
 }
+
+final class AppUpdateManagerCodeSigningTests: XCTestCase {
+    func testTeamIDMatchSucceeds() throws {
+        let running = CodeSigningIdentity(teamID: "TEAM123456", leafCertificateSHA256: "aaaa")
+        let candidate = CodeSigningIdentity(teamID: "TEAM123456", leafCertificateSHA256: "bbbb")
+        XCTAssertNoThrow(try AppUpdateManager.validateSigningIdentity(running: running, candidate: candidate))
+    }
+
+    func testTeamIDMismatchThrows() {
+        let running = CodeSigningIdentity(teamID: "TEAM123456", leafCertificateSHA256: "aaaa")
+        let candidate = CodeSigningIdentity(teamID: "OTHER99999", leafCertificateSHA256: "aaaa")
+        XCTAssertThrowsError(try AppUpdateManager.validateSigningIdentity(running: running, candidate: candidate)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("different team"))
+        }
+    }
+
+    func testSelfSignedLeafHashMatchSucceeds() throws {
+        let running = CodeSigningIdentity(teamID: nil, leafCertificateSHA256: "deadbeef")
+        let candidate = CodeSigningIdentity(teamID: nil, leafCertificateSHA256: "deadbeef")
+        XCTAssertNoThrow(try AppUpdateManager.validateSigningIdentity(running: running, candidate: candidate))
+    }
+
+    func testEmptyTeamIDFallsBackToLeafHashCheck() {
+        let running = CodeSigningIdentity(teamID: "", leafCertificateSHA256: "deadbeef")
+        let candidate = CodeSigningIdentity(teamID: "", leafCertificateSHA256: "cafebabe")
+        XCTAssertThrowsError(try AppUpdateManager.validateSigningIdentity(running: running, candidate: candidate)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("different certificate"))
+        }
+    }
+
+    func testAdHocRunningIdentityAcceptsAnyValidCandidate() throws {
+        let running = CodeSigningIdentity(teamID: nil, leafCertificateSHA256: nil)
+        let candidate = CodeSigningIdentity(teamID: nil, leafCertificateSHA256: "deadbeef")
+        XCTAssertNoThrow(try AppUpdateManager.validateSigningIdentity(running: running, candidate: candidate))
+    }
+
+    func testSecurityErrorSummaryIncludesStatusCode() {
+        let summary = AppUpdateManager.securityErrorSummary(-67062)
+        XCTAssertTrue(summary.contains("-67062"))
+    }
+}

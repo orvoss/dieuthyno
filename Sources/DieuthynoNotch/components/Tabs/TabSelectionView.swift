@@ -19,6 +19,7 @@ struct TabSelectionView: View {
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @ObservedObject var omniaManager = OmniaManager.shared
     @Default(.boringShelf) var boringShelf
+    @Default(.showCalendar) var showCalendar
     @Default(.enableMaccyClipboard) var enableMaccyClipboard
     @Default(.enableAIUsage) var enableAIUsage
     @Default(.enableOmnia) var enableOmnia
@@ -29,6 +30,9 @@ struct TabSelectionView: View {
         var result = [TabModel(id: .home, label: "Home", icon: "house.fill", view: .home)]
         if boringShelf {
             result.append(TabModel(id: .shelf, label: "Shelf", icon: "tray.fill", view: .shelf))
+        }
+        if showCalendar {
+            result.append(TabModel(id: .calendar, label: "Calendar", icon: "calendar", view: .calendar))
         }
         if enableMaccyClipboard {
             result.append(TabModel(id: .clipboard, label: "Maccy", icon: "doc.on.clipboard.fill", view: .clipboard))
@@ -48,6 +52,7 @@ struct TabSelectionView: View {
     var body: some View {
         let tabs = visibleTabs
         let isCompact = tabs.count >= 4
+        let tabHorizontalPadding: CGFloat = tabs.count >= 6 ? 8 : (isCompact ? 11 : 15)
         HStack(spacing: 0) {
             ForEach(tabs) { tab in
                     TabButton(
@@ -56,7 +61,8 @@ struct TabSelectionView: View {
                         selected: coordinator.currentView == tab.view,
                         isOmniaLogo: tab.view == .omnia,
                         hasUnread: tab.view == .omnia && omniaManager.totalUnreadCount > 0,
-                        compactPadding: isCompact
+                        compactPadding: isCompact,
+                        horizontalPadding: tabHorizontalPadding
                     ) {
                         withAnimation(.smooth) {
                             coordinator.currentView = tab.view

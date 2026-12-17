@@ -110,5 +110,10 @@ struct CalendarSettings: View {
                 await calendarManager.checkReminderAuthorization()
             }
         }
+        .onChange(of: showCalendar) { _, isEnabled in
+            if !isEnabled && BoringViewCoordinator.shared.currentView == .calendar {
+                BoringViewCoordinator.shared.currentView = .home
+            }
+        }
     }
 }

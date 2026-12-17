@@ -451,7 +451,10 @@ public final class AppUpdateManager {
 
                     // Reject tampered/unsigned bundles and bundles signed by a different identity
                     // than the running app before anything else touches the extracted app.
-                    try Self.verifyCodeSignature(of: appURL)
+                    try Self.verifyCodeSignature(
+                        of: appURL,
+                        runningAppURL: URL(fileURLWithPath: targetAppPath)
+                    )
 
                     // Best-effort clear quarantine attribute on extracted bundle.
                     do {
@@ -704,55 +707,102 @@ public final class AppUpdateManager {
     /// - Running app has a Team ID: the candidate must carry the same Team ID.
     /// - Otherwise, running app has a signing certificate (e.g. a self-signed CI identity): the
     ///   candidate's leaf certificate must have the same SHA-256.
-    /// - Otherwise (ad-hoc local build): the signature-validity check alone applies.
-    private nonisolated static func verifyCodeSignature(of extractedAppURL: URL) throws {
+    /// - Otherwise (ad-hoc/unsigned local build): the signature-validity check alone applies.
+    private nonisolated static func verifyCodeSignature(
+        of extractedAppURL: URL,
+        runningAppURL: URL = Bundle.main.bundleURL
+    ) throws {
         var candidateRef: SecStaticCode?
         var status = SecStaticCodeCreateWithPath(extractedAppURL as CFURL, SecCSFlags(), &candidateRef)
         guard status == errSecSuccess, let candidateCode = candidateRef else {
-            throw AppUpdateError.codeSignatureInvalid("Could not read the update's code signature (\(status)).")
+            throw AppUpdateError.codeSignatureInvalid(
+                "Could not read the update's code signature (\(securityErrorSummary(status)))."
+            )
         }
 
         // Full validation, including bundle resources.
         status = SecStaticCodeCheckValidity(candidateCode, SecCSFlags(), nil)
         guard status == errSecSuccess else {
-            throw AppUpdateError.codeSignatureInvalid("The update's code signature is invalid or unsigned (\(status)).")
+            throw AppUpdateError.codeSignatureInvalid(
+                "The update's code signature is invalid or unsigned (\(securityErrorSummary(status)))."
+            )
         }
 
-        var selfRef: SecCode?
-        status = SecCodeCopySelf(SecCSFlags(), &selfRef)
-        guard status == errSecSuccess, let selfCode = selfRef else {
-            throw AppUpdateError.codeSignatureInvalid("Could not inspect the running app's code signature (\(status)).")
-        }
-        var selfStaticRef: SecStaticCode?
-        status = SecCodeCopyStaticCode(selfCode, SecCSFlags(), &selfStaticRef)
-        guard status == errSecSuccess, let selfStatic = selfStaticRef else {
-            throw AppUpdateError.codeSignatureInvalid("Could not inspect the running app's code signature (\(status)).")
-        }
-
-        let selfIdentity = try signingIdentity(of: selfStatic)
+        let selfStatic = try runningAppStaticCode(bundleURL: runningAppURL)
+        let selfIdentity = try signingIdentity(of: selfStatic, allowUnsigned: true)
         let candidateIdentity = try signingIdentity(of: candidateCode)
 
-        if let selfTeamID = selfIdentity.teamID, !selfTeamID.isEmpty {
-            guard candidateIdentity.teamID == selfTeamID else {
+        try validateSigningIdentity(running: selfIdentity, candidate: candidateIdentity)
+    }
+
+    /// Resolves the static code reference for the running app.
+    ///
+    /// Tries `SecCodeCopySelf` + `SecCodeCopyStaticCode` first, and falls back to inspecting
+    /// `bundleURL` directly via `SecStaticCodeCreateWithPath`. On macOS, dynamic `SecCode` lookup
+    /// can fail for self-signed or ad-hoc builds, when kernel CS state cannot be mapped back to
+    /// disk, or after the app bundle has been moved while running.
+    private nonisolated static func runningAppStaticCode(bundleURL: URL) throws -> SecStaticCode {
+        var dynamicFailureStatus: OSStatus = errSecSuccess
+        var selfRef: SecCode?
+        let selfStatus = SecCodeCopySelf(SecCSFlags(), &selfRef)
+        if selfStatus == errSecSuccess, let selfCode = selfRef {
+            var selfStaticRef: SecStaticCode?
+            let staticStatus = SecCodeCopyStaticCode(selfCode, SecCSFlags(), &selfStaticRef)
+            if staticStatus == errSecSuccess, let selfStatic = selfStaticRef {
+                return selfStatic
+            }
+            dynamicFailureStatus = staticStatus
+        } else {
+            dynamicFailureStatus = selfStatus
+        }
+
+        DieuthynoLog.updater.warning(
+            "Dynamic running-app code signature lookup failed (\(dynamicFailureStatus)); falling back to bundle path \(bundleURL.path, privacy: .public)"
+        )
+
+        var pathStaticRef: SecStaticCode?
+        let pathStatus = SecStaticCodeCreateWithPath(bundleURL as CFURL, SecCSFlags(), &pathStaticRef)
+        guard pathStatus == errSecSuccess, let pathStatic = pathStaticRef else {
+            throw AppUpdateError.codeSignatureInvalid(
+                "Could not inspect the running app's code signature (dynamic: \(securityErrorSummary(dynamicFailureStatus)), path: \(securityErrorSummary(pathStatus)))."
+            )
+        }
+        return pathStatic
+    }
+
+    internal nonisolated static func validateSigningIdentity(
+        running: CodeSigningIdentity,
+        candidate: CodeSigningIdentity
+    ) throws {
+        if let selfTeamID = running.teamID, !selfTeamID.isEmpty {
+            guard candidate.teamID == selfTeamID else {
                 throw AppUpdateError.codeSignatureInvalid(
-                    "The update is signed by a different team (expected \(selfTeamID), got \(candidateIdentity.teamID ?? "none"))."
+                    "The update is signed by a different team (expected \(selfTeamID), got \(candidate.teamID ?? "none"))."
                 )
             }
-        } else if let selfLeafHash = selfIdentity.leafCertificateSHA256 {
-            guard candidateIdentity.leafCertificateSHA256 == selfLeafHash else {
+        } else if let selfLeafHash = running.leafCertificateSHA256 {
+            guard candidate.leafCertificateSHA256 == selfLeafHash else {
                 throw AppUpdateError.codeSignatureInvalid(
                     "The update is signed with a different certificate than the running app."
                 )
             }
         }
-        // Neither: ad-hoc signed running app; SecStaticCodeCheckValidity above is the only check available.
+        // Neither: ad-hoc or unsigned running app; SecStaticCodeCheckValidity above is the only check available.
     }
 
-    private nonisolated static func signingIdentity(of code: SecStaticCode) throws -> CodeSigningIdentity {
+    private nonisolated static func signingIdentity(
+        of code: SecStaticCode,
+        allowUnsigned: Bool = false
+    ) throws -> CodeSigningIdentity {
         var infoRef: CFDictionary?
         let status = SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &infoRef)
+        if allowUnsigned, status == OSStatus(errSecCSUnsigned) {
+            return CodeSigningIdentity(teamID: nil, leafCertificateSHA256: nil)
+        }
         guard status == errSecSuccess, let info = infoRef as? [String: Any] else {
-            throw AppUpdateError.codeSignatureInvalid("Could not read signing information (\(status)).")
+            throw AppUpdateError.codeSignatureInvalid(
+                "Could not read signing information (\(securityErrorSummary(status)))."
+            )
         }
 
         let teamID = info[kSecCodeInfoTeamIdentifier as String] as? String
@@ -764,6 +814,13 @@ public final class AppUpdateManager {
             leafHash = digest.map { String(format: "%02x", $0) }.joined()
         }
         return CodeSigningIdentity(teamID: teamID, leafCertificateSHA256: leafHash)
+    }
+
+    internal nonisolated static func securityErrorSummary(_ status: OSStatus) -> String {
+        if let message = SecCopyErrorMessageString(status, nil) as String?, !message.isEmpty {
+            return "\(message) (\(status))"
+        }
+        return "\(status)"
     }
 
     private nonisolated static func launchSwapHelper(
@@ -875,7 +932,7 @@ private final class LockedDataBuffer: @unchecked Sendable {
     }
 }
 
-private struct CodeSigningIdentity: Sendable {
+internal struct CodeSigningIdentity: Equatable, Sendable {
     let teamID: String?
     let leafCertificateSHA256: String?
 }

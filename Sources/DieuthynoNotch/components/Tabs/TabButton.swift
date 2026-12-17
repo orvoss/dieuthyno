@@ -14,6 +14,7 @@ struct TabButton: View {
     var isOmniaLogo: Bool = false
     var hasUnread: Bool = false
     var compactPadding: Bool = false
+    var horizontalPadding: CGFloat? = nil
     let onClick: () -> Void
     
     var body: some View {
@@ -31,7 +32,7 @@ struct TabButton: View {
                 }
             }
             .frame(width: HeaderIconMetrics.glyphSize, height: HeaderIconMetrics.glyphSize)
-            .padding(.horizontal, compactPadding ? 11 : 15)
+            .padding(.horizontal, horizontalPadding ?? (compactPadding ? 11 : 15))
             .frame(maxHeight: .infinity)
             .contentShape(Capsule())
         }

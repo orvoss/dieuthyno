@@ -9,6 +9,7 @@ import SwiftUI
 public enum NotchQuickTab: String, CaseIterable, Identifiable, Sendable {
     case home
     case shelf
+    case calendar
     case clipboard
     case aiUsage
     case omnia
@@ -20,6 +21,7 @@ public enum NotchQuickTab: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .home: return "Home"
         case .shelf: return "Shelf"
+        case .calendar: return "Calendar"
         case .clipboard: return "Maccy"
         case .aiUsage: return "AI Usage"
         case .omnia: return "omnia"
@@ -31,6 +33,7 @@ public enum NotchQuickTab: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .home: return "house.fill"
         case .shelf: return "tray.fill"
+        case .calendar: return "calendar"
         case .clipboard: return "doc.on.clipboard"
         case .aiUsage: return "chart.bar.fill"
         case .omnia: return "bubble.left.and.bubble.right.fill"
@@ -42,6 +45,7 @@ public enum NotchQuickTab: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .home: return .home
         case .shelf: return .shelf
+        case .calendar: return .calendar
         case .clipboard: return .clipboard
         case .aiUsage: return .aiUsage
         case .omnia: return .omnia
@@ -88,6 +92,7 @@ public final class NotchController: NSObject, ObservableObject {
     private static let managedShortcuts: [(name: KeyboardShortcuts.Name, actionName: String)] = [
         (.toggleSneakPeek, "Toggle Sneak Peek"),
         (.toggleNotchOpen, "Toggle Notch"),
+        (.openCalendar, "Open Calendar"),
         (.openOmniaNotch, "Open omnia"),
         (.clipboardHistoryPanel, "Clipboard History"),
         (.openProtonPass, "Open Proton Pass"),
@@ -110,6 +115,7 @@ public final class NotchController: NSObject, ObservableObject {
     public var availableQuickTabs: [NotchQuickTab] {
         var tabs: [NotchQuickTab] = [.home]
         if Defaults[.boringShelf] { tabs.append(.shelf) }
+        if Defaults[.showCalendar] { tabs.append(.calendar) }
         if Defaults[.enableMaccyClipboard] { tabs.append(.clipboard) }
         if Defaults[.enableAIUsage] { tabs.append(.aiUsage) }
         if Defaults[.enableOmnia] { tabs.append(.omnia) }
@@ -228,6 +234,7 @@ public final class NotchController: NSObject, ObservableObject {
         if targetVM.notchState == .open {
             ProtonPassManager.shared.cancelKeepOpen()
             OmniaManager.shared.endComposing()
+            CalendarManager.shared.endEditing()
             targetVM.close()
         } else {
             targetVM.open()
@@ -243,6 +250,9 @@ public final class NotchController: NSObject, ObservableObject {
         if let tab {
             coordinator.currentView = tab.notchView
             switch tab {
+            case .calendar:
+                CalendarManager.shared.handleTabOpened()
+                setNotchWindowsAllowKeyInput(true, makeKey: false, resignKey: false)
             case .aiUsage:
                 AIUsageManager.shared.refreshIfStale(tabOpening: true)
             case .clipboard:
@@ -272,6 +282,7 @@ public final class NotchController: NSObject, ObservableObject {
         closeNotchTask = nil
         ProtonPassManager.shared.cancelKeepOpen()
         OmniaManager.shared.endComposing()
+        CalendarManager.shared.endEditing()
         if Defaults[.showOnAllDisplays] {
             viewModels.values.forEach { $0.close() }
         } else {
@@ -536,8 +547,10 @@ public final class NotchController: NSObject, ObservableObject {
                                     || OmniaManager.shared.isComposing
                                     || ProtonPassManager.shared.isKeepingNotchOpen
                                     || MaccyManager.shared.notchState.isKeepingNotchOpen
+                                    || CalendarManager.shared.isKeepingNotchOpen
                                     || self?.coordinator.currentView == .protonPass
                                     || self?.coordinator.currentView == .clipboard
+                                    || self?.coordinator.currentView == .calendar
                                 if !shouldPrevent {
                                     viewModel.close()
                                 }
@@ -548,7 +561,28 @@ public final class NotchController: NSObject, ObservableObject {
                 case .open:
                     ProtonPassManager.shared.cancelKeepOpen()
                     OmniaManager.shared.endComposing()
+                    CalendarManager.shared.endEditing()
                     viewModel.close()
+                }
+            }
+        }
+
+        KeyboardShortcuts.onKeyDown(for: .openCalendar) { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.isRunning, Defaults[.showCalendar] else { return }
+
+                let viewModel = self.activeViewModelForCursor()
+                self.closeNotchTask?.cancel()
+                self.closeNotchTask = nil
+
+                if viewModel.notchState == .open && self.coordinator.currentView == .calendar {
+                    CalendarManager.shared.endEditing()
+                    viewModel.close()
+                } else {
+                    self.coordinator.currentView = .calendar
+                    CalendarManager.shared.handleTabOpened()
+                    viewModel.open()
+                    self.setNotchWindowsAllowKeyInput(true, makeKey: false, resignKey: false)
                 }
             }
         }
@@ -955,7 +989,7 @@ public final class NotchController: NSObject, ObservableObject {
             ? Array(viewModels.values)
             : [vm]
 
-        let keepReadyForInputTab = coordinator.currentView == .omnia
+        let keepReadyForInputTab = (coordinator.currentView == .omnia || coordinator.currentView == .calendar)
             && activeVMs.contains(where: { $0.notchState == .open })
         let effectiveAllowsKey = enabled || keepReadyForInputTab
 

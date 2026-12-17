@@ -17,6 +17,7 @@ public struct QuickSystemTogglesSettingsView: View {
             holdCmdQSection
             holdCmdQAppListSection
             popoverVisibilitySection
+            ProtectionIndicatorSettingsSection()
             quickActionsSection
         }
         .formStyle(.grouped)

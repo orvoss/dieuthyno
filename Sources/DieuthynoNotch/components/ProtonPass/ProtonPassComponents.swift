@@ -52,8 +52,8 @@ enum ProtonPassWindowFocus {
     @MainActor
     static func disableKeyFocusIfAppropriate(for window: NSWindow?, currentView: NotchViews, isOpen: Bool) {
         guard let window else { return }
-        // Preserve key input only if Omnia is active and open
-        if isOpen && currentView == .omnia {
+        // Preserve key input only if an interactive input tab is active and open
+        if isOpen && (currentView == .omnia || currentView == .calendar) {
             return
         }
         disableKeyFocusKeepOpen(for: window)

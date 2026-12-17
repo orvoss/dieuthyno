@@ -26,6 +26,10 @@ public struct QuickSystemTogglesPopoverView: View {
                         errorBanner(errorMessage)
                     }
 
+                    if utility.protectionIndicatorNeedsRestart {
+                        restartRequiredBanner
+                    }
+
                     if !visibleToggleItems.isEmpty {
                         togglesSection
                     }
@@ -87,6 +91,20 @@ public struct QuickSystemTogglesPopoverView: View {
                     .foregroundStyle(.orange)
                     .font(.system(size: 12))
                 Text(message)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var restartRequiredBanner: some View {
+        DieuthynoBanner(tint: .orange, padding: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.system(size: 12))
+                Text("Restart your Mac to apply the Protection Indicator change.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -167,6 +185,8 @@ public struct QuickSystemTogglesPopoverView: View {
             return utility.isShowingHiddenFiles
         case .darkMode:
             return utility.isDarkModeEnabled
+        case .hideProtectionOverrideIndicator:
+            return utility.isProtectionOverrideIndicatorHidden
         case .sleepDisplay, .lockScreen:
             return false
         }
@@ -185,6 +205,15 @@ public struct QuickSystemTogglesPopoverView: View {
             return utility.isShowingHiddenFiles ? "Hidden files shown" : "Hidden files hidden"
         case .darkMode:
             return utility.isDarkModeEnabled ? "Dark appearance" : "Light appearance"
+        case .hideProtectionOverrideIndicator:
+            if utility.protectionIndicatorNeedsRestart {
+                return utility.isProtectionOverrideIndicatorHidden
+                    ? "Hidden · Restart Mac to apply"
+                    : "Restored · Restart Mac to apply"
+            }
+            return utility.isProtectionOverrideIndicatorHidden
+                ? "Menu bar icon hidden"
+                : "Shown in menu bar (restart required)"
         case .sleepDisplay, .lockScreen:
             return nil
         }
@@ -211,6 +240,11 @@ public struct QuickSystemTogglesPopoverView: View {
             return Binding(
                 get: { utility.isDarkModeEnabled },
                 set: { utility.setDarkModeEnabled($0) }
+            )
+        case .hideProtectionOverrideIndicator:
+            return Binding(
+                get: { utility.isProtectionOverrideIndicatorHidden },
+                set: { utility.setProtectionOverrideIndicatorHidden($0) }
             )
         case .sleepDisplay, .lockScreen:
             return .constant(false)
@@ -258,7 +292,7 @@ public struct QuickSystemTogglesPopoverView: View {
             utility.sleepDisplay()
         case .lockScreen:
             utility.lockScreen()
-        case .holdCmdQ, .hideDesktopIcons, .showHiddenFiles, .darkMode:
+        case .holdCmdQ, .hideDesktopIcons, .showHiddenFiles, .darkMode, .hideProtectionOverrideIndicator:
             break
         }
     }

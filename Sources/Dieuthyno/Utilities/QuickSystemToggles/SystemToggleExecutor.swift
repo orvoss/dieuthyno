@@ -1,6 +1,7 @@
 import AppKit
 import CoreFoundation
 import Darwin
+import DieuthynoCore
 import Dispatch
 import Foundation
 import IOKit
@@ -92,6 +93,24 @@ public enum SystemToggleExecutor {
         )
         CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
         return succeeded
+    }
+
+    // MARK: - macOS System & App Protection Override Indicator
+
+    /// Returns `true` when `/Library/Preferences/FeatureFlags/Domain/TCC.plist` disables
+    /// `AX_TRANSPARENCY_INDICATOR` (the blue menu bar pill shown for Accessibility/override apps).
+    public static func isProtectionOverrideIndicatorHidden() -> Bool {
+        ProtectionIndicatorFlag.isIndicatorHidden()
+    }
+
+    /// Hides or restores the macOS System & App Protection Override menu bar indicator via the
+    /// system TCC feature flag (prompts for administrator privileges; requires a Mac restart).
+    public static func setProtectionOverrideIndicatorHidden(_ hidden: Bool) async throws {
+        let script = ProtectionIndicatorFlag.shellCommand(hideIndicator: hidden)
+        _ = try await PrivilegedScriptRunner.runPrivilegedShellScript(
+            script,
+            fallbackErrorMessage: "Could not update macOS Protection Indicator preference."
+        )
     }
 
     // MARK: - Display & Session Actions

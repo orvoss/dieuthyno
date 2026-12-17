@@ -5,443 +5,877 @@
 //  Created by Harsh Vardhan  Goswami  on 08/09/24.
 //
 
+import AppKit
 import Defaults
+@preconcurrency import EventKit
 import SwiftUI
 
-struct Config: Equatable {
-    //    var count: Int = 10  // 3 days past + today + 7 days future
-    var past: Int = 7
-    var future: Int = 14
-    var steps: Int = 1  // Each step is one day
-    var spacing: CGFloat = 0
-    var showsText: Bool = true
-    var offset: Int = 2  // Number of dates to the left of the selected date
+private enum CalendarViewPalette {
+    static let divider = Color.white.opacity(0.08)
+    static let cardFill = Color.white.opacity(0.05)
+    static let cardHoverFill = Color.white.opacity(0.09)
+    static let cardBorder = Color.white.opacity(0.09)
+    static let mutedText = Color.white.opacity(0.55)
+    static let subtleText = Color.white.opacity(0.35)
 }
 
-struct WheelPicker: View {
-    @EnvironmentObject var vm: BoringViewModel
-    @Binding var selectedDate: Date
-    @State private var scrollPosition: Int?
-    @State private var haptics: Bool = false
-    @State private var byClick: Bool = false
-    let config: Config
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: config.spacing) {
-                let spacerNum = config.offset
-                let dateCount = totalDateItems()
-                let totalItems = dateCount + 2 * spacerNum
-                ForEach(0..<totalItems, id: \.self) { index in
-                    if index < spacerNum || index >= spacerNum + dateCount {
-                        // Leading/trailing spacers sized to match a date cell
-                        Spacer()
-                            .frame(width: 24, height: 24)
-                            .id(index)
-                    } else {
-                        let date = dateForItemIndex(index: index, spacerNum: spacerNum)
-                        let isSelected = Calendar.current.isDate(date, inSameDayAs: selectedDate)
-                        dateButton(date: date, isSelected: isSelected, id: index) {
-                            selectedDate = date
-                            byClick = true
-                            withAnimation {
-                                scrollPosition = index
-                            }
-                            if Defaults[.enableHaptics] {
-                                haptics.toggle()
-                            }
-                        }
-                    }
-                }
-            }
-            .frame(height: 50)
-            .scrollTargetLayout()
-        }
-        .scrollIndicators(.never)
-        .scrollPosition(id: $scrollPosition, anchor: .center)
-        .scrollTargetBehavior(.viewAligned)  // Ensures scroll view snaps the centered view
-        .safeAreaPadding(.horizontal)
-        .sensoryFeedback(.alignment, trigger: haptics)
-        .onChange(of: scrollPosition) { oldValue, newValue in
-            if !byClick {
-                handleScrollChange(newValue: newValue, config: config)
-            } else {
-                byClick = false
-            }
-        }
-        .onAppear {
-            scrollToToday(config: config)
-        }
-        // When parent updates the bound selectedDate (e.g., view reopen), center the wheel on it
-        .onChange(of: selectedDate) { _, newValue in
-            let targetIndex = indexForDate(newValue)
-            if scrollPosition != targetIndex {
-                byClick = true
-                withAnimation {
-                    scrollPosition = targetIndex
-                }
-            }
-        }
-    }
-
-    private func dateButton(
-        date: Date, isSelected: Bool, id: Int, onClick: @escaping () -> Void
-    ) -> some View {
-        let isToday = Calendar.current.isDateInToday(date)
-        return Button(action: onClick) {
-            VStack(spacing: 8) {
-                dayText(date: dateToString(for: date), isToday: isToday, isSelected: isSelected)
-                dateCircle(date: date, isToday: isToday, isSelected: isSelected)
-            }
-            .padding(.vertical, 4)
-            .padding(.horizontal, 4)
-            .background(isSelected ? Color.effectiveAccentBackground : Color.clear)
-            .cornerRadius(8)
-        }
-        .buttonStyle(PlainButtonStyle())
-        .id(id)
-    }
-
-    private func dayText(date: String, isToday: Bool, isSelected: Bool) -> some View {
-        Text(date)
-            .font(.caption)
-            .foregroundColor(isSelected ? .white : Color(white: 0.65))
-    }
-
-    private func dateCircle(date: Date, isToday: Bool, isSelected: Bool) -> some View {
-        ZStack {
-            Circle()
-                .fill(isToday ? Color.effectiveAccent : .clear)
-                .frame(width: 20, height: 20)
-                .overlay(
-                    Circle()
-                        .stroke(Color.gray.opacity(0.3), lineWidth: 0)
-                )
-            Text("\(date.date)")
-                .font(.body)
-                .fontWeight(.medium)
-                .foregroundColor(isSelected ? .white : Color(white: isToday ? 0.9 : 0.65))
-        }
-    }
-
-    func handleScrollChange(newValue: Int?, config: Config) {
-        guard let newIndex = newValue else { return }
-        let spacerNum = config.offset
-        let dateCount = totalDateItems()
-        guard (spacerNum..<(spacerNum + dateCount)).contains(newIndex) else { return }
-        let date = dateForItemIndex(index: newIndex, spacerNum: spacerNum)
-        if !Calendar.current.isDate(date, inSameDayAs: selectedDate) {
-            selectedDate = date
-            if Defaults[.enableHaptics] {
-                haptics.toggle()
-            }
-        }
-    }
-
-    private func scrollToToday(config: Config) {
-        let today = Date()
-        byClick = true
-        scrollPosition = indexForDate(today)
-        selectedDate = today
-    }
-
-    // MARK: - Index/Date mapping with steps and spacers
-    private func indexForDate(_ date: Date) -> Int {
-        let spacerNum = config.offset
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
-        let startDate = cal.startOfDay(for: cal.date(byAdding: .day, value: -config.past, to: today) ?? today)
-        let target = cal.startOfDay(for: date)
-        let days = cal.dateComponents([.day], from: startDate, to: target).day ?? 0
-        let stepIndex = max(0, min(days / max(config.steps, 1), totalDateItems() - 1))
-        return spacerNum + stepIndex
-    }
-
-    private func dateForItemIndex(index: Int, spacerNum: Int) -> Date {
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
-        let startDate = cal.date(byAdding: .day, value: -config.past, to: today) ?? today
-        let stepIndex = index - spacerNum
-        return cal.date(byAdding: .day, value: stepIndex * max(config.steps, 1), to: startDate) ?? today
-    }
-
-    private func totalDateItems() -> Int {
-        let range = config.past + config.future
-        let step = max(config.steps, 1)
-        return Int(ceil(Double(range) / Double(step))) + 1
-    }
-
-    private static let weekdayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "E"
-        return formatter
-    }()
-
-    private func dateToString(for date: Date) -> String {
-        Self.weekdayFormatter.string(from: date)
-    }
-}
+// MARK: - Dedicated Calendar Notch Page
 
 struct CalendarView: View {
     @EnvironmentObject var vm: BoringViewModel
-    @ObservedObject private var calendarManager = CalendarManager.shared
-    @State private var selectedDate = Date()
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading) {
-                    Text(selectedDate.formatted(.dateTime.month(.abbreviated)))
-                        .font(.title3)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.white)
-                    Text(selectedDate.formatted(.dateTime.year()))
-                        .font(.title3)
-                        .fontWeight(.light)
-                        .foregroundColor(Color(white: 0.65))
-                }
-
-                ZStack(alignment: .top) {
-                    WheelPicker(selectedDate: $selectedDate, config: Config())
-                    HStack(alignment: .top) {
-                        LinearGradient(
-                            colors: [Color.black, .clear], startPoint: .leading, endPoint: .trailing
-                        )
-                        .frame(width: 20)
-                        Spacer()
-                        LinearGradient(
-                            colors: [.clear, Color.black], startPoint: .leading, endPoint: .trailing
-                        )
-                        .frame(width: 20)
-                    }
-                }
-            }
-
-            let filteredEvents = EventListView.filteredEvents(
-                events: calendarManager.events
-            )
-            if filteredEvents.isEmpty {
-                EmptyEventsView(selectedDate: selectedDate)
-                Spacer(minLength: 0)
-            } else {
-                EventListView(events: calendarManager.events)
-            }
-        }
-        .listRowBackground(Color.clear)
-        .frame(height: 120)
-        .onChange(of: selectedDate) {
-            Task {
-                await calendarManager.updateCurrentDate(selectedDate)
-            }
-        }
-        .onChange(of: vm.notchState) { _, _ in
-            Task {
-                await calendarManager.updateCurrentDate(Date.now)
-                selectedDate = Date.now
-            }
-        }
-        .onAppear {
-            Task {
-                await calendarManager.updateCurrentDate(Date.now)
-                selectedDate = Date.now
-            }
-        }
-    }
-}
-
-struct EmptyEventsView: View {
-    let selectedDate: Date
-    
-    var body: some View {
-        VStack {
-            Image(systemName: "calendar.badge.checkmark")
-                .font(.title)
-                .foregroundColor(Color(white: 0.65))
-            Text(Calendar.current.isDateInToday(selectedDate) ? "No events today" : "No events")
-                .font(.subheadline)
-                .foregroundColor(.white)
-            Text("Enjoy your free time!")
-                .font(.caption)
-                .foregroundColor(Color(white: 0.65))
-        }
-    }
-}
-
-struct EventListView: View {
     @Environment(\.openURL) private var openURL
     @ObservedObject private var calendarManager = CalendarManager.shared
-    let events: [EventModel]
+
+    @Default(.hideCompletedReminders) private var hideCompletedReminders
+    @Default(.hideAllDayEvents) private var hideAllDayEvents
     @Default(.autoScrollToNextEvent) private var autoScrollToNextEvent
     @Default(.showFullEventTitles) private var showFullEventTitles
 
+    @State private var editorMode: CalendarEditorMode? = nil
+    @State private var draft: CalendarEventDraft = CalendarEventDraft(forDay: Date(), defaultCalendarID: "")
+    @State private var initialDraft: CalendarEventDraft = CalendarEventDraft(forDay: Date(), defaultCalendarID: "")
+    @State private var isSaving: Bool = false
+    @State private var editorError: String? = nil
+    @State private var hoveredDay: Date? = nil
 
-    static func filteredEvents(events: [EventModel]) -> [EventModel] {
-        events.filter { event in
-            if event.type.isReminder {
-                if case .reminder(let completed) = event.type {
-                    return !completed || !Defaults[.hideCompletedReminders]
-                }
-            }
-            // Filter out all-day events if setting is enabled
-            if event.isAllDay && Defaults[.hideAllDayEvents] {
-                return false
-            }
-            return true
-        }
+    private let monthColumnWidth: CGFloat = 356
+    private let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 7)
+
+    private var monthDays: [CalendarDayCellModel] {
+        CalendarMonthGrid.monthDays(for: calendarManager.displayedMonth)
     }
 
-    private var filteredEvents: [EventModel] {
-        Self.filteredEvents(events: events)
+    private var selectedDayEvents: [EventModel] {
+        calendarManager.filteredEvents(for: calendarManager.selectedDate)
     }
 
-    private func scrollToRelevantEvent(proxy: ScrollViewProxy) {
-        let now = Date()
-        // Determine a single target using preferred search order:
-        // 1) first non-all-day upcoming/in-progress event
-        // 2) first all-day event
-        // 3) last event (fallback)
-        let nonAllDayUpcoming = filteredEvents.first(where: { !$0.isAllDay && $0.end > now })
-        let firstAllDay = filteredEvents.first(where: { $0.isAllDay })
-        let lastEvent = filteredEvents.last
-        guard let target = nonAllDayUpcoming ?? firstAllDay ?? lastEvent else { return }
-
-        Task { @MainActor in
-            withTransaction(Transaction(animation: nil)) {
-                proxy.scrollTo(target.id, anchor: .top)
-            }
-        }
+    private var isViewingToday: Bool {
+        let today = CalendarManager.startOfDay(Date())
+        return Calendar.current.isDate(calendarManager.selectedDate, inSameDayAs: today)
+            && CalendarMonthGrid.startOfMonth(for: today) == calendarManager.displayedMonth
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            List {
-                ForEach(filteredEvents) { event in
-                    Button(action: {
-                        if let url = event.calendarAppURL() {
-                            openURL(url)
-                        }
-                    }) {
-                        eventRow(event)
-                    }
-                    .id(event.id)
-                    .padding(.leading, -5)
-                    .buttonStyle(PlainButtonStyle())
-                    .listRowSeparator(.automatic)
-                    .listRowSeparatorTint(.gray.opacity(0.2))
-                    .listRowBackground(Color.clear)
-                }
-            }
-            .listStyle(.plain)
-            .scrollIndicators(.never)
-            .scrollContentBackground(.hidden)
-            .background(Color.clear)
-            .onAppear {
-                scrollToRelevantEvent(proxy: proxy)
-            }
-            .onChange(of: filteredEvents) { _, _ in
-                scrollToRelevantEvent(proxy: proxy)
+        HStack(spacing: 12) {
+            monthColumn
+                .frame(width: monthColumnWidth)
+                .frame(maxHeight: .infinity)
+
+            Rectangle()
+                .fill(CalendarViewPalette.divider)
+                .frame(width: 1)
+                .padding(.vertical, 4)
+
+            rightDetailColumn
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 2)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { keyboardShortcutButtons }
+        .onHover { isHovering in
+            vm.isHoveringCalendar = isHovering
+        }
+        .onAppear {
+            calendarManager.handleTabOpened()
+        }
+        .onDisappear {
+            vm.isHoveringCalendar = false
+            closeEditor()
+            calendarManager.endEditing()
+        }
+        .onChange(of: vm.notchState) { _, newState in
+            if newState == .closed {
+                closeEditor()
+                calendarManager.endEditing()
+            } else if newState == .open {
+                calendarManager.handleTabOpened()
             }
         }
-        Spacer(minLength: 0)
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in
+            calendarManager.isMenuTracking = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in
+            calendarManager.isMenuTracking = false
+        }
     }
 
-    private func eventRow(_ event: EventModel) -> some View {
-        if event.type.isReminder {
-            let isCompleted: Bool
-            if case .reminder(let completed) = event.type {
-                isCompleted = completed
-            } else {
-                isCompleted = false
-            }
-            return AnyView(
-                HStack(spacing: 8) {
-                    ReminderToggle(
-                        isOn: Binding(
-                            get: { isCompleted },
-                            set: { newValue in
-                                Task {
-                                    await calendarManager.setReminderCompleted(
-                                        reminderID: event.id, completed: newValue
-                                    )
-                                }
-                            }
-                        ),
-                        color: Color(event.calendar.color)
-                    )
-                    .opacity(1.0)  // Ensure the toggle is always fully opaque
-                    HStack {
-                        Text(event.title)
-                            .font(.callout)
-                            .foregroundColor(.white)
-                            .lineLimit(showFullEventTitles ? nil : 1)
-                        Spacer(minLength: 0)
-                        VStack(alignment: .trailing, spacing: 4) {
-                            if event.isAllDay {
-                                Text("All-day")
-                                    .font(.caption)
-                                    .fontWeight(.medium)
-                                    .foregroundColor(.white)
-                                    .lineLimit(1)
-                            } else {
-                                Text(event.start, style: .time)
-                                    .foregroundColor(.white)
-                                    .font(.caption)
-                            }
-                        }
-                    }
-                    .opacity(
-                        isCompleted
-                            ? 0.4
-                            : event.start < Date.now && Calendar.current.isDateInToday(event.start)
-                                ? 0.6 : 1.0
-                    )
+    // MARK: - Keyboard Shortcuts
+
+    private var keyboardShortcutButtons: some View {
+        ZStack {
+            Button("New Event") {
+                if editorMode == nil, !calendarManager.writableEventCalendars.isEmpty {
+                    openCreateEditor(for: calendarManager.selectedDate)
                 }
-                .padding(.vertical, 4)
+            }
+            .keyboardShortcut("n", modifiers: .command)
+
+            Button("Jump to Today") {
+                if editorMode == nil {
+                    calendarManager.jumpToToday()
+                }
+            }
+            .keyboardShortcut("t", modifiers: .command)
+        }
+        .buttonStyle(.plain)
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+
+    // MARK: - Left Column: Month View
+
+    private var monthColumn: some View {
+        VStack(spacing: 8) {
+            monthHeader
+            weekdayHeaderRow
+            monthGrid
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var monthHeader: some View {
+        HStack(spacing: 6) {
+            Text(calendarManager.displayedMonth.formatted(.dateTime.month(.wide).year()))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.95))
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            Button {
+                calendarManager.jumpToToday()
+                if case .create = editorMode {
+                    draft.moveToDay(calendarManager.selectedDate)
+                }
+            } label: {
+                Text("Today")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(isViewingToday ? .white.opacity(0.45) : .white.opacity(0.9))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(
+                        Capsule()
+                            .fill(isViewingToday ? Color.white.opacity(0.05) : Color.effectiveAccent.opacity(0.24))
+                            .overlay(
+                                Capsule()
+                                    .stroke(
+                                        isViewingToday ? Color.white.opacity(0.07) : Color.effectiveAccent.opacity(0.5),
+                                        lineWidth: 1
+                                    )
+                            )
+                    )
+            }
+            .buttonStyle(.plain)
+            .help("Jump to today (⌘T)")
+
+            HStack(spacing: 3) {
+                monthNavButton(systemName: "chevron.left", help: "Previous Month") {
+                    calendarManager.shiftMonth(by: -1)
+                }
+                monthNavButton(systemName: "chevron.right", help: "Next Month") {
+                    calendarManager.shiftMonth(by: 1)
+                }
+            }
+        }
+    }
+
+    private func monthNavButton(systemName: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.82))
+                .frame(width: 24, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.white.opacity(0.07))
+                )
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private var weekdayHeaderRow: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(CalendarMonthGrid.weekdaySymbols().enumerated()), id: \.offset) { _, symbol in
+                Text(symbol.uppercased())
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(CalendarViewPalette.mutedText)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var monthGrid: some View {
+        LazyVGrid(columns: gridColumns, spacing: 3) {
+            ForEach(monthDays) { day in
+                let isSelected = Calendar.current.isDate(day.date, inSameDayAs: calendarManager.selectedDate)
+                let dayEvents = calendarManager.filteredEvents(for: day.date)
+
+                CalendarDayCell(
+                    day: day,
+                    isSelected: isSelected,
+                    isHovered: hoveredDay == day.date,
+                    events: dayEvents
+                ) {
+                    handleDayClick(day.date)
+                }
+                .onHover { hovering in
+                    if hovering {
+                        hoveredDay = day.date
+                    } else if hoveredDay == day.date {
+                        hoveredDay = nil
+                    }
+                }
+            }
+        }
+    }
+
+    private func handleDayClick(_ date: Date) {
+        calendarManager.selectDate(date)
+        switch editorMode {
+        case .create:
+            draft.moveToDay(date)
+            editorMode = .create(day: date)
+        case .edit:
+            if draft == initialDraft {
+                closeEditor()
+            }
+        case .none:
+            break
+        }
+    }
+
+    // MARK: - Right Column: Events List / Editor
+
+    @ViewBuilder
+    private var rightDetailColumn: some View {
+        if calendarManager.calendarAuthorizationStatus == .denied
+            || calendarManager.calendarAuthorizationStatus == .restricted
+        {
+            permissionDeniedState
+        } else if let mode = editorMode {
+            CalendarEventEditorView(
+                mode: mode,
+                draft: $draft,
+                writableCalendars: calendarManager.writableEventCalendars,
+                isSaving: isSaving,
+                errorMessage: editorError,
+                onSave: { span in
+                    saveEditor(mode: mode, span: span)
+                },
+                onDelete: mode.existingEvent.map { event in
+                    { span in
+                        deleteEvent(event, span: span)
+                    }
+                },
+                onCancel: closeEditor
             )
         } else {
-            return AnyView(
-                HStack(alignment: .top, spacing: 4) {
-                    Rectangle()
-                        .fill(Color(event.calendar.color))
-                        .frame(width: 3)
-                        .cornerRadius(1.5)
+            selectedDayEventsPane
+        }
+    }
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(event.title)
-                            .font(.callout)
-                            .fontWeight(.medium)
-                            .foregroundColor(.white)
-                            .lineLimit(showFullEventTitles ? nil : 2)
+    private var selectedDayEventsPane: some View {
+        VStack(spacing: 8) {
+            dayPaneHeader
+
+            if calendarManager.calendarAuthorizationStatus == .notDetermined {
+                permissionRequestState
+            } else if selectedDayEvents.isEmpty {
+                EmptyEventsView(
+                    selectedDate: calendarManager.selectedDate,
+                    canAddEvent: !calendarManager.writableEventCalendars.isEmpty,
+                    onAddEvent: {
+                        openCreateEditor(for: calendarManager.selectedDate)
+                    }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                dayEventsScrollList
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var dayPaneHeader: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(calendarManager.selectedDate.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.95))
+                        .lineLimit(1)
+
+                    if Calendar.current.isDateInToday(calendarManager.selectedDate) {
+                        Text("Today")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(Color.effectiveAccent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                Capsule()
+                                    .fill(Color.effectiveAccent.opacity(0.18))
+                            )
+                    }
+                }
+
+                let count = selectedDayEvents.count
+                Text(count == 0 ? "No events" : (count == 1 ? "1 event" : "\(count) events"))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(CalendarViewPalette.mutedText)
+            }
+
+            Spacer(minLength: 4)
+
+            Button {
+                openCreateEditor(for: calendarManager.selectedDate)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("New")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4.5)
+                .background(
+                    Capsule()
+                        .fill(
+                            calendarManager.writableEventCalendars.isEmpty
+                                ? Color.white.opacity(0.12)
+                                : Color.effectiveAccent
+                        )
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(calendarManager.writableEventCalendars.isEmpty)
+            .help(
+                calendarManager.writableEventCalendars.isEmpty
+                    ? "No writable calendars available"
+                    : "Add a new event (⌘N)"
+            )
+        }
+    }
+
+    private var dayEventsScrollList: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(spacing: 6) {
+                    ForEach(selectedDayEvents, id: \.occurrenceID) { event in
+                        CalendarDayEventRow(
+                            event: event,
+                            showFullTitle: showFullEventTitles,
+                            onTap: {
+                                if event.isEditable {
+                                    openEditEditor(for: event)
+                                } else if let url = event.calendarAppURL() {
+                                    openURL(url)
+                                }
+                            },
+                            onToggleReminder: { completed in
+                                Task {
+                                    await calendarManager.setReminderCompleted(
+                                        reminderID: event.id,
+                                        completed: completed
+                                    )
+                                }
+                            },
+                            onOpenInApp: {
+                                if let url = event.calendarAppURL() {
+                                    openURL(url)
+                                }
+                            },
+                            onDeleteQuick: event.isEditable ? {
+                                if event.hasRecurrenceRules {
+                                    openEditEditor(for: event)
+                                } else {
+                                    deleteEvent(event, span: .thisEvent)
+                                }
+                            } : nil
+                        )
+                        .id(event.occurrenceID)
+                    }
+                }
+                .padding(.bottom, 4)
+            }
+            .onAppear {
+                scrollToRelevantEventIfNeeded(proxy: proxy)
+            }
+            .onChange(of: calendarManager.selectedDate) { _, _ in
+                scrollToRelevantEventIfNeeded(proxy: proxy)
+            }
+        }
+    }
+
+    private func scrollToRelevantEventIfNeeded(proxy: ScrollViewProxy) {
+        guard autoScrollToNextEvent,
+              Calendar.current.isDateInToday(calendarManager.selectedDate) else { return }
+        let now = Date()
+        let upcoming = selectedDayEvents.first(where: { !$0.isAllDay && $0.end > now })
+        let firstAllDay = selectedDayEvents.first(where: { $0.isAllDay })
+        guard let target = upcoming ?? firstAllDay ?? selectedDayEvents.last else { return }
+        Task { @MainActor in
+            withTransaction(Transaction(animation: nil)) {
+                proxy.scrollTo(target.occurrenceID, anchor: .top)
+            }
+        }
+    }
+
+    // MARK: - Permission States
+
+    private var permissionRequestState: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "calendar")
+                .font(.system(size: 22))
+                .foregroundStyle(CalendarViewPalette.mutedText)
+            Text("Connect Your Calendar")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.92))
+            Text("Grant Calendar access to view your monthly schedule and add or edit events.")
+                .font(.system(size: 11))
+                .foregroundStyle(CalendarViewPalette.mutedText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 240)
+            Button {
+                Task {
+                    await calendarManager.checkCalendarAuthorization()
+                }
+            } label: {
+                Text("Allow Calendar Access")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.effectiveAccent))
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var permissionDeniedState: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "calendar.badge.exclamationmark")
+                .font(.system(size: 22))
+                .foregroundStyle(Color(red: 0.94, green: 0.52, blue: 0.48))
+            Text("Calendar Access Denied")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.92))
+            Text("Enable Calendar access in System Settings to view, add, and edit your events.")
+                .font(.system(size: 11))
+                .foregroundStyle(CalendarViewPalette.mutedText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 240)
+            Button {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                    NSWorkspace.shared.open(url)
+                }
+            } label: {
+                Text("Open Calendar Settings")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.white.opacity(0.14)))
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Editor Lifecycle
+
+    private func openCreateEditor(for day: Date) {
+        guard let calendarID = calendarManager.preferredNewEventCalendarID else { return }
+        let newDraft = CalendarEventDraft(forDay: day, defaultCalendarID: calendarID)
+        draft = newDraft
+        initialDraft = newDraft
+        editorError = nil
+        editorMode = .create(day: day)
+        calendarManager.beginEditing()
+    }
+
+    private func openEditEditor(for event: EventModel) {
+        let existingDraft = CalendarEventDraft(from: event)
+        draft = existingDraft
+        initialDraft = existingDraft
+        editorError = nil
+        editorMode = .edit(event: event)
+        calendarManager.beginEditing()
+    }
+
+    private func closeEditor() {
+        editorMode = nil
+        editorError = nil
+        isSaving = false
+        calendarManager.endEditing()
+    }
+
+    private func saveEditor(mode: CalendarEditorMode, span: EKSpan) {
+        guard !isSaving else { return }
+        isSaving = true
+        editorError = nil
+        let draftSnapshot = draft
+
+        Task {
+            do {
+                switch mode {
+                case .create:
+                    try await calendarManager.createEvent(draftSnapshot)
+                case .edit(let event):
+                    try await calendarManager.updateEvent(event, with: draftSnapshot, span: span)
+                }
+                closeEditor()
+            } catch {
+                isSaving = false
+                editorError = error.localizedDescription
+            }
+        }
+    }
+
+    private func deleteEvent(_ event: EventModel, span: EKSpan) {
+        guard !isSaving else { return }
+        isSaving = true
+        editorError = nil
+
+        Task {
+            do {
+                try await calendarManager.deleteEvent(event, span: span)
+                closeEditor()
+            } catch {
+                isSaving = false
+                editorError = error.localizedDescription
+            }
+        }
+    }
+}
+
+// MARK: - Month Grid Day Cell
+
+private struct CalendarDayCell: View {
+    let day: CalendarDayCellModel
+    let isSelected: Bool
+    let isHovered: Bool
+    let events: [EventModel]
+    let onSelect: () -> Void
+
+    private var indicatorColors: [Color] {
+        var seen: [String] = []
+        var colors: [Color] = []
+        for event in events {
+            let key = event.calendar.id
+            if !seen.contains(key) {
+                seen.append(key)
+                colors.append(Color(event.calendar.color))
+            }
+            if colors.count == 3 { break }
+        }
+        return colors
+    }
+
+    var body: some View {
+        Button(action: onSelect) {
+            VStack(spacing: 4) {
+                ZStack {
+                    if day.isToday {
+                        Circle()
+                            .fill(Color.effectiveAccent)
+                            .frame(width: 22, height: 22)
+                    }
+                    Text("\(day.dayNumber)")
+                        .font(.system(size: 11.5, weight: (day.isToday || isSelected) ? .semibold : .medium))
+                        .foregroundStyle(dayTextColor)
+                }
+                .frame(height: 22)
+
+                HStack(spacing: 2.5) {
+                    if !indicatorColors.isEmpty {
+                        ForEach(Array(indicatorColors.enumerated()), id: \.offset) { _, color in
+                            Circle()
+                                .fill(color.opacity(day.isInDisplayedMonth ? 0.95 : 0.45))
+                                .frame(width: 4.5, height: 4.5)
+                        }
+                        if events.count > 3 {
+                            Circle()
+                                .fill(Color.white.opacity(day.isInDisplayedMonth ? 0.55 : 0.25))
+                                .frame(width: 3.5, height: 3.5)
+                        }
+                    }
+                }
+                .frame(height: 5)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 41)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(cellBackground)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(cellBorder, lineWidth: isSelected ? 1.2 : 0.75)
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var dayTextColor: Color {
+        if day.isToday {
+            return .white
+        }
+        if isSelected {
+            return .white
+        }
+        return day.isInDisplayedMonth ? .white.opacity(0.9) : .white.opacity(0.28)
+    }
+
+    private var cellBackground: Color {
+        if isSelected {
+            return Color.effectiveAccent.opacity(0.24)
+        }
+        if isHovered {
+            return Color.white.opacity(0.08)
+        }
+        return day.isInDisplayedMonth ? Color.white.opacity(0.03) : Color.clear
+    }
+
+    private var cellBorder: Color {
+        if isSelected {
+            return Color.effectiveAccent.opacity(0.75)
+        }
+        if isHovered {
+            return Color.white.opacity(0.12)
+        }
+        return Color.clear
+    }
+}
+
+// MARK: - Day Event Row
+
+private struct CalendarDayEventRow: View {
+    let event: EventModel
+    let showFullTitle: Bool
+    let onTap: () -> Void
+    let onToggleReminder: (Bool) -> Void
+    let onOpenInApp: () -> Void
+    let onDeleteQuick: (() -> Void)?
+
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        Button(action: onTap) {
+            rowContent
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(isHovered ? CalendarViewPalette.cardHoverFill : CalendarViewPalette.cardFill)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(
+                                    isHovered ? Color.white.opacity(0.16) : CalendarViewPalette.cardBorder,
+                                    lineWidth: 1
+                                )
+                        )
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .contextMenu {
+            if event.isEditable {
+                Button("Edit Event") {
+                    onTap()
+                }
+            }
+            if event.calendarAppURL() != nil {
+                Button(event.type.isReminder ? "Open in Reminders" : "Open in Calendar") {
+                    onOpenInApp()
+                }
+            }
+            if let onDeleteQuick {
+                Divider()
+                Button("Delete Event", role: .destructive) {
+                    onDeleteQuick()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var rowContent: some View {
+        if event.type.isReminder {
+            let isCompleted: Bool = {
+                if case .reminder(let completed) = event.type { return completed }
+                return false
+            }()
+
+            HStack(spacing: 8) {
+                ReminderToggle(
+                    isOn: Binding(
+                        get: { isCompleted },
+                        set: { onToggleReminder($0) }
+                    ),
+                    color: Color(event.calendar.color)
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(event.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.94))
+                        .strikethrough(isCompleted, color: .white.opacity(0.5))
+                        .lineLimit(showFullTitle ? nil : 1)
+
+                    Text(event.calendar.title)
+                        .font(.system(size: 10))
+                        .foregroundStyle(CalendarViewPalette.mutedText)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    if event.isAllDay {
+                        Text("All-day")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.8))
+                    } else {
+                        Text(event.start, style: .time)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                    if isHovered {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                }
+            }
+            .opacity(isCompleted ? 0.5 : 1.0)
+        } else {
+            HStack(alignment: .top, spacing: 8) {
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(Color(event.calendar.color))
+                    .frame(width: 3)
+                    .frame(minHeight: 28)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(event.title.isEmpty ? "(No Title)" : event.title)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.95))
+                            .lineLimit(showFullTitle ? nil : 2)
+
+                        if event.hasRecurrenceRules {
+                            Image(systemName: "repeat")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(CalendarViewPalette.mutedText)
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        Text(event.calendar.title)
+                            .font(.system(size: 10))
+                            .foregroundStyle(CalendarViewPalette.mutedText)
+                            .lineLimit(1)
 
                         if let location = event.location, !location.isEmpty {
+                            Text("·")
+                                .font(.system(size: 10))
+                                .foregroundStyle(CalendarViewPalette.subtleText)
                             Text(location)
-                                .font(.caption)
-                                .foregroundColor(Color(white: 0.65))
+                                .font(.system(size: 10))
+                                .foregroundStyle(CalendarViewPalette.mutedText)
                                 .lineLimit(1)
                         }
                     }
-                    Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 4) {
-                        if event.isAllDay {
-                            Text("All-day")
-                                .font(.caption)
-                                .fontWeight(.medium)
-                                .foregroundColor(.white)
-                                .lineLimit(1)
-                        } else {
-                            Text(event.start, style: .time)
-                                .foregroundColor(.white)
-                            Text(event.end, style: .time)
-                                .foregroundColor(Color(white: 0.65))
-                        }
-                    }
-                    .font(.caption)
-                    .frame(minWidth: 44, alignment: .trailing)
                 }
-                .opacity(
-                    event.eventStatus == .ended && Calendar.current.isDateInToday(event.start)
-                        ? 0.6 : 1.0)
+
+                Spacer(minLength: 4)
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    if event.isAllDay {
+                        Text("All-day")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(1)
+                    } else {
+                        Text(event.start, style: .time)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.9))
+                        Text(event.end, style: .time)
+                            .font(.system(size: 10))
+                            .foregroundStyle(CalendarViewPalette.mutedText)
+                    }
+
+                    if isHovered {
+                        Image(systemName: event.isEditable ? "pencil" : "arrow.up.right")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(event.isEditable ? Color.effectiveAccent : .white.opacity(0.5))
+                            .padding(.top, 1)
+                    }
+                }
+                .frame(minWidth: 48, alignment: .trailing)
+            }
+            .opacity(
+                event.eventStatus == .ended && Calendar.current.isDateInToday(event.start)
+                    ? 0.62 : 1.0
             )
+        }
+    }
+}
+
+// MARK: - Empty Events & Reminder Toggle
+
+struct EmptyEventsView: View {
+    let selectedDate: Date
+    var canAddEvent: Bool = false
+    var onAddEvent: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "calendar.badge.checkmark")
+                .font(.system(size: 24))
+                .foregroundStyle(CalendarViewPalette.mutedText)
+
+            VStack(spacing: 2) {
+                Text(Calendar.current.isDateInToday(selectedDate) ? "No events today" : "No events")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                Text(selectedDate.formatted(.dateTime.month(.wide).day()))
+                    .font(.system(size: 11))
+                    .foregroundStyle(CalendarViewPalette.mutedText)
+            }
+
+            if canAddEvent, let onAddEvent {
+                Button(action: onAddEvent) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("Add Event")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule()
+                            .fill(Color.white.opacity(0.12))
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                            )
+                    )
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+            }
         }
     }
 }
@@ -455,11 +889,9 @@ struct ReminderToggle: View {
             isOn.toggle()
         }) {
             ZStack {
-                // Outer ring
                 Circle()
                     .strokeBorder(color, lineWidth: 2)
                     .frame(width: 14, height: 14)
-                // Inner fill
                 if isOn {
                     Circle()
                         .fill(color)
@@ -478,7 +910,7 @@ struct ReminderToggle: View {
 
 #Preview {
     CalendarView()
-        .frame(width: 215, height: 130)
+        .frame(width: 700, height: 340)
         .background(.black)
         .environmentObject(BoringViewModel())
 }

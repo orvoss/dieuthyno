@@ -23,6 +23,7 @@ struct Shortcuts: View {
             }
             Section {
                 KeyboardShortcuts.Recorder("Toggle Notch Open:", name: .toggleNotchOpen)
+                KeyboardShortcuts.Recorder("Open Calendar:", name: .openCalendar)
                 KeyboardShortcuts.Recorder("Open Clipboard:", name: .clipboardHistoryPanel)
                 KeyboardShortcuts.Recorder("Open AI Usage:", name: .openAIUsage)
                 KeyboardShortcuts.Recorder("Open omnia in Notch:", name: .openOmniaNotch)

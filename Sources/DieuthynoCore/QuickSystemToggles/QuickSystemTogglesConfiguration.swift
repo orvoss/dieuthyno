@@ -32,6 +32,7 @@ public enum QuickSystemToggleItem: String, Codable, CaseIterable, Identifiable, 
     case hideDesktopIcons
     case showHiddenFiles
     case darkMode
+    case hideProtectionOverrideIndicator
     case sleepDisplay
     case lockScreen
 
@@ -47,6 +48,8 @@ public enum QuickSystemToggleItem: String, Codable, CaseIterable, Identifiable, 
             return "Show Hidden Files"
         case .darkMode:
             return "Dark Mode"
+        case .hideProtectionOverrideIndicator:
+            return "Hide Protection Indicator"
         case .sleepDisplay:
             return "Sleep Display"
         case .lockScreen:
@@ -64,6 +67,8 @@ public enum QuickSystemToggleItem: String, Codable, CaseIterable, Identifiable, 
             return "doc.viewfinder"
         case .darkMode:
             return "moon.fill"
+        case .hideProtectionOverrideIndicator:
+            return "square.stack.3d.up.slash"
         case .sleepDisplay:
             return "moon.zzz"
         case .lockScreen:
@@ -81,6 +86,8 @@ public enum QuickSystemToggleItem: String, Codable, CaseIterable, Identifiable, 
             return "Reveal hidden files and folders in Finder"
         case .darkMode:
             return "Switch between Dark and Light appearance"
+        case .hideProtectionOverrideIndicator:
+            return "Hide the macOS System & App Protection Override menu bar icon (restart required)"
         case .sleepDisplay:
             return "Turn off displays immediately"
         case .lockScreen:
@@ -93,7 +100,7 @@ public enum QuickSystemToggleItem: String, Codable, CaseIterable, Identifiable, 
         switch self {
         case .sleepDisplay, .lockScreen:
             return true
-        case .holdCmdQ, .hideDesktopIcons, .showHiddenFiles, .darkMode:
+        case .holdCmdQ, .hideDesktopIcons, .showHiddenFiles, .darkMode, .hideProtectionOverrideIndicator:
             return false
         }
     }

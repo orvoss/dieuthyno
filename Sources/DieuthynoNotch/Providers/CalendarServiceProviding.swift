@@ -12,15 +12,49 @@ import Foundation
 import OSLog
 import DieuthynoCore
 
+enum CalendarServiceError: LocalizedError, Equatable {
+    case calendarAccessDenied
+    case invalidTitle
+    case invalidDateRange
+    case calendarNotFound
+    case calendarReadOnly
+    case eventNotFound
+    case saveFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .calendarAccessDenied:
+            return "Calendar access is required to modify events."
+        case .invalidTitle:
+            return "Please enter an event title."
+        case .invalidDateRange:
+            return "End time must be after start time."
+        case .calendarNotFound:
+            return "The selected calendar could not be found."
+        case .calendarReadOnly:
+            return "This calendar is read-only and cannot be modified."
+        case .eventNotFound:
+            return "The event could not be found in your calendar."
+        case .saveFailed(let message):
+            return message
+        }
+    }
+}
+
 protocol CalendarServiceProviding {
     func requestAccess(to type: EKEntityType) async throws -> Bool
     func calendars() async -> [CalendarModel]
+    func defaultEventCalendarID() async -> String?
     func events(from start: Date, to end: Date, calendars: [String]) async -> [EventModel]
+    func createEvent(_ draft: CalendarEventDraft) async throws -> String
+    func updateEvent(_ event: EventModel, with draft: CalendarEventDraft, span: EKSpan) async throws
+    func deleteEvent(_ event: EventModel, span: EKSpan) async throws
+    func setReminderCompleted(reminderID: String, completed: Bool) async
 }
 
 class CalendarService: CalendarServiceProviding {
     private let store = EKEventStore()
-    
+
     @MainActor
     func requestAccess(to type: EKEntityType) async throws -> Bool {
         if #available(macOS 14.0, *) {
@@ -36,7 +70,7 @@ class CalendarService: CalendarServiceProviding {
             return try await store.requestAccess(to: type)
         }
     }
-    
+
     private func hasAccess(to entityType: EKEntityType) -> Bool {
         let status = EKEventStore.authorizationStatus(for: entityType)
         if #available(macOS 14.0, *) {
@@ -45,17 +79,22 @@ class CalendarService: CalendarServiceProviding {
             return status == .authorized
         }
     }
-    
+
     func calendars() async -> [CalendarModel] {
         var calendars: [EKCalendar] = []
-        
+
         for type in [EKEntityType.event, .reminder] where hasAccess(to: type) {
             calendars.append(contentsOf: store.calendars(for: type))
         }
-        
+
         return calendars.map { CalendarModel(from: $0) }
     }
-    
+
+    func defaultEventCalendarID() async -> String? {
+        guard hasAccess(to: .event) else { return nil }
+        return store.defaultCalendarForNewEvents?.calendarIdentifier
+    }
+
     func events(from start: Date, to end: Date, calendars ids: [String]) async -> [EventModel] {
         let allCalendars = await self.calendars()
         let filteredCalendars = allCalendars.filter { ids.isEmpty || ids.contains($0.id) }
@@ -63,52 +102,180 @@ class CalendarService: CalendarServiceProviding {
             store.calendars(for: .event).first { $0.calendarIdentifier == calendarModel.id } ??
             store.calendars(for: .reminder).first { $0.calendarIdentifier == calendarModel.id }
         }
-        
+
         var events: [EventModel] = []
-        
+
         // Fetch regular events
         if hasAccess(to: .event) {
             let eventCalendars = ekCalendars.filter { store.calendars(for: .event).contains($0) }
-            let predicate = store.predicateForEvents(withStart: start, end: end, calendars: eventCalendars)
-            let ekEvents = store.events(matching: predicate)
-            events.append(contentsOf: ekEvents.compactMap { EventModel(from: $0) })
+            if !eventCalendars.isEmpty {
+                let predicate = store.predicateForEvents(withStart: start, end: end, calendars: eventCalendars)
+                let ekEvents = store.events(matching: predicate)
+                events.append(contentsOf: ekEvents.compactMap { EventModel(from: $0) })
+            }
         }
-        
+
         // Fetch reminders
         if hasAccess(to: .reminder) {
             let reminderCalendars = ekCalendars.filter { store.calendars(for: .reminder).contains($0) }
-            events.append(contentsOf: await fetchReminders(from: start, to: end, calendars: reminderCalendars))
+            if !reminderCalendars.isEmpty {
+                events.append(contentsOf: await fetchReminders(from: start, to: end, calendars: reminderCalendars))
+            }
         }
-        
+
         return events.sorted { $0.start < $1.start }
     }
-    
+
+    func createEvent(_ draft: CalendarEventDraft) async throws -> String {
+        guard hasAccess(to: .event) else {
+            throw CalendarServiceError.calendarAccessDenied
+        }
+        let title = draft.trimmedTitle
+        guard !title.isEmpty else {
+            throw CalendarServiceError.invalidTitle
+        }
+        let start = draft.normalizedStartDate()
+        let end = draft.normalizedEndDate()
+        guard end >= start else {
+            throw CalendarServiceError.invalidDateRange
+        }
+        guard let targetCalendar = store.calendars(for: .event).first(where: { $0.calendarIdentifier == draft.calendarID }) else {
+            throw CalendarServiceError.calendarNotFound
+        }
+        guard targetCalendar.allowsContentModifications else {
+            throw CalendarServiceError.calendarReadOnly
+        }
+
+        let ekEvent = EKEvent(eventStore: store)
+        ekEvent.title = title
+        ekEvent.calendar = targetCalendar
+        ekEvent.isAllDay = draft.isAllDay
+        ekEvent.startDate = start
+        ekEvent.endDate = end
+        ekEvent.location = draft.trimmedLocation
+        ekEvent.notes = draft.trimmedNotes
+
+        do {
+            try store.save(ekEvent, span: .thisEvent, commit: true)
+            return ekEvent.calendarItemIdentifier
+        } catch {
+            DieuthynoLog.notch.error("Failed to create calendar event: \(error.localizedDescription, privacy: .public)")
+            throw CalendarServiceError.saveFailed(error.localizedDescription)
+        }
+    }
+
+    func updateEvent(_ event: EventModel, with draft: CalendarEventDraft, span: EKSpan) async throws {
+        guard hasAccess(to: .event) else {
+            throw CalendarServiceError.calendarAccessDenied
+        }
+        let title = draft.trimmedTitle
+        guard !title.isEmpty else {
+            throw CalendarServiceError.invalidTitle
+        }
+        let start = draft.normalizedStartDate()
+        let end = draft.normalizedEndDate()
+        guard end >= start else {
+            throw CalendarServiceError.invalidDateRange
+        }
+        guard let ekEvent = findEKEvent(matching: event) else {
+            throw CalendarServiceError.eventNotFound
+        }
+        guard let targetCalendar = store.calendars(for: .event).first(where: { $0.calendarIdentifier == draft.calendarID }) else {
+            throw CalendarServiceError.calendarNotFound
+        }
+        guard targetCalendar.allowsContentModifications else {
+            throw CalendarServiceError.calendarReadOnly
+        }
+
+        ekEvent.title = title
+        ekEvent.calendar = targetCalendar
+        ekEvent.isAllDay = draft.isAllDay
+        ekEvent.startDate = start
+        ekEvent.endDate = end
+        ekEvent.location = draft.trimmedLocation
+        ekEvent.notes = draft.trimmedNotes
+
+        do {
+            try store.save(ekEvent, span: span, commit: true)
+        } catch {
+            DieuthynoLog.notch.error("Failed to update calendar event: \(error.localizedDescription, privacy: .public)")
+            throw CalendarServiceError.saveFailed(error.localizedDescription)
+        }
+    }
+
+    func deleteEvent(_ event: EventModel, span: EKSpan) async throws {
+        guard hasAccess(to: .event) else {
+            throw CalendarServiceError.calendarAccessDenied
+        }
+        guard let ekEvent = findEKEvent(matching: event) else {
+            throw CalendarServiceError.eventNotFound
+        }
+        guard let eventCalendar = ekEvent.calendar, eventCalendar.allowsContentModifications else {
+            throw CalendarServiceError.calendarReadOnly
+        }
+
+        do {
+            try store.remove(ekEvent, span: span, commit: true)
+        } catch {
+            DieuthynoLog.notch.error("Failed to delete calendar event: \(error.localizedDescription, privacy: .public)")
+            throw CalendarServiceError.saveFailed(error.localizedDescription)
+        }
+    }
+
+    private func findEKEvent(matching event: EventModel) -> EKEvent? {
+        let anchor = event.occurrenceDate ?? event.start
+        let windowStart = anchor.addingTimeInterval(-86_400)
+        let windowEnd = anchor.addingTimeInterval(86_400)
+        let targetCalendars = store.calendars(for: .event).filter { $0.calendarIdentifier == event.calendar.id }
+        let predicate = store.predicateForEvents(
+            withStart: windowStart,
+            end: windowEnd,
+            calendars: targetCalendars.isEmpty ? nil : targetCalendars
+        )
+        let candidates = store.events(matching: predicate).filter { candidate in
+            candidate.calendarItemIdentifier == event.id
+                || (event.eventIdentifier != nil && candidate.eventIdentifier == event.eventIdentifier)
+        }
+
+        if let exact = candidates.first(where: { candidate in
+            let candidateOccurrence: Date? = candidate.occurrenceDate
+            let candidateAnchor = candidateOccurrence ?? candidate.startDate
+            return abs(candidateAnchor.timeIntervalSince(anchor)) < 2.0
+        }) {
+            return exact
+        }
+        if let firstMatch = candidates.first {
+            return firstMatch
+        }
+        if let eventIdentifier = event.eventIdentifier,
+           let direct = store.event(withIdentifier: eventIdentifier) {
+            return direct
+        }
+        return store.calendarItem(withIdentifier: event.id) as? EKEvent
+    }
+
     private func fetchReminders(from start: Date, to end: Date, calendars: [EKCalendar]) async -> [EventModel] {
         return await withCheckedContinuation { continuation in
-            // Create predicate for reminders with due dates in the specified range
             let predicate = store.predicateForReminders(in: calendars)
-            
+
             store.fetchReminders(matching: predicate) { reminders in
-                
                 let filteredReminders = (reminders ?? []).filter { reminder in
-                    // Check if reminder has a due date within our range
-                    guard let dueDate = reminder.dueDateComponents?.date else {
+                    guard let components = reminder.dueDateComponents,
+                          let dueDate = Calendar.current.date(from: components) else {
                         return false
                     }
-                    
-                    return dueDate >= start && dueDate <= end
+                    return dueDate >= start && dueDate < end
                 }
-                
-                // Convert to EventModel
+
                 let eventModels = filteredReminders.compactMap { reminder in
                     EventModel(from: reminder)
                 }
-                
+
                 continuation.resume(returning: eventModels)
             }
         }
     }
-    
+
     func setReminderCompleted(reminderID: String, completed: Bool) async {
         guard let reminder = store.calendarItem(withIdentifier: reminderID) as? EKReminder else { return }
         reminder.isCompleted = completed
@@ -130,7 +297,8 @@ extension CalendarModel {
             title: calendar.title,
             color: calendar.color,
             isSubscribed: calendar.isSubscribed || calendar.isDelegate,
-            isReminder: calendar.allowedEntityTypes.contains(.reminder)
+            isReminder: calendar.allowedEntityTypes.contains(.reminder),
+            allowsContentModifications: calendar.allowsContentModifications
         )
     }
 }
@@ -138,9 +306,12 @@ extension CalendarModel {
 extension EventModel {
     init?(from event: EKEvent) {
         guard let calendar = event.calendar else { return nil }
-        
+        let occurrenceDate: Date? = event.occurrenceDate
+
         self.init(
             id: event.calendarItemIdentifier,
+            eventIdentifier: event.eventIdentifier,
+            occurrenceDate: occurrenceDate,
             start: event.startDate,
             end: event.endDate,
             title: event.title ?? "",
@@ -156,15 +327,17 @@ extension EventModel {
             priority: nil
         )
     }
-    
+
     init?(from reminder: EKReminder) {
         guard let calendar = reminder.calendar,
               let dueDateComponents = reminder.dueDateComponents,
               let date = Calendar.current.date(from: dueDateComponents)
         else { return nil }
-        
+
         self.init(
             id: reminder.calendarItemIdentifier,
+            eventIdentifier: nil,
+            occurrenceDate: nil,
             start: date,
             end: Calendar.current.endOfDay(for: date),
             title: reminder.title ?? "",
@@ -254,7 +427,7 @@ private extension EKCalendar {
             return source.title
         }
     }
-    
+
     var isDelegate: Bool {
         if #available(macOS 13.0, *) {
             return source.isDelegate
@@ -268,7 +441,7 @@ private extension EKEvent {
     var currentUser: EKParticipant? {
         attendees?.first(where: \.isCurrentUser)
     }
-    
+
     var shouldBeAllDay: Bool {
         guard !isAllDay else { return true }
         let calendar = Calendar.current

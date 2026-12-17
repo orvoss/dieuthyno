@@ -49,6 +49,14 @@ public final class QuickSystemTogglesUtility: DieuthynoUtility {
     public private(set) var busyItems: Set<QuickSystemToggleItem> = []
     public private(set) var lastErrorMessage: String?
 
+    public var isProtectionOverrideIndicatorHidden: Bool {
+        ProtectionIndicatorController.shared.isHidden
+    }
+
+    public var protectionIndicatorNeedsRestart: Bool {
+        ProtectionIndicatorController.shared.needsRestart
+    }
+
     @ObservationIgnored
     private let configStore: CodableDefaultsStore<QuickSystemTogglesConfiguration>
     @ObservationIgnored
@@ -203,6 +211,9 @@ public final class QuickSystemTogglesUtility: DieuthynoUtility {
         let desktopHidden = SystemToggleExecutor.isDesktopIconsHidden()
         let hiddenFiles = SystemToggleExecutor.isShowingHiddenFiles()
         let darkMode = SystemToggleExecutor.isDarkModeEnabled()
+        let previousProtectionHidden = ProtectionIndicatorController.shared.isHidden
+        ProtectionIndicatorController.shared.refresh()
+        let protectionHidden = ProtectionIndicatorController.shared.isHidden
 
         var didChange = false
         if desktopHidden != isDesktopIconsHidden {
@@ -215,6 +226,9 @@ public final class QuickSystemTogglesUtility: DieuthynoUtility {
         }
         if darkMode != isDarkModeEnabled {
             isDarkModeEnabled = darkMode
+            didChange = true
+        }
+        if protectionHidden != previousProtectionHidden {
             didChange = true
         }
         if didChange {
@@ -304,6 +318,24 @@ public final class QuickSystemTogglesUtility: DieuthynoUtility {
             } else {
                 self.isDarkModeEnabled = SystemToggleExecutor.isDarkModeEnabled()
                 self.lastErrorMessage = "Could not switch Appearance. Allow Automation for System Events in Privacy & Security."
+            }
+            self.onStateChange?()
+        }
+    }
+
+    public func setProtectionOverrideIndicatorHidden(_ hidden: Bool) {
+        lastErrorMessage = nil
+        runToggleTask(for: .hideProtectionOverrideIndicator) { [weak self] in
+            let ok = await ProtectionIndicatorController.shared.setHidden(hidden)
+            guard !Task.isCancelled, let self else { return }
+            if ok {
+                self.emitActionHUD(
+                    "Protection Indicator",
+                    hidden ? "Hidden (restart Mac to apply)" : "Restored (restart Mac to apply)",
+                    QuickSystemToggleItem.hideProtectionOverrideIndicator.symbolName
+                )
+            } else if let error = ProtectionIndicatorController.shared.lastErrorMessage {
+                self.lastErrorMessage = error
             }
             self.onStateChange?()
         }

@@ -16,6 +16,7 @@ public struct MenuBarHiderSettingsView: View {
             behaviorSection
             floatingBarSection
             shortcutSection
+            ProtectionIndicatorSettingsSection()
             setupTipsSection
         }
         .formStyle(.grouped)

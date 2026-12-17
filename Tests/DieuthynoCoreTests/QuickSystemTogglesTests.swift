@@ -329,4 +329,46 @@ final class QuickSystemTogglesTests: XCTestCase {
             .holding(bundleID: "com.google.chrome", appName: "Google Chrome", startedAtUptime: 2.5, duration: 0.8)
         )
     }
+
+    // MARK: - macOS Protection Indicator Flag
+
+    func testProtectionIndicatorFlagParsingAndCommands() throws {
+        // Missing or empty plist defaults to indicator visible (not hidden).
+        let emptyData = try PropertyListSerialization.data(fromPropertyList: [:], format: .xml, options: 0)
+        XCTAssertFalse(ProtectionIndicatorFlag.isIndicatorHidden(inPlistData: emptyData))
+
+        // Enabled == true -> indicator visible.
+        let enabledData = try PropertyListSerialization.data(
+            fromPropertyList: [ProtectionIndicatorFlag.flagKey: [ProtectionIndicatorFlag.enabledSubkey: true]],
+            format: .xml,
+            options: 0
+        )
+        XCTAssertFalse(ProtectionIndicatorFlag.isIndicatorHidden(inPlistData: enabledData))
+
+        // Enabled == false -> indicator hidden.
+        let disabledData = try PropertyListSerialization.data(
+            fromPropertyList: [ProtectionIndicatorFlag.flagKey: [ProtectionIndicatorFlag.enabledSubkey: false]],
+            format: .xml,
+            options: 0
+        )
+        XCTAssertTrue(ProtectionIndicatorFlag.isIndicatorHidden(inPlistData: disabledData))
+
+        // File-backed check with temporary plist file.
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tcc-flag-test-\(UUID().uuidString).plist")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        XCTAssertFalse(ProtectionIndicatorFlag.isIndicatorHidden(at: tempURL))
+        try disabledData.write(to: tempURL)
+        XCTAssertTrue(ProtectionIndicatorFlag.isIndicatorHidden(at: tempURL))
+
+        // Shell commands target TCC feature flag cleanly.
+        let hideCmd = ProtectionIndicatorFlag.shellCommand(hideIndicator: true)
+        XCTAssertTrue(hideCmd.contains("/Library/Preferences/FeatureFlags/Domain"))
+        XCTAssertTrue(hideCmd.contains("AX_TRANSPARENCY_INDICATOR -dict Enabled -bool false"))
+        XCTAssertTrue(hideCmd.contains("/bin/chmod 644"))
+
+        let restoreCmd = ProtectionIndicatorFlag.shellCommand(hideIndicator: false)
+        XCTAssertTrue(restoreCmd.contains("/usr/bin/defaults delete"))
+        XCTAssertTrue(restoreCmd.contains("AX_TRANSPARENCY_INDICATOR"))
+    }
 }

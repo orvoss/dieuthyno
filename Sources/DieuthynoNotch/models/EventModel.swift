@@ -11,6 +11,8 @@ import Foundation
 
 struct EventModel: Equatable, Identifiable {
     let id: String
+    let eventIdentifier: String?
+    let occurrenceDate: Date?
     let start: Date
     let end: Date
     let title: String
@@ -24,6 +26,42 @@ struct EventModel: Equatable, Identifiable {
     let timeZone: TimeZone?
     let hasRecurrenceRules: Bool
     let priority: Priority?
+
+    init(
+        id: String,
+        eventIdentifier: String? = nil,
+        occurrenceDate: Date? = nil,
+        start: Date,
+        end: Date,
+        title: String,
+        location: String?,
+        notes: String?,
+        url: URL?,
+        isAllDay: Bool,
+        type: EventType,
+        calendar: CalendarModel,
+        participants: [Participant],
+        timeZone: TimeZone?,
+        hasRecurrenceRules: Bool,
+        priority: Priority?
+    ) {
+        self.id = id
+        self.eventIdentifier = eventIdentifier
+        self.occurrenceDate = occurrenceDate
+        self.start = start
+        self.end = end
+        self.title = title
+        self.location = location
+        self.notes = notes
+        self.url = url
+        self.isAllDay = isAllDay
+        self.type = type
+        self.calendar = calendar
+        self.participants = participants
+        self.timeZone = timeZone
+        self.hasRecurrenceRules = hasRecurrenceRules
+        self.priority = priority
+    }
 }
 
 enum AttendanceStatus: Comparable {
@@ -67,7 +105,20 @@ extension EventType {
 }
 
 extension EventModel {
-    
+    /// Stable identifier that distinguishes individual occurrences of recurring events.
+    var occurrenceID: String {
+        let anchor = occurrenceDate ?? start
+        return "\(id)_\(Int(anchor.timeIntervalSince1970))"
+    }
+
+    /// Whether the event can be edited or deleted directly in the notch calendar editor.
+    var isEditable: Bool {
+        !type.isReminder
+            && !type.isBirthday
+            && !calendar.isSubscribed
+            && calendar.allowsContentModifications
+    }
+
     var eventStatus: EventStatus {
         if start > Date() {
             return .upcoming
@@ -77,13 +128,12 @@ extension EventModel {
             return .ended
         }
     }
-        
+
     var attendance: AttendanceStatus { if case .event(let attendance) = type { return attendance } else { return .unknown } }
 
     var isMeeting: Bool { !participants.isEmpty }
 
     func calendarAppURL() -> URL? {
-
         guard let id = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
             return nil
         }
@@ -105,7 +155,7 @@ extension EventModel {
                 return nil
             }
         } else {
-            date =  ""
+            date = ""
         }
         return URL(string: "ical://ekevent\(date)/\(id)?method=show&options=more")
     }
