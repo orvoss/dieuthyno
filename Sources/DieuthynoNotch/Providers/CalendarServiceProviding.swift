@@ -239,7 +239,10 @@ class CalendarService: CalendarServiceProviding {
 
         if let exact = candidates.first(where: { candidate in
             let candidateOccurrence: Date? = candidate.occurrenceDate
-            let candidateAnchor = candidateOccurrence ?? candidate.startDate
+            let candidateStart: Date? = candidate.startDate
+            guard let candidateAnchor = candidateOccurrence ?? candidateStart else {
+                return false
+            }
             return abs(candidateAnchor.timeIntervalSince(anchor)) < 2.0
         }) {
             return exact
