@@ -249,6 +249,12 @@ public final class StatusBarController: NSObject {
                 item = existing
             } else {
                 let created = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                // A stable name makes macOS remember where the user dragged this item. Without it
+                // macOS names items by creation order ("Item-N"), so pinned items can swap places
+                // or land behind the Menu Bar Hider divider after a relaunch.
+                created.autosaveName = Self.pinnedAutosaveName(for: utilityID)
+                // A pinned utility is always meant to show, even if macOS saved it as hidden.
+                created.isVisible = true
                 if let button = created.button {
                     button.target = self
                     button.action = #selector(handlePinnedStatusButtonClick(_:))
@@ -260,6 +266,10 @@ public final class StatusBarController: NSObject {
             }
             updatePinnedButton(for: utility, item: item)
         }
+    }
+
+    static func pinnedAutosaveName(for utilityID: String) -> String {
+        "dieuthyno.pinned.\(utilityID)"
     }
 
     /// Targeted single-utility refresh for high-frequency live ticks (e.g. telemetry/speedtest)

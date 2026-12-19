@@ -95,21 +95,16 @@ public enum SystemToggleExecutor {
         return succeeded
     }
 
-    // MARK: - macOS System & App Protection Override Indicator
+    // MARK: - Legacy Protection Indicator Feature Flag
 
-    /// Returns `true` when `/Library/Preferences/FeatureFlags/Domain/TCC.plist` disables
-    /// `AX_TRANSPARENCY_INDICATOR` (the blue menu bar pill shown for Accessibility/override apps).
-    public static func isProtectionOverrideIndicatorHidden() -> Bool {
-        ProtectionIndicatorFlag.isIndicatorHidden()
-    }
-
-    /// Hides or restores the macOS System & App Protection Override menu bar indicator via the
-    /// system TCC feature flag (prompts for administrator privileges; requires a Mac restart).
-    public static func setProtectionOverrideIndicatorHidden(_ hidden: Bool) async throws {
-        let script = ProtectionIndicatorFlag.shellCommand(hideIndicator: hidden)
+    /// Removes the `AX_TRANSPARENCY_INDICATOR` override an earlier dieuthyno version wrote to
+    /// `/Library/Preferences/FeatureFlags/Domain/TCC.plist`. macOS 27.3 and later ignore it;
+    /// `ProtectionIndicatorHider` is the working replacement. Prompts for administrator privileges.
+    public static func removeLegacyProtectionIndicatorFlag() async throws {
+        let script = ProtectionIndicatorFlag.shellCommand(hideIndicator: false)
         _ = try await PrivilegedScriptRunner.runPrivilegedShellScript(
             script,
-            fallbackErrorMessage: "Could not update macOS Protection Indicator preference."
+            fallbackErrorMessage: "Could not remove the old Protection Indicator feature flag."
         )
     }
 

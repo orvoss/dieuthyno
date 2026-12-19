@@ -38,6 +38,10 @@ public enum QuickSystemToggleItem: String, Codable, CaseIterable, Identifiable, 
 
     public var id: String { rawValue }
 
+    /// Items added after `visibleItems` was first saved. A saved configuration without
+    /// `knownItems` predates them, so they're treated as new and shown.
+    public static let addedAfterVisibilityTracking: Set<QuickSystemToggleItem> = [.hideProtectionOverrideIndicator]
+
     public var displayName: String {
         switch self {
         case .holdCmdQ:
@@ -87,7 +91,7 @@ public enum QuickSystemToggleItem: String, Codable, CaseIterable, Identifiable, 
         case .darkMode:
             return "Switch between Dark and Light appearance"
         case .hideProtectionOverrideIndicator:
-            return "Hide the macOS System & App Protection Override menu bar icon (restart required)"
+            return "Hide the macOS System & App Protection Override menu bar icon"
         case .sleepDisplay:
             return "Turn off displays immediately"
         case .lockScreen:
@@ -139,6 +143,9 @@ public struct QuickSystemTogglesConfiguration: Equatable, Codable, Sendable {
             }
         }
     }
+    /// Every item this version knows about, saved so a later version can tell which items are new
+    /// and show them instead of leaving them out of a saved `visibleItems` list.
+    public private(set) var knownItems: [QuickSystemToggleItem] = QuickSystemToggleItem.allCases
 
     public init(
         isEnabled: Bool = true,
@@ -183,6 +190,19 @@ public struct QuickSystemTogglesConfiguration: Equatable, Codable, Sendable {
             result.append(item)
         }
         return result.isEmpty ? QuickSystemToggleItem.allCases : result
+    }
+
+    /// Adds items `known` didn't include (introduced by a newer version) to `visible`, in
+    /// `allCases` order, so new toggles appear instead of staying hidden.
+    public static func mergingNewItems(
+        into visible: [QuickSystemToggleItem],
+        known: [QuickSystemToggleItem]
+    ) -> [QuickSystemToggleItem] {
+        let knownSet = Set(known)
+        let newItems = QuickSystemToggleItem.allCases.filter { !knownSet.contains($0) }
+        guard !newItems.isEmpty else { return visible }
+        let shown = Set(visible).union(newItems)
+        return QuickSystemToggleItem.allCases.filter { shown.contains($0) }
     }
 
     public mutating func addHoldCmdQApp(_ bundleIdentifier: String) {
@@ -230,6 +250,9 @@ public struct QuickSystemTogglesConfiguration: Equatable, Codable, Sendable {
         self.holdCmdQAppBundleIdentifiers = Self.normalizeBundleIdentifiers(rawApps)
         let rawItems = try container.decodeIfPresent([QuickSystemToggleItem].self, forKey: .visibleItems)
             ?? QuickSystemToggleItem.allCases
-        self.visibleItems = Self.normalizeVisibleItems(rawItems)
+        let savedKnown = try container.decodeIfPresent([QuickSystemToggleItem].self, forKey: .knownItems)
+            ?? QuickSystemToggleItem.allCases.filter { !QuickSystemToggleItem.addedAfterVisibilityTracking.contains($0) }
+        self.visibleItems = Self.mergingNewItems(into: Self.normalizeVisibleItems(rawItems), known: savedKnown)
+        self.knownItems = QuickSystemToggleItem.allCases
     }
 }

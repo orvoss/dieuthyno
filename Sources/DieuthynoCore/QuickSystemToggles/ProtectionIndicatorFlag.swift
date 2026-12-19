@@ -1,7 +1,9 @@
 import Foundation
 
-/// Reads and builds the macOS TCC feature flag override for the System & App Protection
-/// Override menu bar transparency indicator (`AX_TRANSPARENCY_INDICATOR`).
+/// Reads and removes the legacy macOS TCC feature flag override for the System & App Protection
+/// Override menu bar indicator (`AX_TRANSPARENCY_INDICATOR`). macOS honoured it only in the 27.3
+/// beta 2 and ignores it from beta 3 on; dieuthyno keeps this only to detect and clean up the flag
+/// an earlier version wrote.
 public enum ProtectionIndicatorFlag {
     public static let domainDirectoryPath = "/Library/Preferences/FeatureFlags/Domain"
     public static let plistPath = "/Library/Preferences/FeatureFlags/Domain/TCC.plist"

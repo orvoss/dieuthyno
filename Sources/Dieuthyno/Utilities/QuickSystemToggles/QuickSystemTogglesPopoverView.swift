@@ -26,10 +26,6 @@ public struct QuickSystemTogglesPopoverView: View {
                         errorBanner(errorMessage)
                     }
 
-                    if utility.protectionIndicatorNeedsRestart {
-                        restartRequiredBanner
-                    }
-
                     if !visibleToggleItems.isEmpty {
                         togglesSection
                     }
@@ -91,20 +87,6 @@ public struct QuickSystemTogglesPopoverView: View {
                     .foregroundStyle(.orange)
                     .font(.system(size: 12))
                 Text(message)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var restartRequiredBanner: some View {
-        DieuthynoBanner(tint: .orange, padding: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                    .foregroundStyle(.orange)
-                    .font(.system(size: 12))
-                Text("Restart your Mac to apply the Protection Indicator change.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -206,14 +188,9 @@ public struct QuickSystemTogglesPopoverView: View {
         case .darkMode:
             return utility.isDarkModeEnabled ? "Dark appearance" : "Light appearance"
         case .hideProtectionOverrideIndicator:
-            if utility.protectionIndicatorNeedsRestart {
-                return utility.isProtectionOverrideIndicatorHidden
-                    ? "Hidden · Restart Mac to apply"
-                    : "Restored · Restart Mac to apply"
-            }
             return utility.isProtectionOverrideIndicatorHidden
                 ? "Menu bar icon hidden"
-                : "Shown in menu bar (restart required)"
+                : "Shown in menu bar"
         case .sleepDisplay, .lockScreen:
             return nil
         }

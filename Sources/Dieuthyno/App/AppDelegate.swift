@@ -131,6 +131,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         updateManager.stop()
         permissionManager.stopPolling()
         registry.stopAll()
+        ProtectionIndicatorHider.shared.stopWatchersForTermination()
         NotchController.shared.shutdown()
         statusBarController?.cleanup()
     }
@@ -204,6 +205,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let quickSystemToggles = QuickSystemTogglesUtility(permissionManager: permissionManager)
         registry.register(quickSystemToggles)
+        // Runs independently of the Quick System Toggles on/off switch: once turned on, the
+        // Protection Override icon stays hidden until the user turns it back off.
+        ProtectionIndicatorHider.shared.start()
 
         let windowSwitcher = WindowSwitcherUtility(permissionManager: permissionManager)
         registry.register(windowSwitcher)

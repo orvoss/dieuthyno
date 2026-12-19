@@ -371,4 +371,131 @@ final class QuickSystemTogglesTests: XCTestCase {
         XCTAssertTrue(restoreCmd.contains("/usr/bin/defaults delete"))
         XCTAssertTrue(restoreCmd.contains("AX_TRANSPARENCY_INDICATOR"))
     }
+
+    // MARK: - Popover Visibility Migration
+
+    func testLegacySavedVisibilityListGainsNewItems() throws {
+        // Saved before knownItems existed, with a customised list that omits the newer toggle.
+        let legacyJSON = """
+        { "visibleItems": ["darkMode", "lockScreen"] }
+        """
+        let decoded = try JSONDecoder().decode(QuickSystemTogglesConfiguration.self, from: Data(legacyJSON.utf8))
+        XCTAssertEqual(decoded.visibleItems, [.darkMode, .hideProtectionOverrideIndicator, .lockScreen])
+        XCTAssertEqual(decoded.knownItems, QuickSystemToggleItem.allCases)
+    }
+
+    func testHiddenItemStaysHiddenOnceKnown() throws {
+        var config = QuickSystemTogglesConfiguration()
+        config.setItemVisible(.hideProtectionOverrideIndicator, visible: false)
+        let roundTripped = try JSONDecoder().decode(
+            QuickSystemTogglesConfiguration.self,
+            from: JSONEncoder().encode(config)
+        )
+        XCTAssertFalse(roundTripped.visibleItems.contains(.hideProtectionOverrideIndicator))
+    }
+
+    func testMergingNewItemsKeepsAllCasesOrder() {
+        let merged = QuickSystemTogglesConfiguration.mergingNewItems(
+            into: [.lockScreen, .holdCmdQ],
+            known: [.holdCmdQ, .lockScreen, .darkMode]
+        )
+        XCTAssertEqual(
+            merged,
+            [.holdCmdQ, .hideDesktopIcons, .showHiddenFiles, .hideProtectionOverrideIndicator, .sleepDisplay, .lockScreen]
+        )
+        XCTAssertEqual(
+            QuickSystemTogglesConfiguration.mergingNewItems(into: [.darkMode], known: QuickSystemToggleItem.allCases),
+            [.darkMode]
+        )
+    }
+
+    // MARK: - Protection Indicator Preferences
+
+    func testDisplayInUseStateClientIDs() throws {
+        let state: [String: Any] = [
+            "clients": [
+                ["client": ["identityKey": "bundle:com.orvoss.dieuthyno", "displayName": "dieuthyno"]],
+                ["client": ["identityKey": "path:/usr/local/bin/tool"]],
+                ["client": ["identityKey": "bundle:com.orvoss.dieuthyno"]],
+                ["client": ["displayName": "No identity"]],
+            ]
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: state, format: .binary, options: 0)
+        XCTAssertEqual(
+            ProtectionIndicatorPreferences.clientIDs(fromDisplayInUseState: data),
+            ["com.orvoss.dieuthyno", "/usr/local/bin/tool"]
+        )
+        XCTAssertEqual(ProtectionIndicatorPreferences.clientIDs(fromDisplayInUseState: nil), [])
+        XCTAssertEqual(ProtectionIndicatorPreferences.clientIDs(fromDisplayInUseState: Data("junk".utf8)), [])
+    }
+
+    func testHiddenClientsReadAndUpdate() {
+        XCTAssertNil(ProtectionIndicatorPreferences.hiddenClients(in: nil))
+        XCTAssertEqual(ProtectionIndicatorPreferences.hiddenClients(in: [:]), [])
+        XCTAssertNil(ProtectionIndicatorPreferences.hiddenClients(in: [ProtectionIndicatorPreferences.hiddenClientsKey: 3]))
+        XCTAssertEqual(
+            ProtectionIndicatorPreferences.hiddenClients(in: [ProtectionIndicatorPreferences.hiddenClientsKey: ["a"]]),
+            ["a"]
+        )
+
+        XCTAssertEqual(
+            ProtectionIndicatorPreferences.updatedHiddenClients(["a", "b", "a"], ids: ["b", "c"], hidden: true),
+            ["a", "b", "c"]
+        )
+        XCTAssertEqual(
+            ProtectionIndicatorPreferences.updatedHiddenClients(["a", "b", "c"], ids: ["b"], hidden: false),
+            ["a", "c"]
+        )
+    }
+
+    func testTrackedApplicationsUpdateAndRestore() throws {
+        let agent = ProtectionIndicatorPreferences.agentBundleID
+        let otherKey: [String: Any] = ["bundle": ["_0": "com.example.other"]]
+        let agentKey: [String: Any] = ["bundle": ["_0": agent]]
+        let original: [Any] = [
+            otherKey, ["isAllowed": true],
+            agentKey, ["isAllowed": true, "location": agentKey, "extra": 7],
+        ]
+
+        let data = try XCTUnwrap(ProtectionIndicatorPreferences.encodeTrackedApplications(original))
+        let decoded = try XCTUnwrap(ProtectionIndicatorPreferences.decodeTrackedApplications(data))
+        XCTAssertEqual(decoded.count, 4)
+        XCTAssertEqual(ProtectionIndicatorPreferences.trackedEntryIndex(decoded, bundleID: agent), 2)
+        XCTAssertEqual(ProtectionIndicatorPreferences.trackedIsAllowed(decoded, bundleID: agent), true)
+
+        // Disallowing keeps unknown fields and leaves other apps alone.
+        let disallowed = try XCTUnwrap(
+            ProtectionIndicatorPreferences.settingTrackedAllowed(decoded, bundleID: agent, allowed: false)
+        )
+        XCTAssertEqual(ProtectionIndicatorPreferences.trackedIsAllowed(disallowed, bundleID: agent), false)
+        XCTAssertEqual(ProtectionIndicatorPreferences.trackedIsAllowed(disallowed, bundleID: "com.example.other"), true)
+        XCTAssertEqual((disallowed[3] as? [String: Any])?["extra"] as? Int, 7)
+
+        // Restoring the backed-up pair puts the original value back.
+        let pair = ProtectionIndicatorPreferences.trackedEntryPair(decoded, bundleID: agent)
+        let restored = try XCTUnwrap(
+            ProtectionIndicatorPreferences.restoringTrackedEntry(disallowed, bundleID: agent, pair: pair)
+        )
+        XCTAssertEqual(ProtectionIndicatorPreferences.trackedIsAllowed(restored, bundleID: agent), true)
+        XCTAssertEqual(restored.count, 4)
+
+        // No entry: one is added at the front, and restoring an empty backup removes it.
+        let withoutAgent: [Any] = [otherKey, ["isAllowed": true]]
+        let added = try XCTUnwrap(
+            ProtectionIndicatorPreferences.settingTrackedAllowed(withoutAgent, bundleID: agent, allowed: false)
+        )
+        XCTAssertEqual(ProtectionIndicatorPreferences.trackedEntryIndex(added, bundleID: agent), 0)
+        XCTAssertEqual(ProtectionIndicatorPreferences.trackedIsAllowed(added, bundleID: agent), false)
+        let emptyPair = ProtectionIndicatorPreferences.trackedEntryPair(withoutAgent, bundleID: agent)
+        XCTAssertTrue(emptyPair.isEmpty)
+        let removed = try XCTUnwrap(
+            ProtectionIndicatorPreferences.restoringTrackedEntry(added, bundleID: agent, pair: emptyPair)
+        )
+        XCTAssertEqual(removed.count, 2)
+        XCTAssertNil(ProtectionIndicatorPreferences.trackedEntryIndex(removed, bundleID: agent))
+
+        // Odd-length arrays are rejected as an unknown format.
+        let odd = try XCTUnwrap(ProtectionIndicatorPreferences.encodeTrackedApplications([otherKey]))
+        XCTAssertNil(ProtectionIndicatorPreferences.decodeTrackedApplications(odd))
+    }
 }
