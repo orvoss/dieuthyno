@@ -503,7 +503,7 @@ public struct DeskflowSettingsView: View {
     private var headerTint: Color {
         switch utility.healthState {
         case .active:
-            return utility.isSharingActive ? .green : .accentColor
+            return utility.isSharingActive ? .green : utility.descriptor.category.tint
         case .needsPermission, .error:
             return .orange
         case .disabled:

@@ -194,7 +194,7 @@ public struct FileShelfPopoverView: View {
     private var iconTint: Color {
         switch utility.healthState {
         case .active:
-            return .blue
+            return utility.descriptor.category.tint
         case .needsPermission, .error:
             return .orange
         case .disabled:

@@ -604,6 +604,65 @@ public final class StatusBarController: NSObject {
         }
     }
 
+    /// Opens the hub ready for typing, or closes it when already open.
+    public func togglePanelFromShortcut() {
+        if isPanelVisible {
+            dismissPanel()
+            return
+        }
+        showPanel(autoSelectAttentionUtility: false)
+        // Wait for the panel to be on screen and key before moving focus into the search field.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isPanelVisible else { return }
+            self.hubSession.requestSearchFocus()
+        }
+    }
+
+    /// Arrow keys move the hub highlight; Return opens it (Option-Return does the alternate action).
+    /// Returns `false` for keys the search field or system should handle.
+    private func handleHubNavigationKey(
+        keyCode: UInt16,
+        modifiers: NSEvent.ModifierFlags,
+        isComposingText: Bool
+    ) -> Bool {
+        guard registry.selectedUtilityID == nil,
+              !isComposingText,
+              modifiers.isDisjoint(with: [.command, .control, .shift])
+        else { return false }
+
+        let content = HubContent(registry: registry, preferences: preferences, session: hubSession)
+        let optionPressed = modifiers.contains(.option)
+
+        if keyCode == 36 || keyCode == 76 { // Return, keypad Enter
+            guard let id = hubSession.highlightedUtilityID, content.visibleIDs.contains(id) else {
+                return false
+            }
+            hubSession.requestActivation(optionPressed: optionPressed)
+            return true
+        }
+
+        guard !optionPressed else { return false }
+        let direction: HubNavigationDirection
+        switch keyCode {
+        case 123: direction = .left
+        case 124: direction = .right
+        case 125: direction = .down
+        case 126: direction = .up
+        default: return false
+        }
+        // While searching, results are a single column and left/right move the text cursor.
+        if content.isSearching, direction == .left || direction == .right {
+            return false
+        }
+        hubSession.highlightedUtilityID = HubGridNavigator.next(
+            from: hubSession.highlightedUtilityID,
+            direction: direction,
+            sections: content.navigationSections,
+            columns: content.isSearching ? 1 : HubContent.columnCount
+        )
+        return true
+    }
+
     private func dismissMainHubPanelOnly() {
         panel?.orderOut(nil)
         hubSession.resetTransientState()
@@ -991,6 +1050,10 @@ public final class StatusBarController: NSObject {
             let keyCode = event.keyCode
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let character = event.charactersIgnoringModifiers?.lowercased()
+            // Input methods need arrows and Return while composing text in the search field.
+            let isComposingText = MainActor.assumeIsolated {
+                (eventWindow.firstResponder as? NSTextView)?.hasMarkedText() ?? false
+            }
 
             // Return only a Bool from the main-actor hop so the non-Sendable NSEvent never crosses it.
             let handled: Bool = MainActor.assumeIsolated {
@@ -1026,6 +1089,14 @@ public final class StatusBarController: NSObject {
                    character == "f" {
                     self.hubSession.requestSearchFocus()
                     return true
+                }
+
+                if isHubWindow {
+                    return self.handleHubNavigationKey(
+                        keyCode: keyCode,
+                        modifiers: modifiers,
+                        isComposingText: isComposingText
+                    )
                 }
 
                 return false

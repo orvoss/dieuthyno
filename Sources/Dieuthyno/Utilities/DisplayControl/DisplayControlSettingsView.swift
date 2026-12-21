@@ -26,7 +26,7 @@ public struct DisplayControlSettingsView: View {
             title: utility.descriptor.name,
             subtitle: utility.statusLine,
             symbolName: utility.descriptor.symbolName,
-            tint: utility.isEnabled ? .accentColor : .secondary,
+            tint: utility.isEnabled ? utility.descriptor.category.tint : .secondary,
             isEnabled: $utility.isEnabled
         ) {
             ForEach(utility.externalDisplays) { display in

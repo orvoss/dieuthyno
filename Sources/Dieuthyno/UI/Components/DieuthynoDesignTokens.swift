@@ -1,15 +1,31 @@
+import DieuthynoCore
 import SwiftUI
 
 /// Shared layout and corner-radius tokens across all dieuthyno popovers, tiles, and panels.
 public enum DieuthynoMetrics {
-    public static let popoverWidth: CGFloat = 320
-    public static let widePopoverWidth: CGFloat = 340
+    /// Shared by the hub and every utility popover so the panel never changes width while navigating.
+    public static let popoverWidth: CGFloat = 340
     public static let popoverPadding: CGFloat = 14
     public static let popoverSectionSpacing: CGFloat = 12
 
     public static let innerCornerRadius: CGFloat = 8
     public static let tileCornerRadius: CGFloat = 10
     public static let panelCornerRadius: CGFloat = 14
+}
+
+public extension UtilityCategory {
+    /// Colour identifying the category on active tiles, popovers and settings headers.
+    /// Orange and red are left out because they signal warnings and errors.
+    var tint: Color {
+        switch self {
+        case .inputAndPointer: return .purple
+        case .windowsAndDisplay: return .blue
+        case .powerAndHardware: return .green
+        case .productivityAndFiles: return .pink
+        case .networkAndDevices: return .teal
+        case .notch: return .indigo
+        }
+    }
 }
 
 /// Shared surface fills and strokes for cohesive macOS translucent UI styling.

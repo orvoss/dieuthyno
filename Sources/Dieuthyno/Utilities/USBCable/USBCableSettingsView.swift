@@ -137,7 +137,7 @@ public struct USBCableSettingsView: View {
         case .error:
             return .red
         case .active:
-            return (utility.latestSnapshot?.primaryLivePowerWatts ?? 0) >= 0.5 ? .green : .accentColor
+            return (utility.latestSnapshot?.primaryLivePowerWatts ?? 0) >= 0.5 ? .green : utility.descriptor.category.tint
         }
     }
 }

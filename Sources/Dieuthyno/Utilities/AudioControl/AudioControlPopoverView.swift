@@ -191,7 +191,7 @@ public struct AudioControlPopoverView: View {
         if utility.isMicMuted {
             return .red
         }
-        return .accentColor
+        return utility.descriptor.category.tint
     }
 }
 

@@ -177,7 +177,7 @@ public struct MenuBarHiderPopoverView: View {
     // MARK: - Styling Helpers
 
     private var iconTint: Color {
-        utility.isEnabled ? .accentColor : .secondary
+        utility.isEnabled ? utility.descriptor.category.tint : .secondary
     }
 
     private var stateTint: Color {

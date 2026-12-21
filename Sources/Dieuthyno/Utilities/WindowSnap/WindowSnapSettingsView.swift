@@ -31,7 +31,7 @@ public struct WindowSnapSettingsView: View {
             title: utility.descriptor.name,
             subtitle: utility.statusLine,
             symbolName: utility.descriptor.symbolName,
-            tint: .accentColor,
+            tint: utility.descriptor.category.tint,
             isEnabled: $utility.isEnabled
         ) {
             AccessibilityPermissionRow(

@@ -416,7 +416,7 @@ public struct DeskflowPopoverView: View {
     private var iconTint: Color {
         switch utility.healthState {
         case .active:
-            return utility.isSharingActive ? .green : .accentColor
+            return utility.isSharingActive ? .green : utility.descriptor.category.tint
         case .needsPermission, .error:
             return .orange
         case .disabled:

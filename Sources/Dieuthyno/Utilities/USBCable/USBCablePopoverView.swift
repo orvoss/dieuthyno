@@ -25,7 +25,7 @@ public struct USBCablePopoverView: View {
             symbolName: utility.menuBarSymbolName,
             tint: iconTint,
             isEnabled: $utility.isEnabled,
-            width: DieuthynoMetrics.widePopoverWidth,
+            width: DieuthynoMetrics.popoverWidth,
             spacing: 11,
             openSettings: openSettings,
             headerAccessory: {
@@ -791,7 +791,7 @@ public struct USBCablePopoverView: View {
         if let snapshot = utility.latestSnapshot, snapshot.activeChargingPort != nil || (snapshot.primaryLivePowerWatts ?? 0) >= 0.5 {
             return .green
         }
-        return .accentColor
+        return utility.descriptor.category.tint
     }
 
     private var footerSamplingStatus: String {

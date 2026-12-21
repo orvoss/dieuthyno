@@ -188,7 +188,7 @@ public struct WindowSwitcherPopoverView: View {
     private var iconTint: Color {
         switch utility.healthState {
         case .active:
-            return .accentColor
+            return utility.descriptor.category.tint
         case .disabled:
             return .secondary
         case .needsPermission, .error:

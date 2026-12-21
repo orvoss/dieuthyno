@@ -5,6 +5,7 @@ import SwiftUI
 public struct UtilityIconTileView: View {
     let utility: any DieuthynoUtility
     let isSelected: Bool
+    var isHighlighted: Bool = false
     let clickBehavior: UtilityTileClickBehavior
     let isPinned: Bool
     var isFavorite: Bool = false
@@ -22,6 +23,10 @@ public struct UtilityIconTileView: View {
 
     private var isActive: Bool {
         utility.healthState.isHealthyActive
+    }
+
+    private var categoryTint: Color {
+        utility.descriptor.category.tint
     }
 
     private var needsAttention: Bool {
@@ -94,7 +99,7 @@ public struct UtilityIconTileView: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: DieuthynoMetrics.tileCornerRadius, style: .continuous)
-                    .strokeBorder(tileBorder, lineWidth: isSelected ? 1.25 : 0.5)
+                    .strokeBorder(tileBorder, lineWidth: isHighlighted ? 1.5 : (isSelected ? 1.25 : 0.5))
             )
             .contentShape(RoundedRectangle(cornerRadius: DieuthynoMetrics.tileCornerRadius, style: .continuous))
             .animation(.easeOut(duration: 0.12), value: isHovering)
@@ -104,6 +109,7 @@ public struct UtilityIconTileView: View {
             isHovering = hovering
         }
         .help(tooltipText)
+        .accessibilityValue(utility.healthState.statusLabel)
         .contextMenu {
             Button(utility.isEnabled ? "Turn Off" : "Turn On") {
                 onToggleEnabled()
@@ -153,7 +159,7 @@ public struct UtilityIconTileView: View {
     private var badgeBackground: Color {
         switch utility.healthState {
         case .active:
-            return Color.accentColor.opacity(isHovering ? 0.22 : 0.15)
+            return categoryTint.opacity(isHovering ? 0.24 : 0.17)
         case .needsPermission, .error:
             return Color.orange.opacity(isHovering ? 0.24 : 0.17)
         case .disabled:
@@ -164,7 +170,7 @@ public struct UtilityIconTileView: View {
     private var badgeForeground: Color {
         switch utility.healthState {
         case .active:
-            return Color.accentColor
+            return categoryTint
         case .needsPermission, .error:
             return Color.orange
         case .disabled:
@@ -175,7 +181,7 @@ public struct UtilityIconTileView: View {
     private var badgeBorder: Color {
         switch utility.healthState {
         case .active:
-            return Color.accentColor.opacity(isHovering ? 0.36 : 0.22)
+            return categoryTint.opacity(isHovering ? 0.38 : 0.24)
         case .needsPermission, .error:
             return Color.orange.opacity(0.38)
         case .disabled:
@@ -194,13 +200,16 @@ public struct UtilityIconTileView: View {
         if isSelected {
             return Color.accentColor.opacity(0.12)
         }
-        if isHovering {
+        if isHovering || isHighlighted {
             return Color.primary.opacity(0.065)
         }
         return Color.clear
     }
 
     private var tileBorder: Color {
+        if isHighlighted {
+            return Color.accentColor.opacity(0.8)
+        }
         if isSelected {
             return Color.accentColor.opacity(0.6)
         }
