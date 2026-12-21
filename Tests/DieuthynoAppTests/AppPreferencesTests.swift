@@ -503,7 +503,7 @@ final class AppPreferencesTests: XCTestCase {
             prefs.toggleUtilityFavoriteInHub("starred")
             let session = HubPanelSessionState()
 
-            func sections() -> [[String]] {
+            @MainActor func sections() -> [[String]] {
                 HubContent(registry: registry, preferences: prefs, session: session).navigationSections
             }
 
