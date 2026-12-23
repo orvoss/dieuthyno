@@ -13,6 +13,9 @@ public struct KeepAwakeSettingsView: View {
         Form {
             headerSection
             sessionSection
+            if utility.isPortableMac {
+                closedLidSection
+            }
             smartTriggersSection
             if utility.configuration.autoActivateForApps {
                 triggerAppsSection
@@ -21,6 +24,9 @@ public struct KeepAwakeSettingsView: View {
             shortcutSection
         }
         .formStyle(.grouped)
+        .onAppear {
+            utility.refreshPermissions()
+        }
     }
 
     // MARK: - Header
@@ -64,6 +70,63 @@ public struct KeepAwakeSettingsView: View {
                 in: KeepAwakeConfiguration.minCustomMinutes...KeepAwakeConfiguration.maxCustomMinutes,
                 step: 5
             )
+
+            Toggle("Start a Session When dieuthyno Launches", isOn: $utility.configuration.startSessionAtLaunch)
+        }
+    }
+
+    // MARK: - Closed Lid
+
+    private var closedLidSection: some View {
+        Section("Closed Lid") {
+            Toggle("Keep Running With Lid Closed", isOn: Binding(
+                get: { utility.configuration.keepAwakeWithLidClosed },
+                set: { utility.setKeepAwakeWithLidClosed($0) }
+            ))
+            .disabled(utility.lidSleep.isAuthorizing)
+
+            Text("Stops the Mac sleeping when you close the lid during a Keep Awake session. Asks for an administrator password once. Normal lid sleep returns when the session ends or dieuthyno quits.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if let text = utility.closedLidStatusText {
+                Text(text)
+                    .font(.caption)
+                    .foregroundStyle(utility.lidSleep.errorMessage == nil ? Color.secondary : Color.orange)
+            }
+
+            if utility.configuration.keepAwakeWithLidClosed {
+                if !utility.lidSleep.isAuthorized {
+                    Button("Approve Closed-Lid Mode…") {
+                        utility.setKeepAwakeWithLidClosed(true)
+                    }
+                    .disabled(utility.lidSleep.isAuthorizing)
+                }
+
+                Toggle("Only on Power Adapter", isOn: $utility.configuration.lidClosedOnlyOnPowerAdapter)
+                Toggle("Allow Sleep if the Mac Gets Hot", isOn: $utility.configuration.lidClosedPauseWhenHot)
+            }
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Password After Display Turns Off")
+                    Text("macOS may still lock the screen when the lid closes. Apps keep running while locked. Change the delay in Lock Screen settings.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Open Settings…") {
+                    utility.openLockScreenSettings()
+                }
+                .controlSize(.small)
+            }
+
+            if utility.lidSleep.isAuthorized {
+                Button("Remove Administrator Approval…") {
+                    utility.removeLidAuthorization()
+                }
+                .disabled(utility.lidSleep.isAuthorizing)
+            }
         }
     }
 
@@ -113,6 +176,10 @@ public struct KeepAwakeSettingsView: View {
                     step: 5,
                     subtitle: "Releases the sleep assertion while running on battery at or below this level."
                 )
+            }
+
+            if utility.isPortableMac {
+                Toggle("Keep Awake While on Power Adapter", isOn: $utility.configuration.autoActivateOnPowerAdapter)
             }
 
             Toggle("Keep Awake While Selected Apps Are Running", isOn: $utility.configuration.autoActivateForApps)

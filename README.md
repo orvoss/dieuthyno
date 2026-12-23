@@ -50,7 +50,8 @@ Prevents macOS display and/or system sleep using native IOKit power assertions (
 
 - **One-click & timed sessions:** Keep awake indefinitely or for quick presets (`15m`, `30m`, `1h`, `3h`, or custom duration) with a live remaining countdown and `+15m` / `+1h` extensions.
 - **Display vs. System sleep:** Keep both display and system awake, or allow the display to sleep while background tasks keep running.
-- **Smart triggers:** Auto-pause when MacBook battery drops below a configurable threshold, or stay awake automatically while selected apps are running.
+- **Closed-lid mode:** Keep a MacBook running with the lid closed during a session, optionally only on the power adapter, with automatic release if the Mac gets hot. Needs one administrator approval for a sudoers rule limited to `pmset -a disablesleep 0` and `1`; normal lid sleep is restored when the session ends or `dieuthyno` quits.
+- **Smart triggers:** Auto-pause when MacBook battery drops below a configurable threshold, or stay awake automatically while selected apps are running or the power adapter is connected. Optionally start a session at launch.
 - **Menu bar readout:** Shows active status or remaining timer when pinned to the menu bar.
 
 ### Window Snap

@@ -4,6 +4,7 @@ import Foundation
 public enum KeepAwakeTrigger: Equatable, Sendable {
     case manual
     case appRunning(bundleID: String)
+    case powerAdapter
 }
 
 /// High-level evaluated state of Keep Awake at a given point in time.
@@ -59,6 +60,8 @@ public struct KeepAwakeStateMachine: Equatable, Sendable {
     public private(set) var manualSession: ManualSession = .inactive
     /// Bundle IDs whose auto-trigger was explicitly dismissed by the user until they relaunch.
     public private(set) var suppressedTriggerApps: Set<String> = []
+    /// Set when the user stops a session on power, until the adapter is disconnected.
+    public private(set) var isPowerTriggerSuppressed: Bool = false
     /// Tracks whether the state machine is currently paused due to low battery to apply resume hysteresis.
     public private(set) var isLowBatteryPaused: Bool = false
 
@@ -68,6 +71,7 @@ public struct KeepAwakeStateMachine: Equatable, Sendable {
         switch preset {
         case .indefinite:
             suppressedTriggerApps.removeAll()
+            isPowerTriggerSuppressed = false
             manualSession = .indefinite
         case .minutes(let minutes):
             // Preserve suppressed trigger apps across manual timed sessions so dismissed apps
@@ -80,6 +84,8 @@ public struct KeepAwakeStateMachine: Equatable, Sendable {
     public mutating func stop(runningAppBundleIDs: Set<String>, config: KeepAwakeConfiguration) {
         manualSession = .inactive
         isLowBatteryPaused = false
+        // `evaluate` clears this straight away if the adapter is not connected.
+        isPowerTriggerSuppressed = config.autoActivateOnPowerAdapter
         if config.autoActivateForApps {
             let normalizedRunning = Set(runningAppBundleIDs.map { $0.lowercased() })
             for triggerID in config.triggerAppBundleIdentifiers {
@@ -115,6 +121,11 @@ public struct KeepAwakeStateMachine: Equatable, Sendable {
 
         // Clear suppression for any trigger app that has terminated so relaunching it re-triggers.
         suppressedTriggerApps = suppressedTriggerApps.intersection(normalizedRunning)
+
+        let isOnPowerAdapter = battery.hasBattery && battery.isPluggedIn
+        if !isOnPowerAdapter || !config.autoActivateOnPowerAdapter {
+            isPowerTriggerSuppressed = false
+        }
 
         // Expire any elapsed manual timed session.
         if case .timed(let expiresAt) = manualSession, now >= expiresAt {
@@ -184,6 +195,9 @@ public struct KeepAwakeStateMachine: Equatable, Sendable {
         }
 
         isLowBatteryPaused = false
+        if config.autoActivateOnPowerAdapter && isOnPowerAdapter && !isPowerTriggerSuppressed {
+            return .activeIndefinite(trigger: .powerAdapter)
+        }
         return .inactive
     }
 

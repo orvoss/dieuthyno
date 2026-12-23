@@ -13,6 +13,11 @@ final class KeepAwakeTests: XCTestCase {
             lowBatteryThresholdPercent: 2,
             autoActivateForApps: true,
             triggerAppBundleIdentifiers: [" com.apple.FinalCut ", "COM.APPLE.FINALCUT", ""],
+            autoActivateOnPowerAdapter: true,
+            startSessionAtLaunch: true,
+            keepAwakeWithLidClosed: true,
+            lidClosedOnlyOnPowerAdapter: true,
+            lidClosedPauseWhenHot: false,
             showStatusInMenuBarWhenPinned: false,
             toggleShortcut: GlobalHotkey(keyCode: 0, modifiers: [.control, .option])
         )
@@ -212,6 +217,75 @@ final class KeepAwakeTests: XCTestCase {
             sm.evaluate(now: start.addingTimeInterval(32 * 60), battery: battery, runningAppBundleIDs: ["com.example.render"], config: config),
             .activeIndefinite(trigger: .appRunning(bundleID: "com.example.render"))
         )
+    }
+
+    // MARK: - State Machine: Power Adapter Trigger
+
+    func testPowerAdapterTriggerStaysStoppedUntilReconnected() {
+        var sm = KeepAwakeStateMachine()
+        let config = KeepAwakeConfiguration(autoActivateOnPowerAdapter: true)
+        let now = Date(timeIntervalSince1970: 1_000)
+        let plugged = BatterySnapshot(hasBattery: true, levelPercent: 80, isPluggedIn: true)
+        let unplugged = BatterySnapshot(hasBattery: true, levelPercent: 80, isPluggedIn: false)
+
+        func status(_ battery: BatterySnapshot) -> KeepAwakeStatus {
+            sm.evaluate(now: now, battery: battery, runningAppBundleIDs: [], config: config)
+        }
+
+        XCTAssertEqual(status(unplugged), .inactive)
+        XCTAssertEqual(status(plugged), .activeIndefinite(trigger: .powerAdapter))
+        sm.stop(runningAppBundleIDs: [], config: config)
+        XCTAssertEqual(status(plugged), .inactive)
+        XCTAssertEqual(status(unplugged), .inactive)
+        XCTAssertEqual(status(plugged), .activeIndefinite(trigger: .powerAdapter))
+        XCTAssertEqual(status(.noBattery), .inactive)
+    }
+
+    // MARK: - Closed Lid
+
+    func testClosedLidPolicy() {
+        let plugged = BatterySnapshot(hasBattery: true, levelPercent: 80, isPluggedIn: true)
+        let unplugged = BatterySnapshot(hasBattery: true, levelPercent: 80, isPluggedIn: false)
+        let active = KeepAwakeStatus.activeIndefinite(trigger: .manual)
+        var config = KeepAwakeConfiguration()
+
+        func state(
+            _ status: KeepAwakeStatus,
+            _ battery: BatterySnapshot,
+            hot: Bool = false
+        ) -> KeepAwakeClosedLidState {
+            .evaluate(status: status, battery: battery, isThermallyConstrained: hot, config: config)
+        }
+
+        XCTAssertEqual(state(active, plugged), .off)
+
+        config.keepAwakeWithLidClosed = true
+        XCTAssertEqual(state(active, unplugged), .active)
+        XCTAssertEqual(state(.inactive, plugged), .idle)
+        XCTAssertEqual(
+            state(.pausedLowBattery(batteryPercent: 10, thresholdPercent: 20, wasAppTriggered: false), unplugged),
+            .idle
+        )
+        XCTAssertEqual(state(active, .noBattery), .off)
+        XCTAssertEqual(state(active, plugged, hot: true), .pausedHot)
+
+        config.lidClosedPauseWhenHot = false
+        XCTAssertEqual(state(active, plugged, hot: true), .active)
+
+        config.lidClosedOnlyOnPowerAdapter = true
+        XCTAssertEqual(state(active, unplugged), .waitingForPower)
+        XCTAssertEqual(state(active, plugged), .active)
+    }
+
+    func testConfigurationSavedBeforeNewOptionsDecodesWithDefaults() throws {
+        let old = Data(#"{"sleepMode":"preventSystemSleep","customDurationMinutes":60}"#.utf8)
+        let decoded = try JSONDecoder().decode(KeepAwakeConfiguration.self, from: old)
+        XCTAssertEqual(
+            decoded,
+            KeepAwakeConfiguration(sleepMode: .preventSystemSleep, customDurationMinutes: 60)
+        )
+        XCTAssertFalse(decoded.keepAwakeWithLidClosed)
+        XCTAssertTrue(decoded.lidClosedPauseWhenHot)
     }
 
     // MARK: - Formatting

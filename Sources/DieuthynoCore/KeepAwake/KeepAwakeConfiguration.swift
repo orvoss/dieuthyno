@@ -112,6 +112,16 @@ public struct KeepAwakeConfiguration: Equatable, Codable, Sendable {
     }
     public var autoActivateForApps: Bool
     public var triggerAppBundleIdentifiers: [String]
+    /// Starts a session automatically while the MacBook is connected to power.
+    public var autoActivateOnPowerAdapter: Bool
+    /// Starts a session with the default duration whenever dieuthyno launches.
+    public var startSessionAtLaunch: Bool
+    /// Keeps the Mac running with its lid closed during a session (needs administrator approval once).
+    public var keepAwakeWithLidClosed: Bool
+    /// Limits closed-lid mode to when the power adapter is connected.
+    public var lidClosedOnlyOnPowerAdapter: Bool
+    /// Restores normal lid sleep while macOS reports serious or critical thermal pressure.
+    public var lidClosedPauseWhenHot: Bool
     public var showStatusInMenuBarWhenPinned: Bool
     public var toggleShortcut: GlobalHotkey?
 
@@ -123,6 +133,11 @@ public struct KeepAwakeConfiguration: Equatable, Codable, Sendable {
         lowBatteryThresholdPercent: Int = 20,
         autoActivateForApps: Bool = false,
         triggerAppBundleIdentifiers: [String] = [],
+        autoActivateOnPowerAdapter: Bool = false,
+        startSessionAtLaunch: Bool = false,
+        keepAwakeWithLidClosed: Bool = false,
+        lidClosedOnlyOnPowerAdapter: Bool = false,
+        lidClosedPauseWhenHot: Bool = true,
         showStatusInMenuBarWhenPinned: Bool = true,
         toggleShortcut: GlobalHotkey? = nil
     ) {
@@ -133,6 +148,11 @@ public struct KeepAwakeConfiguration: Equatable, Codable, Sendable {
         self.lowBatteryThresholdPercent = Self.clampBatteryThreshold(lowBatteryThresholdPercent)
         self.autoActivateForApps = autoActivateForApps
         self.triggerAppBundleIdentifiers = Self.normalizeBundleIdentifiers(triggerAppBundleIdentifiers)
+        self.autoActivateOnPowerAdapter = autoActivateOnPowerAdapter
+        self.startSessionAtLaunch = startSessionAtLaunch
+        self.keepAwakeWithLidClosed = keepAwakeWithLidClosed
+        self.lidClosedOnlyOnPowerAdapter = lidClosedOnlyOnPowerAdapter
+        self.lidClosedPauseWhenHot = lidClosedPauseWhenHot
         self.showStatusInMenuBarWhenPinned = showStatusInMenuBarWhenPinned
         self.toggleShortcut = toggleShortcut
     }
@@ -186,6 +206,11 @@ public struct KeepAwakeConfiguration: Equatable, Codable, Sendable {
         self.autoActivateForApps = try container.decodeIfPresent(Bool.self, forKey: .autoActivateForApps) ?? false
         let rawApps = try container.decodeIfPresent([String].self, forKey: .triggerAppBundleIdentifiers) ?? []
         self.triggerAppBundleIdentifiers = Self.normalizeBundleIdentifiers(rawApps)
+        self.autoActivateOnPowerAdapter = try container.decodeIfPresent(Bool.self, forKey: .autoActivateOnPowerAdapter) ?? false
+        self.startSessionAtLaunch = try container.decodeIfPresent(Bool.self, forKey: .startSessionAtLaunch) ?? false
+        self.keepAwakeWithLidClosed = try container.decodeIfPresent(Bool.self, forKey: .keepAwakeWithLidClosed) ?? false
+        self.lidClosedOnlyOnPowerAdapter = try container.decodeIfPresent(Bool.self, forKey: .lidClosedOnlyOnPowerAdapter) ?? false
+        self.lidClosedPauseWhenHot = try container.decodeIfPresent(Bool.self, forKey: .lidClosedPauseWhenHot) ?? true
         self.showStatusInMenuBarWhenPinned = try container.decodeIfPresent(Bool.self, forKey: .showStatusInMenuBarWhenPinned) ?? true
         self.toggleShortcut = try container.decodeIfPresent(GlobalHotkey.self, forKey: .toggleShortcut)
     }

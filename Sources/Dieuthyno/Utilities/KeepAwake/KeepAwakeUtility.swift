@@ -38,6 +38,10 @@ public final class KeepAwakeUtility: DieuthynoUtility {
     public private(set) var batterySnapshot: BatterySnapshot = .noBattery
     public private(set) var assertionFailed: Bool = false
     public private(set) var hotkeyRegistrationFailed: Bool = false
+    public private(set) var closedLidState: KeepAwakeClosedLidState = .off
+    public let lidSleep: LidSleepController
+    /// Closed-lid and power-adapter options only apply to Macs with a battery.
+    public let isPortableMac = BatteryPowerMonitor.readCurrentSnapshot().hasBattery
 
     private enum StatusCase: Equatable {
         case inactive
@@ -98,6 +102,8 @@ public final class KeepAwakeUtility: DieuthynoUtility {
     @ObservationIgnored
     private nonisolated(unsafe) var workspaceObservers: [NSObjectProtocol] = []
     @ObservationIgnored
+    private nonisolated(unsafe) var thermalObserver: NSObjectProtocol?
+    @ObservationIgnored
     private nonisolated(unsafe) var countdownTask: Task<Void, Never>?
 
     public var isEnabled: Bool {
@@ -114,6 +120,9 @@ public final class KeepAwakeUtility: DieuthynoUtility {
     public var healthState: UtilityHealthState {
         if assertionFailed {
             return .error("Could not create sleep assertion")
+        }
+        if let message = closedLidErrorMessage {
+            return .error(message)
         }
         return status.shouldHoldAssertion ? .active : .disabled
     }
@@ -143,11 +152,36 @@ public final class KeepAwakeUtility: DieuthynoUtility {
                 return "Awake indefinitely · \(configuration.sleepMode.displayName)"
             case .appRunning(let bundleID):
                 return "Awake for \(displayName(forBundleID: bundleID))"
+            case .powerAdapter:
+                return "Awake while on power"
             }
         case .activeTimed(_, let remaining):
             return "\(KeepAwakeStateMachine.formatCountdown(seconds: remaining)) remaining"
         case .pausedLowBattery(let percent, _, _):
             return "Paused · Battery at \(percent)%"
+        }
+    }
+
+    /// Set while closed-lid mode should be active but could not be applied.
+    public var closedLidErrorMessage: String? {
+        closedLidState == .active ? lidSleep.errorMessage : nil
+    }
+
+    public var closedLidStatusText: String? {
+        if let message = lidSleep.errorMessage {
+            return message
+        }
+        switch closedLidState {
+        case .off:
+            return nil
+        case .idle:
+            return "Applies while Keep Awake is on."
+        case .waitingForPower:
+            return "Waiting for the power adapter. Closing the lid will sleep the Mac."
+        case .pausedHot:
+            return "Paused because the Mac is hot. Closing the lid will sleep the Mac."
+        case .active:
+            return "You can close the lid and the Mac keeps running."
         }
     }
 
@@ -159,6 +193,11 @@ public final class KeepAwakeUtility: DieuthynoUtility {
         )
         self.configStore = configStore
         self.configuration = configStore.load(default: KeepAwakeConfiguration())
+        self.lidSleep = LidSleepController(defaults: defaults)
+
+        self.lidSleep.onChange = { [weak self] in
+            self?.notifyStateChangeIfNeeded()
+        }
 
         self.batteryMonitor.onSnapshotChanged = { [weak self] snapshot in
             Task { @MainActor [weak self] in
@@ -188,12 +227,18 @@ public final class KeepAwakeUtility: DieuthynoUtility {
         for observer in workspaceObservers {
             workspaceCenter.removeObserver(observer)
         }
+        if let thermalObserver {
+            NotificationCenter.default.removeObserver(thermalObserver)
+        }
     }
 
     public func start() {
         guard !isStarted else { return }
         isStarted = true
         reconcileHotkey()
+        if configuration.startSessionAtLaunch {
+            stateMachine.startManual(preset: configuration.defaultDuration, now: Date())
+        }
         reconcileObservers()
         evaluateAndApply(notify: true)
     }
@@ -204,7 +249,10 @@ public final class KeepAwakeUtility: DieuthynoUtility {
         removeWorkspaceObservers()
         stopBatteryMonitorIfNeeded()
         hotkeyManager.unregister()
+        removeThermalObserver()
         assertionManager.release()
+        lidSleep.restoreSynchronously()
+        closedLidState = .off
         stateMachine = KeepAwakeStateMachine()
         bundleDisplayNameCache.removeAll()
         status = .inactive
@@ -212,7 +260,37 @@ public final class KeepAwakeUtility: DieuthynoUtility {
         notifyStateChangeIfNeeded()
     }
 
-    public func refreshPermissions() {}
+    public func refreshPermissions() {
+        lidSleep.refreshAuthorization()
+    }
+
+    /// Turns closed-lid mode on or off, asking for administrator approval the first time.
+    public func setKeepAwakeWithLidClosed(_ enabled: Bool) {
+        guard enabled else {
+            configuration.keepAwakeWithLidClosed = false
+            return
+        }
+        Task {
+            guard await lidSleep.authorize() else { return }
+            if configuration.keepAwakeWithLidClosed {
+                evaluateAndApply(notify: true)
+            } else {
+                configuration.keepAwakeWithLidClosed = true
+            }
+        }
+    }
+
+    public func removeLidAuthorization() {
+        Task {
+            guard await lidSleep.removeAuthorization() else { return }
+            configuration.keepAwakeWithLidClosed = false
+        }
+    }
+
+    public func openLockScreenSettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.Lock-Screen-Settings.extension") else { return }
+        NSWorkspace.shared.open(url)
+    }
 
     /// Notifies the utility when it is pinned to or unpinned from the macOS menu bar so
     /// multi-hour countdowns can sleep straight until expiry when unpinned.
@@ -309,7 +387,10 @@ public final class KeepAwakeUtility: DieuthynoUtility {
     }
 
     private func evaluateAndApply(notify: Bool) {
-        if configuration.disableOnLowBattery && !isBatteryMonitorRunning {
+        let needsBatterySnapshot = configuration.disableOnLowBattery
+            || configuration.autoActivateOnPowerAdapter
+            || configuration.keepAwakeWithLidClosed
+        if needsBatterySnapshot && !isBatteryMonitorRunning {
             batterySnapshot = BatteryPowerMonitor.readCurrentSnapshot()
         }
 
@@ -327,6 +408,17 @@ public final class KeepAwakeUtility: DieuthynoUtility {
         } else {
             assertionManager.release()
             assertionFailed = false
+        }
+
+        let thermalState = ProcessInfo.processInfo.thermalState
+        closedLidState = KeepAwakeClosedLidState.evaluate(
+            status: newStatus,
+            battery: batterySnapshot,
+            isThermallyConstrained: thermalState == .serious || thermalState == .critical,
+            config: configuration
+        )
+        if isStarted {
+            lidSleep.setLidAwake(closedLidState == .active)
         }
 
         reconcileCountdownTask()
@@ -353,6 +445,12 @@ public final class KeepAwakeUtility: DieuthynoUtility {
         guard isStarted else { return }
         reconcileBatteryMonitor()
 
+        if configuration.keepAwakeWithLidClosed && configuration.lidClosedPauseWhenHot {
+            installThermalObserverIfNeeded()
+        } else {
+            removeThermalObserver()
+        }
+
         let needsWorkspaceWatch = configuration.autoActivateForApps && !configuration.triggerAppBundleIdentifiers.isEmpty
         if needsWorkspaceWatch {
             installWorkspaceObserversIfNeeded()
@@ -363,10 +461,16 @@ public final class KeepAwakeUtility: DieuthynoUtility {
 
     private func reconcileBatteryMonitor() {
         guard isStarted else { return }
-        let needsBatteryWatch = configuration.disableOnLowBattery && (
+        let needsLowBatteryWatch = configuration.disableOnLowBattery && (
             status.isSessionActive ||
             (configuration.autoActivateForApps && !configuration.triggerAppBundleIdentifiers.isEmpty)
         )
+        let needsLidPowerWatch = configuration.keepAwakeWithLidClosed
+            && configuration.lidClosedOnlyOnPowerAdapter
+            && status.isSessionActive
+        let needsBatteryWatch = needsLowBatteryWatch
+            || needsLidPowerWatch
+            || configuration.autoActivateOnPowerAdapter
 
         if needsBatteryWatch {
             if !isBatteryMonitorRunning {
@@ -382,6 +486,25 @@ public final class KeepAwakeUtility: DieuthynoUtility {
         guard isBatteryMonitorRunning else { return }
         isBatteryMonitorRunning = false
         batteryMonitor.stop()
+    }
+
+    private func installThermalObserverIfNeeded() {
+        guard thermalObserver == nil else { return }
+        thermalObserver = NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.evaluateAndApply(notify: true)
+            }
+        }
+    }
+
+    private func removeThermalObserver() {
+        guard let thermalObserver else { return }
+        NotificationCenter.default.removeObserver(thermalObserver)
+        self.thermalObserver = nil
     }
 
     private func installWorkspaceObserversIfNeeded() {

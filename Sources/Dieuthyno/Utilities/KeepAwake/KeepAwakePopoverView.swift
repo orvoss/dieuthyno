@@ -30,6 +30,10 @@ public struct KeepAwakePopoverView: View {
                 presetsSection
 
                 sleepModeSection
+
+                if utility.isPortableMac {
+                    closedLidSection
+                }
             },
             footerLeading: {
                 if let shortcut = utility.configuration.toggleShortcut {
@@ -117,7 +121,7 @@ public struct KeepAwakePopoverView: View {
         case .activeIndefinite(let trigger):
           DieuthynoCard(horizontalPadding: 10, verticalPadding: 10, cornerRadius: DieuthynoMetrics.tileCornerRadius, fill: Color.green.opacity(0.1)) {
             HStack(spacing: 8) {
-                Image(systemName: trigger == .manual ? "infinity" : "app.badge.checkmark")
+                Image(systemName: symbolName(for: trigger))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.green)
 
@@ -240,6 +244,41 @@ public struct KeepAwakePopoverView: View {
             .labelsHidden()
             .pickerStyle(.segmented)
             .controlSize(.small)
+        }
+    }
+
+    // MARK: - Closed Lid
+
+    private var closedLidSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(
+                get: { utility.configuration.keepAwakeWithLidClosed },
+                set: { utility.setKeepAwakeWithLidClosed($0) }
+            )) {
+                Text("Keep Running With Lid Closed")
+                    .font(.system(size: 11.5))
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .disabled(utility.lidSleep.isAuthorizing)
+
+            if let text = utility.closedLidStatusText {
+                Text(text)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(utility.lidSleep.errorMessage == nil ? Color.secondary : Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func symbolName(for trigger: KeepAwakeTrigger) -> String {
+        switch trigger {
+        case .manual:
+            return "infinity"
+        case .appRunning:
+            return "app.badge.checkmark"
+        case .powerAdapter:
+            return "powerplug"
         }
     }
 
