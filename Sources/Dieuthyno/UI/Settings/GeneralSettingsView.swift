@@ -58,6 +58,26 @@ public struct GeneralSettingsView: View {
             }
 
             Section("Menu Bar Hub") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Open Hub Shortcut")
+                        Text("Opens the hub with search ready. Use the arrow keys and Return to pick a utility.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    HotkeyRecorderControl(
+                        shortcut: $preferences.hubShortcut,
+                        excludingBindingID: "hotkey.hub.toggle"
+                    )
+                }
+
+                if preferences.hubShortcutRegistrationFailed {
+                    Text("That shortcut could not be registered because another app or macOS already uses it.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+
                 Picker("Menu Bar Icon", selection: $preferences.menuBarIcon) {
                     ForEach(MenuBarIconStyle.allCases) { style in
                         Label(style.title, systemImage: style.symbolName)

@@ -17,7 +17,7 @@ public struct SystemTelemetryPopoverView: View {
             symbolName: utility.descriptor.symbolName,
             tint: iconTint,
             isEnabled: $utility.isEnabled,
-            width: DieuthynoMetrics.widePopoverWidth,
+            width: DieuthynoMetrics.popoverWidth,
             spacing: 11,
             openSettings: openSettings,
             headerAccessory: {
@@ -341,7 +341,7 @@ public struct SystemTelemetryPopoverView: View {
     // MARK: - Helpers
 
     private var iconTint: Color {
-        utility.isEnabled ? .accentColor : .secondary
+        utility.isEnabled ? utility.descriptor.category.tint : .secondary
     }
 
     private var footerSamplingStatus: String {

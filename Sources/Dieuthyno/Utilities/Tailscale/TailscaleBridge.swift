@@ -71,6 +71,11 @@ final class TailscaleBridge: Sendable {
         return nil
     }
 
+    /// Whether a Tailscale app or CLI exists in a standard location. Never runs the CLI.
+    var isTailscaleInstalled: Bool {
+        resolveAppPath() != nil || resolveCLIPath(customPath: nil) != nil
+    }
+
     func resolveAppPath() -> String? {
         let fileManager = FileManager()
         for bundleID in Self.appBundleIdentifiers {

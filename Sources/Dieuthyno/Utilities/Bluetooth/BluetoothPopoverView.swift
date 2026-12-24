@@ -378,7 +378,7 @@ public struct BluetoothPopoverView: View {
         case .needsPermission, .error:
             return .orange
         case .active:
-            return utility.snapshot.isPoweredOn ? .blue : .secondary
+            return utility.snapshot.isPoweredOn ? utility.descriptor.category.tint : .secondary
         }
     }
 }

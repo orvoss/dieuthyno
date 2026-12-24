@@ -213,6 +213,6 @@ public struct MenuBarHiderSettingsView: View {
     }
 
     private var headerTint: Color {
-        utility.isEnabled ? .accentColor : .secondary
+        utility.isEnabled ? utility.descriptor.category.tint : .secondary
     }
 }

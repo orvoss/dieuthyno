@@ -4,6 +4,8 @@ A lightweight, modular macOS menu bar utility hub.
 
 **dieuthyno** keeps a single icon in your menu bar by default. Click it to reveal a floating utility bar with individual icons for each utility — click a utility icon to open its inline controls, or Option-click / right-click to toggle it on the spot. Every utility also has a **Show in Menu Bar** toggle (in its popover, its Settings page, tile right-click menu, and **Settings → General**) so you can show any individual utility directly in the macOS menu bar on its own.
 
+Set an **Open Hub Shortcut** in **Settings → General** to open the hub from anywhere with search ready: type to filter, use the arrow keys to move, `Return` to open, and `Option-Return` for the alternate action (toggle by default).
+
 ## Included Utilities
 
 ### Notch

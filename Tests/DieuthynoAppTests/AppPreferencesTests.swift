@@ -467,4 +467,52 @@ final class AppPreferencesTests: XCTestCase {
             XCTAssertEqual(reloaded.orderedHubEntries(from: entries).map(\.id), ["b", "c", "a"])
         }
     }
+
+    // MARK: Hub shortcut
+
+    func testHubShortcutPersistsAndClears() throws {
+        try withIsolatedDefaults { defaults in
+            let prefs = AppPreferences(defaults: defaults)
+            XCTAssertNil(prefs.hubShortcut)
+
+            var changes = 0
+            prefs.onHubShortcutChanged = { changes += 1 }
+            let shortcut = GlobalHotkey(keyCode: 49, modifiers: [.control, .command])
+
+            prefs.hubShortcut = shortcut
+            XCTAssertEqual(AppPreferences(defaults: defaults).hubShortcut, shortcut)
+
+            prefs.hubShortcut = nil
+            XCTAssertNil(AppPreferences(defaults: defaults).hubShortcut)
+            XCTAssertEqual(changes, 2)
+        }
+    }
+
+    // MARK: Hub content
+
+    func testHubContentHidesInactiveUntilExpandedAndSearchesEverything() throws {
+        try withIsolatedDefaults { defaults in
+            let prefs = AppPreferences(defaults: defaults)
+            let registry = UtilityRegistry()
+            for (id, enabled) in [("on", true), ("off", false), ("starred", true)] {
+                let utility = MockUtility(id: id)
+                utility.isEnabled = enabled
+                utility.healthState = enabled ? .active : .disabled
+                registry.register(utility)
+            }
+            prefs.toggleUtilityFavoriteInHub("starred")
+            let session = HubPanelSessionState()
+
+            @MainActor func sections() -> [[String]] {
+                HubContent(registry: registry, preferences: prefs, session: session).navigationSections
+            }
+
+            XCTAssertEqual(sections(), [["starred"], ["on"], []])
+            session.showInactiveUtilities = true
+            XCTAssertEqual(sections(), [["starred"], ["on"], ["off"]])
+
+            session.searchText = "zzz-no-match"
+            XCTAssertEqual(sections(), [[]])
+        }
+    }
 }

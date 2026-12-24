@@ -20,7 +20,7 @@ public struct FotMobPopoverView: View {
                 symbolName: utility.descriptor.symbolName,
                 tint: iconTint,
                 isEnabled: $utility.isEnabled,
-                width: DieuthynoMetrics.widePopoverWidth,
+                width: DieuthynoMetrics.popoverWidth,
                 openSettings: openSettings,
                 headerAccessory: {
                     headerAccessory
@@ -474,7 +474,7 @@ public struct FotMobPopoverView: View {
     private var iconTint: Color {
         switch utility.healthState {
         case .active:
-            return utility.snapshot?.isLive == true ? .green : .accentColor
+            return utility.snapshot?.isLive == true ? .green : utility.descriptor.category.tint
         case .needsPermission, .error:
             return .orange
         case .disabled:

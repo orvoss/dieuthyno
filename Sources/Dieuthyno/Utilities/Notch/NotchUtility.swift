@@ -105,7 +105,7 @@ private struct NotchUtilityPopoverView: View {
             title: "Notch",
             subtitle: utility.isEnabled ? "Active inside dieuthyno" : "Disabled",
             symbolName: utility.descriptor.symbolName,
-            tint: utility.isEnabled ? Color.accentColor : .secondary,
+            tint: utility.isEnabled ? utility.descriptor.category.tint : .secondary,
             isEnabled: $utility.isEnabled,
             width: DieuthynoMetrics.popoverWidth,
             openSettings: openSettings

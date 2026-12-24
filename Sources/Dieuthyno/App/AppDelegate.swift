@@ -13,6 +13,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var boringNotchBridge: BoringNotchBridge?
     private var statusBarController: StatusBarController?
     private var settingsWindowController: SettingsWindowController?
+    private var hubHotkeyManager: GlobalHotkeyManager?
 
     public override init() {
         LegacyOrviosMigration.migrateIfNeeded()
@@ -110,6 +111,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         statusBarController?.isBoringNotchRunning = bridge.isBoringNotchRunning
 
+        installHubShortcut()
+
         registry.startAll()
         syncIntegratedNotchPresence()
         syncNotchHostState()
@@ -153,6 +156,27 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 statusBarController?.showUtility("fotmob")
             }
         }
+    }
+
+    private func installHubShortcut() {
+        let manager = GlobalHotkeyManager(
+            ownerName: "dieuthyno",
+            actionName: "Open Hub",
+            bindingID: "hotkey.hub.toggle"
+        )
+        manager.onHotKeyPressed = { [weak self] in
+            self?.statusBarController?.togglePanelFromShortcut()
+        }
+        hubHotkeyManager = manager
+        preferences.onHubShortcutChanged = { [weak self] in
+            self?.registerHubShortcut()
+        }
+        registerHubShortcut()
+    }
+
+    private func registerHubShortcut() {
+        guard let hubHotkeyManager else { return }
+        preferences.hubShortcutRegistrationFailed = !hubHotkeyManager.register(preferences.hubShortcut)
     }
 
     private func wireBridgeHUDEvents(_ bridge: BoringNotchBridge) {

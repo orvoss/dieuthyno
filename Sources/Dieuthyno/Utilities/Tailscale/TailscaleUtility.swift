@@ -181,8 +181,12 @@ public final class TailscaleUtility: DieuthynoUtility {
             category: "Tailscale"
         )
         self.configurationStore = configurationStore
-        self.bridge = TailscaleBridge()
-        self.configuration = configurationStore.load(default: TailscaleConfiguration())
+        let bridge = TailscaleBridge()
+        self.bridge = bridge
+        // Off by default without Tailscale, so a Mac that never had it shows no permanent warning.
+        self.configuration = configurationStore.load(
+            default: TailscaleConfiguration(isEnabled: bridge.isTailscaleInstalled)
+        )
         hotkeyManager.onHotKeyPressed = { [weak self] in
             self?.toggleConnection()
         }

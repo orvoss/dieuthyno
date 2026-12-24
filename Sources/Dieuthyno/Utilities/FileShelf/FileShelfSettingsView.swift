@@ -270,7 +270,7 @@ public struct FileShelfSettingsView: View {
     private var headerTint: Color {
         switch utility.healthState {
         case .active:
-            return .blue
+            return utility.descriptor.category.tint
         case .needsPermission, .error:
             return .orange
         case .disabled:

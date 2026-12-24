@@ -21,34 +21,6 @@ struct VisualEffectBackground: NSViewRepresentable {
     }
 }
 
-/// Tallest a utility popover's scrollable area may grow before it scrolls, based on the main screen
-/// so a panel can never overflow the visible desktop (13"/14" laptops included).
-@MainActor
-private func maxPopoverScrollHeight() -> CGFloat {
-    let screenHeight = NSScreen.main?.visibleFrame.height ?? 900
-    return min(580, max(260, screenHeight - 140))
-}
-
-/// Wraps tall utility popovers in a height-clamped vertical scroll view.
-/// Short popovers hug their intrinsic height; tall ones scroll instead of overflowing.
-private struct ClampedPopoverScroll<Content: View>: View {
-    private let maxHeight: CGFloat?
-    private let content: Content
-
-    init(maxHeight: CGFloat? = nil, @ViewBuilder content: () -> Content) {
-        self.maxHeight = maxHeight
-        self.content = content()
-    }
-
-    var body: some View {
-        ScrollView(.vertical) {
-            content
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        .frame(maxHeight: maxHeight ?? maxPopoverScrollHeight())
-    }
-}
-
 private struct ContentSizePreferenceKey: PreferenceKey {
     static var defaultValue: CGSize = .zero
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
@@ -70,6 +42,10 @@ public final class HubPanelSessionState {
     public var showHiddenUtilities: Bool = false
     public var focusSearchNonce: Int = 0
     public var clearFocusNonce: Int = 0
+    /// Tile or search result highlighted with the arrow keys.
+    public var highlightedUtilityID: String?
+    public private(set) var activationNonce: Int = 0
+    public private(set) var activationUsesOption: Bool = false
 
     public init() {}
 
@@ -77,11 +53,73 @@ public final class HubPanelSessionState {
         searchText = ""
         showInactiveUtilities = false
         showHiddenUtilities = false
+        highlightedUtilityID = nil
         clearFocusNonce += 1
     }
 
     public func requestSearchFocus() {
         focusSearchNonce += 1
+    }
+
+    /// Asks the hub view to open the highlighted utility.
+    public func requestActivation(optionPressed: Bool) {
+        activationUsesOption = optionPressed
+        activationNonce += 1
+    }
+}
+
+/// What the hub currently shows. Shared by the view and by keyboard navigation so the arrow keys
+/// always follow the tiles on screen.
+@MainActor
+struct HubContent {
+    static let columnCount = 4
+
+    let isSearching: Bool
+    let favorites: [RegisteredUtility]
+    let active: [RegisteredUtility]
+    let inactive: [RegisteredUtility]
+    let showsInactive: Bool
+    let searchMatches: [RegisteredUtility]
+
+    var hasPrimaryEntries: Bool { !favorites.isEmpty || !active.isEmpty }
+
+    /// Visible utility IDs, one array per on-screen section.
+    var navigationSections: [[String]] {
+        if isSearching {
+            return [searchMatches.map(\.id)]
+        }
+        return [favorites, active, showsInactive ? inactive : []].map { $0.map(\.id) }
+    }
+
+    var visibleIDs: Set<String> { Set(navigationSections.flatMap { $0 }) }
+
+    init(registry: UtilityRegistry, preferences: AppPreferences, session: HubPanelSessionState) {
+        let query = session.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        isSearching = !query.isEmpty
+
+        let entries = preferences.orderedHubEntries(
+            from: registry.entries,
+            includeHidden: session.showHiddenUtilities
+        )
+        favorites = entries.filter { preferences.isUtilityFavoriteInHub($0.id) }
+        let others = entries.filter { !preferences.isUtilityFavoriteInHub($0.id) }
+        active = others.filter { $0.utility.isEnabled || $0.utility.healthState.needsAttention }
+        inactive = others.filter { !$0.utility.isEnabled && !$0.utility.healthState.needsAttention }
+        showsInactive = session.showInactiveUtilities || (favorites.isEmpty && active.isEmpty)
+
+        if query.isEmpty {
+            searchMatches = []
+        } else {
+            // Best matches first; ties keep the user's hub order.
+            searchMatches = preferences
+                .orderedHubEntries(from: registry.entries, includeHidden: true)
+                .enumerated()
+                .compactMap { offset, entry in
+                    entry.utility.descriptor.searchRank(for: query).map { (rank: $0, offset: offset, entry: entry) }
+                }
+                .sorted { ($0.rank, $0.offset) < ($1.rank, $1.offset) }
+                .map(\.entry)
+        }
     }
 }
 
@@ -97,8 +135,6 @@ public struct UtilityBarView: View {
     let onContentSizeChange: (CGSize) -> Void
 
     @FocusState private var isSearchFocused: Bool
-
-    private static let hubColumnCount = 4
 
     public init(
         registry: UtilityRegistry,
@@ -167,18 +203,11 @@ public struct UtilityBarView: View {
     // MARK: - Hub
 
     private var hubView: some View {
-        let visibleEntries = hubEntries
-        let favoriteEntries = visibleEntries.filter { preferences.isUtilityFavoriteInHub($0.id) }
-        let activeEntries = visibleEntries.filter {
-            !preferences.isUtilityFavoriteInHub($0.id)
-                && ($0.utility.isEnabled || $0.utility.healthState.needsAttention)
-        }
-        let inactiveEntries = visibleEntries.filter {
-            !preferences.isUtilityFavoriteInHub($0.id)
-                && !$0.utility.isEnabled
-                && !$0.utility.healthState.needsAttention
-        }
-        let hasPrimaryEntries = !favoriteEntries.isEmpty || !activeEntries.isEmpty
+        let content = hubContent
+        let favoriteEntries = content.favorites
+        let activeEntries = content.active
+        let inactiveEntries = content.inactive
+        let hasPrimaryEntries = content.hasPrimaryEntries
         let attentionEntries = registry.entries.filter { $0.utility.healthState.needsAttention }
         let hiddenCount = hiddenUtilityCount
 
@@ -201,7 +230,7 @@ public struct UtilityBarView: View {
             if isSearching {
                 searchResultsSection
             } else {
-                ClampedPopoverScroll(maxHeight: min(440, max(220, maxPopoverScrollHeight() - 120))) {
+                highlightFollowingScroll(maxHeight: min(440, max(220, maxPopoverScrollHeight() - 120))) {
                     VStack(alignment: .leading, spacing: 10) {
                         if !favoriteEntries.isEmpty {
                             hubSection(
@@ -222,7 +251,7 @@ public struct UtilityBarView: View {
                             )
                         }
 
-                        if !inactiveEntries.isEmpty && (session.showInactiveUtilities || !hasPrimaryEntries) {
+                        if !inactiveEntries.isEmpty && content.showsInactive {
                             if hasPrimaryEntries {
                                 Divider()
                                     .opacity(0.45)
@@ -237,7 +266,7 @@ public struct UtilityBarView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 10)
-                    .frame(width: DieuthynoMetrics.widePopoverWidth)
+                    .frame(width: DieuthynoMetrics.popoverWidth)
                 }
 
                 if (!inactiveEntries.isEmpty && hasPrimaryEntries) || hiddenCount > 0 {
@@ -256,22 +285,61 @@ public struct UtilityBarView: View {
                     .opacity(0.7)
 
                 UpdateBarBannerView(updateManager: updateManager)
-                    .frame(width: DieuthynoMetrics.widePopoverWidth)
+                    .frame(width: DieuthynoMetrics.popoverWidth)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .frame(width: DieuthynoMetrics.widePopoverWidth)
+        .frame(width: DieuthynoMetrics.popoverWidth)
+        .onChange(of: session.searchText) { _, _ in
+            session.highlightedUtilityID = nil
+        }
+        .onChange(of: session.activationNonce) { _, _ in
+            activateHighlightedUtility()
+        }
+    }
+
+    /// Scrolls the arrow-key highlight into view.
+    private func highlightFollowingScroll<Content: View>(
+        maxHeight: CGFloat,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let scrollContent = content()
+        return ScrollViewReader { proxy in
+            ClampedPopoverScroll(maxHeight: maxHeight) {
+                scrollContent
+            }
+            .onChange(of: session.highlightedUtilityID) { _, highlightedID in
+                if let highlightedID {
+                    proxy.scrollTo(highlightedID)
+                }
+            }
+        }
+    }
+
+    private func activateHighlightedUtility() {
+        let content = hubContent
+        guard let id = session.highlightedUtilityID, content.visibleIDs.contains(id),
+              let entry = registry.entries.first(where: { $0.id == id })
+        else { return }
+
+        let optionPressed = session.activationUsesOption
+        if content.isSearching {
+            if optionPressed {
+                toggleUtility(entry.utility)
+            } else {
+                openSearchEntry(entry)
+            }
+        } else {
+            handlePrimaryTileAction(utility: entry.utility, optionPressed: optionPressed)
+        }
     }
 
     private var hiddenUtilityCount: Int {
         registry.entries.filter { preferences.isUtilityHiddenInHub($0.id) }.count
     }
 
-    private var hubEntries: [RegisteredUtility] {
-        preferences.orderedHubEntries(
-            from: registry.entries,
-            includeHidden: session.showHiddenUtilities
-        )
+    private var hubContent: HubContent {
+        HubContent(registry: registry, preferences: preferences, session: session)
     }
 
     private func hubHeaderBar(hiddenCount: Int) -> some View {
@@ -392,7 +460,7 @@ public struct UtilityBarView: View {
     /// Splits entries into fixed-width rows so every tile column lines up and the section height
     /// is deterministic (no lazy grid measurement while sections toggle).
     private func hubRows(for entries: [RegisteredUtility]) -> [[RegisteredUtility]] {
-        let columns = Self.hubColumnCount
+        let columns = HubContent.columnCount
         return stride(from: 0, to: entries.count, by: columns).map { start in
             Array(entries[start..<min(start + columns, entries.count)])
         }
@@ -427,8 +495,9 @@ public struct UtilityBarView: View {
                         ForEach(row) { entry in
                             tile(for: entry.utility, showFavoriteBadge: showFavoriteBadge)
                                 .frame(maxWidth: .infinity)
+                                .id(entry.id)
                         }
-                        ForEach(0..<(Self.hubColumnCount - row.count), id: \.self) { _ in
+                        ForEach(0..<(HubContent.columnCount - row.count), id: \.self) { _ in
                             Color.clear
                                 .frame(maxWidth: .infinity, maxHeight: 1)
                         }
@@ -496,13 +565,6 @@ public struct UtilityBarView: View {
         .padding(.vertical, 7)
     }
 
-    /// Entries matching the current search, shared by the results list and Return-to-open.
-    private var matchingSearchEntries: [RegisteredUtility] {
-        preferences
-            .orderedHubEntries(from: registry.entries, includeHidden: true)
-            .filter { $0.utility.descriptor.matches(searchText: trimmedSearch) }
-    }
-
     /// Opens (or invokes the direct action of) a search result, exactly like clicking its row.
     private func openSearchEntry(_ entry: RegisteredUtility) {
         session.searchText = ""
@@ -515,12 +577,12 @@ public struct UtilityBarView: View {
     }
 
     private func openTopSearchMatch() {
-        guard isSearching, let first = matchingSearchEntries.first else { return }
+        guard isSearching, let first = hubContent.searchMatches.first else { return }
         openSearchEntry(first)
     }
 
     private var searchResultsSection: some View {
-        let matches = matchingSearchEntries
+        let matches = hubContent.searchMatches
 
         return Group {
             if matches.isEmpty {
@@ -532,15 +594,16 @@ public struct UtilityBarView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
-                .frame(width: DieuthynoMetrics.widePopoverWidth)
+                .frame(width: DieuthynoMetrics.popoverWidth)
                 .padding(.vertical, 24)
             } else {
-                ClampedPopoverScroll(maxHeight: min(380, max(200, maxPopoverScrollHeight() - 120))) {
+                highlightFollowingScroll(maxHeight: min(380, max(200, maxPopoverScrollHeight() - 120))) {
                     VStack(spacing: 2) {
                         ForEach(matches) { entry in
                             HubSearchResultRow(
                                 utility: entry.utility,
                                 isHiddenInHub: preferences.isUtilityHiddenInHub(entry.id),
+                                isHighlighted: session.highlightedUtilityID == entry.id,
                                 onOpen: {
                                     openSearchEntry(entry)
                                 },
@@ -548,11 +611,12 @@ public struct UtilityBarView: View {
                                     toggleUtility(entry.utility)
                                 }
                             )
+                            .id(entry.id)
                         }
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 8)
-                    .frame(width: DieuthynoMetrics.widePopoverWidth)
+                    .frame(width: DieuthynoMetrics.popoverWidth)
                 }
             }
         }
@@ -563,6 +627,7 @@ public struct UtilityBarView: View {
         return UtilityIconTileView(
             utility: utility,
             isSelected: isSelected,
+            isHighlighted: session.highlightedUtilityID == utility.id,
             clickBehavior: preferences.tileClickBehavior,
             isPinned: preferences.isUtilityEffectivelyPinned(utility.id),
             isFavorite: preferences.isUtilityFavoriteInHub(utility.id),
@@ -598,71 +663,23 @@ public struct UtilityBarView: View {
     // MARK: - Drill-down detail
 
     private func detailView(for selected: any DieuthynoUtility) -> some View {
-        VStack(spacing: 0) {
-            drillDownHeader(for: selected)
-
-            Divider()
-                .opacity(0.65)
-
-            ClampedPopoverScroll {
-                selected.makePopoverView(openSettings: {
-                    onOpenSettings(selected.id)
-                })
-            }
-        }
-    }
-
-    private func drillDownHeader(for selected: any DieuthynoUtility) -> some View {
-        let isPinned = preferences.isUtilityEffectivelyPinned(selected.id)
-        let isFavorite = preferences.isUtilityFavoriteInHub(selected.id)
-
-        return HStack(spacing: 6) {
-            Button {
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                    registry.selectedUtilityID = nil
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 10, weight: .bold))
-                    Text("Utilities")
-                        .font(.system(size: 11.5, weight: .medium))
-                }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(DieuthynoSurface.subtleFill)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .help("Back to all utilities (Esc)")
-
-            Spacer(minLength: 8)
-
-            DieuthynoIconButton(
-                symbolName: isFavorite ? "star.fill" : "star",
-                tooltip: isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                tint: isFavorite ? .yellow : nil,
-                isActive: isFavorite
-            ) {
-                preferences.toggleUtilityFavoriteInHub(selected.id)
-            }
-
-            DieuthynoIconButton(
-                symbolName: isPinned ? "pin.fill" : "pin",
-                tooltip: isPinned ? "Hide from Menu Bar" : "Show in Menu Bar",
-                tint: isPinned ? .accentColor : nil,
-                isActive: isPinned
-            ) {
-                preferences.toggleUtilityPinned(selected.id)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .frame(minWidth: DieuthynoMetrics.popoverWidth)
+        selected.makePopoverView(openSettings: {
+            onOpenSettings(selected.id)
+        })
+        .environment(
+            \.utilityPopoverChrome,
+            UtilityPopoverChrome(
+                onBack: {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                        registry.selectedUtilityID = nil
+                    }
+                },
+                isFavorite: preferences.isUtilityFavoriteInHub(selected.id),
+                isPinned: preferences.isUtilityEffectivelyPinned(selected.id),
+                onToggleFavorite: { preferences.toggleUtilityFavoriteInHub(selected.id) },
+                onTogglePinned: { preferences.toggleUtilityPinned(selected.id) }
+            )
+        )
     }
 
     private func moreActionsMenu(hiddenCount: Int) -> some View {
@@ -794,6 +811,7 @@ public struct UtilityBarView: View {
 private struct HubSearchResultRow: View {
     let utility: any DieuthynoUtility
     let isHiddenInHub: Bool
+    let isHighlighted: Bool
     let onOpen: () -> Void
     let onToggleEnabled: () -> Void
 
@@ -801,7 +819,7 @@ private struct HubSearchResultRow: View {
 
     private var iconTint: Color {
         switch utility.healthState {
-        case .active: return .accentColor
+        case .active: return utility.descriptor.category.tint
         case .needsPermission, .error: return .orange
         case .disabled: return .secondary
         }
@@ -854,7 +872,7 @@ private struct HubSearchResultRow: View {
             .buttonStyle(.plain)
 
             Toggle(
-                "",
+                utility.descriptor.name,
                 isOn: Binding(
                     get: { utility.isEnabled },
                     set: { newValue in
@@ -872,7 +890,11 @@ private struct HubSearchResultRow: View {
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: DieuthynoMetrics.innerCornerRadius, style: .continuous)
-                .fill(isHovering ? Color.primary.opacity(0.065) : Color.clear)
+                .fill((isHovering || isHighlighted) ? Color.primary.opacity(0.065) : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DieuthynoMetrics.innerCornerRadius, style: .continuous)
+                .strokeBorder(isHighlighted ? Color.accentColor.opacity(0.8) : Color.clear, lineWidth: 1.5)
         )
         .onHover { isHovering = $0 }
     }
@@ -1085,18 +1107,19 @@ public struct PinnedUtilityPopoverView: View {
 
         Group {
             if let utility = registry.utility(withID: utilityID) {
-                VStack(spacing: 0) {
-                    pinnedHeader(for: utility)
-
-                    Divider()
-                        .opacity(0.65)
-
-                    ClampedPopoverScroll {
-                        utility.makePopoverView(openSettings: {
-                            onOpenSettings(utility.id)
-                        })
-                    }
-                }
+                utility.makePopoverView(openSettings: {
+                    onOpenSettings(utility.id)
+                })
+                .environment(
+                    \.utilityPopoverChrome,
+                    UtilityPopoverChrome(
+                        onBack: nil,
+                        isFavorite: preferences.isUtilityFavoriteInHub(utility.id),
+                        isPinned: preferences.isUtilityEffectivelyPinned(utility.id),
+                        onToggleFavorite: { preferences.toggleUtilityFavoriteInHub(utility.id) },
+                        onTogglePinned: { preferences.toggleUtilityPinned(utility.id) }
+                    )
+                )
                 .id(utility.id)
             } else {
                 EmptyView()
@@ -1119,46 +1142,5 @@ public struct PinnedUtilityPopoverView: View {
             guard newSize.width > 0, newSize.height > 0 else { return }
             onContentSizeChange(newSize)
         }
-    }
-
-    private func pinnedHeader(for utility: any DieuthynoUtility) -> some View {
-        let isFavorite = preferences.isUtilityFavoriteInHub(utility.id)
-
-        return HStack(spacing: 6) {
-            HStack(spacing: 4) {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 9, weight: .bold))
-                Text("Pinned")
-                    .font(.system(size: 10.5, weight: .medium))
-            }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3.5)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(DieuthynoSurface.subtleFill)
-            )
-
-            Spacer(minLength: 8)
-
-            DieuthynoIconButton(
-                symbolName: isFavorite ? "star.fill" : "star",
-                tooltip: isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                tint: isFavorite ? .yellow : nil,
-                isActive: isFavorite
-            ) {
-                preferences.toggleUtilityFavoriteInHub(utility.id)
-            }
-
-            DieuthynoIconButton(
-                symbolName: "pin.slash",
-                tooltip: "Hide from Menu Bar"
-            ) {
-                preferences.toggleUtilityPinned(utility.id)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .frame(minWidth: DieuthynoMetrics.popoverWidth)
     }
 }

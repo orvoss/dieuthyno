@@ -173,7 +173,7 @@ public struct UtilitiesOverviewView: View {
         return HStack(spacing: 10) {
             Image(systemName: descriptor.symbolName)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(utility.healthState.isHealthyActive ? Color.accentColor : .secondary)
+                .foregroundStyle(utility.healthState.isHealthyActive ? descriptor.category.tint : .secondary)
                 .frame(width: 26, height: 26)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -239,7 +239,7 @@ public struct UtilitiesOverviewView: View {
             .controlSize(.small)
 
             Toggle(
-                "",
+                descriptor.name,
                 isOn: Binding(
                     get: { utility.isEnabled },
                     set: { utility.isEnabled = $0 }

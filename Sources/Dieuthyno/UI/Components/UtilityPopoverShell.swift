@@ -1,4 +1,55 @@
+import AppKit
 import SwiftUI
+
+/// Navigation and menu bar actions the hosting panel adds to a utility's own popover header,
+/// so each popover shows one header instead of two stacked bars.
+struct UtilityPopoverChrome {
+    /// Returns to the hub. `nil` for popovers opened from a pinned menu bar icon.
+    let onBack: (() -> Void)?
+    let isFavorite: Bool
+    let isPinned: Bool
+    let onToggleFavorite: () -> Void
+    let onTogglePinned: () -> Void
+}
+
+private struct UtilityPopoverChromeKey: EnvironmentKey {
+    static var defaultValue: UtilityPopoverChrome? { nil }
+}
+
+extension EnvironmentValues {
+    var utilityPopoverChrome: UtilityPopoverChrome? {
+        get { self[UtilityPopoverChromeKey.self] }
+        set { self[UtilityPopoverChromeKey.self] = newValue }
+    }
+}
+
+/// Tallest a panel's scrollable area may grow before it scrolls, based on the main screen
+/// so a panel can never overflow the visible desktop (13"/14" laptops included).
+@MainActor
+func maxPopoverScrollHeight() -> CGFloat {
+    let screenHeight = NSScreen.main?.visibleFrame.height ?? 900
+    return min(580, max(260, screenHeight - 140))
+}
+
+/// Wraps tall panel content in a height-clamped vertical scroll view.
+/// Short content hugs its intrinsic height; tall content scrolls instead of overflowing.
+struct ClampedPopoverScroll<Content: View>: View {
+    private let maxHeight: CGFloat?
+    private let content: Content
+
+    init(maxHeight: CGFloat? = nil, @ViewBuilder content: () -> Content) {
+        self.maxHeight = maxHeight
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView(.vertical) {
+            content
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxHeight: maxHeight ?? maxPopoverScrollHeight())
+    }
+}
 
 /// Standardized compact icon button used across popover headers, hub toolbars,
 /// and settings rows with consistent hover feedback, active tinting, and optional loading spinner.
@@ -127,6 +178,7 @@ public struct DieuthynoIconMenuLabel: View {
 
 /// Standardized header row for utility popovers: 30x30 tinted icon badge, title, status subtitle,
 /// optional trailing accessory (e.g. refresh button), and optional master enable toggle.
+/// Inside a menu bar panel it also shows the back button and the favorite/pin menu.
 public struct UtilityPopoverHeader<Accessory: View>: View {
     private let title: String
     private let subtitle: String
@@ -134,6 +186,8 @@ public struct UtilityPopoverHeader<Accessory: View>: View {
     private let tint: Color
     private let isEnabled: Binding<Bool>?
     private let accessory: Accessory
+
+    @Environment(\.utilityPopoverChrome) private var chrome
 
     public init(
         title: String,
@@ -152,7 +206,15 @@ public struct UtilityPopoverHeader<Accessory: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
+            if let onBack = chrome?.onBack {
+                DieuthynoIconButton(
+                    symbolName: "chevron.left",
+                    tooltip: "Back to all utilities (Esc)",
+                    action: onBack
+                )
+            }
+
             ZStack {
                 RoundedRectangle(cornerRadius: DieuthynoMetrics.innerCornerRadius, style: .continuous)
                     .fill(DieuthynoSurface.iconBadgeFill(tint))
@@ -166,6 +228,7 @@ public struct UtilityPopoverHeader<Accessory: View>: View {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Text(subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -176,13 +239,39 @@ public struct UtilityPopoverHeader<Accessory: View>: View {
 
             accessory
 
+            if let chrome {
+                chromeMenu(chrome)
+            }
+
             if let isEnabled {
-                Toggle("", isOn: isEnabled)
+                Toggle(title, isOn: isEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .controlSize(.small)
             }
         }
+    }
+
+    private func chromeMenu(_ chrome: UtilityPopoverChrome) -> some View {
+        Menu {
+            Button(
+                chrome.isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                systemImage: chrome.isFavorite ? "star.slash" : "star",
+                action: chrome.onToggleFavorite
+            )
+            Button(
+                chrome.isPinned ? "Hide from Menu Bar" : "Show in Menu Bar",
+                systemImage: chrome.isPinned ? "pin.slash" : "pin",
+                action: chrome.onTogglePinned
+            )
+        } label: {
+            DieuthynoIconMenuLabel(symbolName: "ellipsis")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Favorite or show in menu bar")
+        .accessibilityLabel("More options")
     }
 }
 
@@ -241,6 +330,7 @@ public extension UtilityPopoverFooter where Leading == EmptyView {
 }
 
 /// Unified popover shell enforcing consistent width, padding, header/body/footer dividers, and spacing.
+/// The header and footer stay in place while tall content scrolls between them.
 public struct UtilityPopoverShell<HeaderAccessory: View, BodyContent: View, FooterLeading: View>: View {
     private let title: String
     private let subtitle: String
@@ -281,7 +371,7 @@ public struct UtilityPopoverShell<HeaderAccessory: View, BodyContent: View, Foot
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: spacing) {
+        VStack(alignment: .leading, spacing: 0) {
             UtilityPopoverHeader(
                 title: title,
                 subtitle: subtitle,
@@ -291,11 +381,21 @@ public struct UtilityPopoverShell<HeaderAccessory: View, BodyContent: View, Foot
             ) {
                 headerAccessory
             }
+            .padding(.horizontal, DieuthynoMetrics.popoverPadding)
+            .padding(.vertical, 11)
 
             Divider()
                 .opacity(0.6)
 
-            content
+            // Leaves room for the header and footer within the panel's overall height limit.
+            ClampedPopoverScroll(maxHeight: maxPopoverScrollHeight() - 90) {
+                VStack(alignment: .leading, spacing: spacing) {
+                    content
+                }
+                .padding(.horizontal, DieuthynoMetrics.popoverPadding)
+                .padding(.vertical, 12)
+                .frame(width: width, alignment: .leading)
+            }
 
             Divider()
                 .opacity(0.6)
@@ -303,8 +403,9 @@ public struct UtilityPopoverShell<HeaderAccessory: View, BodyContent: View, Foot
             UtilityPopoverFooter(openSettings: openSettings) {
                 footerLeading
             }
+            .padding(.horizontal, DieuthynoMetrics.popoverPadding)
+            .padding(.vertical, 10)
         }
-        .padding(DieuthynoMetrics.popoverPadding)
         .frame(width: width)
     }
 }

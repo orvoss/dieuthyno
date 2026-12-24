@@ -346,6 +346,6 @@ public struct ScreenCaptureToolsPopoverView: View {
     }
 
     private var iconTint: Color {
-        utility.isEnabled ? .accentColor : .secondary
+        utility.isEnabled ? utility.descriptor.category.tint : .secondary
     }
 }

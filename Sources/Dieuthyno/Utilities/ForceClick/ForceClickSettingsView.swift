@@ -29,7 +29,7 @@ public struct ForceClickSettingsView: View {
             title: utility.descriptor.name,
             subtitle: "Force Click → Middle Click",
             symbolName: utility.descriptor.symbolName,
-            tint: utility.isEnabled ? .accentColor : .secondary,
+            tint: utility.isEnabled ? utility.descriptor.category.tint : .secondary,
             isEnabled: $utility.isEnabled
         ) {
             AccessibilityPermissionRow(

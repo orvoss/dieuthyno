@@ -144,6 +144,6 @@ public struct AudioControlSettingsView: View {
 
     private var headerTint: Color {
         if !utility.isEnabled { return .secondary }
-        return utility.isMicMuted ? .red : .accentColor
+        return utility.isMicMuted ? .red : utility.descriptor.category.tint
     }
 }

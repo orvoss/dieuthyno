@@ -74,10 +74,12 @@ public final class AppPreferences {
         static let hiddenHubUtilityIDs = "dieuthyno.preferences.hiddenHubUtilityIDs"
         static let favoriteHubUtilityIDs = "dieuthyno.preferences.favoriteHubUtilityIDs"
         static let customHubOrder = "dieuthyno.preferences.customHubOrder"
+        static let hubShortcut = "dieuthyno.preferences.hubShortcut"
     }
 
     private let defaults: UserDefaults
     private let pinningStore: CodableDefaultsStore<MenuBarPinningState>
+    private let hubShortcutStore: CodableDefaultsStore<GlobalHotkey>
 
     public var menuBarIcon: MenuBarIconStyle {
         didSet {
@@ -179,6 +181,22 @@ public final class AppPreferences {
         }
     }
 
+    /// Optional global shortcut that opens or closes the hub. Unset by default.
+    public var hubShortcut: GlobalHotkey? {
+        didSet {
+            guard hubShortcut != oldValue else { return }
+            if let hubShortcut {
+                hubShortcutStore.save(hubShortcut)
+            } else {
+                hubShortcutStore.remove()
+            }
+            onHubShortcutChanged?()
+        }
+    }
+
+    /// `true` when macOS refused `hubShortcut`. Not persisted; set by whoever registers the shortcut.
+    public var hubShortcutRegistrationFailed: Bool = false
+
     public func isUtilityHiddenInHub(_ utilityID: String) -> Bool {
         hiddenHubUtilityIDs.contains(utilityID)
     }
@@ -242,6 +260,7 @@ public final class AppPreferences {
 
     public var onChanged: (() -> Void)?
     public var onAutoUpdatesChanged: ((Bool) -> Void)?
+    public var onHubShortcutChanged: (() -> Void)?
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -250,6 +269,14 @@ public final class AppPreferences {
             defaults: defaults,
             category: "AppPreferences"
         )
+        let hubShortcutStore = CodableDefaultsStore<GlobalHotkey>(
+            key: Keys.hubShortcut,
+            defaults: defaults,
+            category: "AppPreferences"
+        )
+        self.hubShortcutStore = hubShortcutStore
+        self.hubShortcut = defaults.data(forKey: Keys.hubShortcut)
+            .flatMap { try? JSONDecoder().decode(GlobalHotkey.self, from: $0) }
 
         if let rawIcon = defaults.string(forKey: Keys.menuBarIcon),
            let parsed = MenuBarIconStyle(rawValue: rawIcon) {

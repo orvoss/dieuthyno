@@ -565,7 +565,7 @@ public struct TailscalePopoverView: View {
     private var iconTint: Color {
         switch utility.healthState {
         case .active:
-            return utility.isConnected ? .green : .blue
+            return utility.isConnected ? .green : utility.descriptor.category.tint
         case .needsPermission, .error:
             return .orange
         case .disabled:

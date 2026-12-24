@@ -163,7 +163,7 @@ public struct QuickNotePopoverView: View {
     private var iconTint: Color {
         switch utility.healthState {
         case .active:
-            return .yellow
+            return utility.descriptor.category.tint
         case .needsPermission, .error:
             return .orange
         case .disabled:
