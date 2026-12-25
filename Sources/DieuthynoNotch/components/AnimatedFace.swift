@@ -40,20 +40,22 @@ struct MinimalFaceFeatures: View {
             }
         }
         .frame(width: self.width, height: self.height) // Maximum size of face
-        .onAppear {
-            startBlinking()
+        // A task rather than a timer: SwiftUI cancels it when the face disappears.
+        .task {
+            await blink()
         }
     }
     
-    func startBlinking() {
-        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
+    private func blink() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
             withAnimation(.spring(duration: 0.2)) {
                 isBlinking = true
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                withAnimation(.spring(duration: 0.2)) {
-                    isBlinking = false
-                }
+            try? await Task.sleep(for: .seconds(0.1))
+            withAnimation(.spring(duration: 0.2)) {
+                isBlinking = false
             }
         }
     }
