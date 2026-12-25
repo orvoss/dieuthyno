@@ -223,11 +223,14 @@ public final class ProtectionIndicatorHider {
         logWatcher = watcher
 
         verifyTimer?.invalidate()
-        verifyTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+        // Only a backstop: the log watcher and app launches already trigger a check, and each one starts processes.
+        let timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.applyNow(expectIcon: false)
             }
         }
+        timer.tolerance = 10
+        verifyTimer = timer
     }
 
     private func stopWatching() {
@@ -460,6 +463,7 @@ public final class ProtectionIndicatorHider {
         if wrote {
             notify_post(ProtectionIndicatorPreferences.hiddenClientsChangedNotification)
         } else {
+            writableCache.withLock { $0 = nil }
             log.error("Couldn't save Live Activity change for \(unsaved.joined(separator: ", "), privacy: .public)")
         }
     }
@@ -787,9 +791,11 @@ public final class ProtectionIndicatorHider {
     private nonisolated static let writableCache = OSAllocatedUnfairLock<(writable: Bool, checked: Date)?>(initialState: nil)
 
     /// Anyone can read com.apple.universalaccess, but macOS refuses writes without access, so this
-    /// writes a throwaway key and removes it. Cached for 30 seconds.
-    private nonisolated static func universalAccessWritable(maxAge: TimeInterval = 30) -> Bool {
-        if let cached = writableCache.withLock({ $0 }), Date().timeIntervalSince(cached.checked) < maxAge {
+    /// writes a throwaway key and removes it. Working access is cached for 10 minutes (a write that
+    /// fails clears it), missing access for 30 seconds so granting it is noticed quickly.
+    private nonisolated static func universalAccessWritable() -> Bool {
+        if let cached = writableCache.withLock({ $0 }),
+           Date().timeIntervalSince(cached.checked) < (cached.writable ? 600 : 30) {
             return cached.writable
         }
         let probeKey = "DieuthynoAccessCheck"
