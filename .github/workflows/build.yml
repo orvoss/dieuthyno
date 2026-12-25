@@ -81,7 +81,8 @@ jobs:
 
       - name: Build and Package dieuthyno.app
         env:
-          ARCH: ${{ inputs.arch || 'universal' }}
+          # Pull requests only check that it builds, so they skip the Intel half; main still ships universal.
+          ARCH: ${{ inputs.arch || (github.event_name == 'pull_request' && 'arm64') || 'universal' }}
           DIEUTHYNO_BUILD_COMMIT: ${{ github.sha }}
           DIEUTHYNO_BUILD_NUMBER: ${{ github.run_number }}
           APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
