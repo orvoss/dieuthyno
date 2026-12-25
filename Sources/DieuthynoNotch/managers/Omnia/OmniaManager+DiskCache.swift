@@ -245,10 +245,14 @@ extension OmniaManager {
     }
 
     func scheduleSaveSyncCache() {
-        saveCacheTask?.cancel()
+        // Nearly every sync response asks for a save, and each one rewrites the whole cache. So one save is
+        // scheduled at a time and picks up everything that changed while it waited.
+        guard saveCacheTask == nil else { return }
         saveCacheTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3.0))
+            try? await Task.sleep(for: .seconds(15))
             guard let self, !Task.isCancelled else { return }
+            // Cleared before the snapshot, so a change made while it's being written schedules the next save.
+            self.saveCacheTask = nil
             guard let snapshot = self.makeSyncCacheSnapshot() else { return }
             await Task.detached(priority: .utility) {
                 if let data = try? JSONEncoder().encode(snapshot) {
