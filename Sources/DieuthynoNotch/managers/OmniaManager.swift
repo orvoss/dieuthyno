@@ -527,6 +527,7 @@ final class OmniaManager: ObservableObject {
         callAlertExpireTask?.cancel()
         snoozeWakeTask?.cancel()
         saveCacheTask?.cancel()
+        saveCacheTask = nil
         reconnectDebounceTask?.cancel()
         resignKeyCheckTask?.cancel()
         echoMaintenanceTask?.cancel()
