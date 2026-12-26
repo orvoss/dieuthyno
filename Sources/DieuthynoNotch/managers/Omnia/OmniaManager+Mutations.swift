@@ -791,11 +791,22 @@ extension OmniaManager {
 
     /// Reads an account data event, lets `mutate` change it and writes it back. A missing event (M_NOT_FOUND)
     /// starts empty; any other failure throws, so a transient error never overwrites existing data.
+    /// Updates of the same type run one at a time: overlapping ones would overwrite each other's changes.
     func updateAccountData(
         type: String,
         credentials creds: OmniaCredentials,
         mutate: (inout [String: SendableJSONValue]) -> Bool
     ) async throws {
+        while let running = accountDataUpdates[type] {
+            await running.value
+        }
+        let (finished, signal) = AsyncStream<Void>.makeStream()
+        accountDataUpdates[type] = Task { for await _ in finished {} }
+        defer {
+            accountDataUpdates[type] = nil
+            signal.finish()
+        }
+
         var root = try await OmniaMatrixService.fetchAccountData(credentials: creds, type: type) ?? [:]
         guard mutate(&root) else { return }
         try await OmniaMatrixService.putAccountData(credentials: creds, type: type, content: root)

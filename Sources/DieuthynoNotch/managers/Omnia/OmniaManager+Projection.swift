@@ -608,18 +608,23 @@ extension OmniaManager {
         // An edit only counts when the editor is the original sender (checked again here, not just on ingest).
         let verifiedEdit = verifiedEditBody(for: event, eventID: eventID, in: room)
         let rawBody = verifiedEdit ?? (event.content["body"]?.stringValue ?? "")
-        let (cleanBody, fallbackReplyBody) = stripMatrixReplyFallback(rawBody)
+        let replyEventID = Self.repliedEventID(of: event)
+        // Only a reply carries the quoted fallback; in any other message a leading "> " was typed.
+        let stripped = replyEventID == nil
+            ? (body: rawBody, quotedFallback: nil)
+            : Self.stripMatrixReplyFallback(rawBody)
+        let cleanBody = stripped.body
 
         // Reply-to resolution
-        var replyBody: String? = fallbackReplyBody
+        var replyBody: String? = stripped.quotedFallback
         var replySender: String? = nil
-        let replyEventID = event.content["m.relates_to"]?["m.in_reply_to"]?["event_id"]?.stringValue
         if let replyID = replyEventID,
            let target = room.eventsByID[replyID] {
             let targetBody = verifiedEditBody(for: target, eventID: replyID, in: room)
                 ?? (target.content["body"]?.stringValue ?? "")
-            let (strippedTarget, _) = stripMatrixReplyFallback(targetBody)
-            replyBody = strippedTarget
+            replyBody = Self.repliedEventID(of: target) == nil
+                ? targetBody
+                : Self.stripMatrixReplyFallback(targetBody).body
             if let targetSender = target.sender {
                 replySender = displayNameForUser(targetSender, in: room)
             }
@@ -731,20 +736,17 @@ extension OmniaManager {
     private func aggregateReactions(for eventID: String, in room: RoomState, myUserID: String) -> [OmniaReactionSummary] {
         guard let map = room.reactionsByTarget[eventID], !map.isEmpty else { return [] }
         var counts: [String: Int] = [:]
-        var order: [String] = []
         var myEvents: [String: String] = [:]
 
         for (reactionEventID, record) in map {
-            if counts[record.emoji] == nil {
-                order.append(record.emoji)
-            }
             counts[record.emoji, default: 0] += 1
             if record.sender == myUserID {
                 myEvents[record.emoji] = reactionEventID
             }
         }
 
-        return order.map { emoji in
+        // Sorted so the chips keep their places; dictionary order changes between launches.
+        return counts.keys.sorted().map { emoji in
             OmniaReactionSummary(
                 emoji: emoji,
                 count: counts[emoji] ?? 1,
@@ -754,8 +756,12 @@ extension OmniaManager {
         }
     }
 
+    private static func repliedEventID(of event: MatrixRawEvent) -> String? {
+        event.content["m.relates_to"]?["m.in_reply_to"]?["event_id"]?.stringValue
+    }
+
     /// Strips legacy Matrix rich-reply `> <@user> quote\n\nactual body` fallback lines.
-    private func stripMatrixReplyFallback(_ body: String) -> (body: String, quotedFallback: String?) {
+    private static func stripMatrixReplyFallback(_ body: String) -> (body: String, quotedFallback: String?) {
         guard body.hasPrefix("> ") else { return (body, nil) }
         let lines = body.components(separatedBy: "\n")
         var idx = 0
