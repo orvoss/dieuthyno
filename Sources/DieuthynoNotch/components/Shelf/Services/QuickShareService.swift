@@ -174,7 +174,12 @@ private class SharingServiceDelegate: NSObject {}
             } else {
                 if let tempTextURL = await TemporaryFileStorageService.shared.createTempFile(for: .text(text)) {
                     await shareFilesOrText([tempTextURL], using: shareProvider, from: view)
-                    TemporaryFileStorageService.shared.removeTemporaryFileIfNeeded(at: tempTextURL)
+                    // The share service reads the file after this returns, and a sheet such as AirDrop's can
+                    // stay open for a while before it does.
+                    Task {
+                        try? await Task.sleep(for: .seconds(600))
+                        TemporaryFileStorageService.shared.removeTemporaryFileIfNeeded(at: tempTextURL)
+                    }
                 } else {
                     await shareFilesOrText([text], using: shareProvider, from: view)
                 }

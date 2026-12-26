@@ -127,7 +127,7 @@ final class FileShelfQuickActionExecutor: NSObject, NSSharingServiceDelegate, NS
     /// Sends `urls` to `action`. Returns `true` if the action was dispatched successfully.
     ///
     /// `onTemporaryFilesDone` is invoked once the receiving service or app has had time to read
-    /// any materialized temporary files (immediately for pasteboard, on `NSSharingServiceDelegate`
+    /// any materialized temporary files (once something else is copied for pasteboard, on `NSSharingServiceDelegate`
     /// completion for AirDrop/Messages/Mail, or after a safe grace delay for `NSWorkspace.open`).
     @discardableResult
     func perform(
@@ -186,7 +186,11 @@ final class FileShelfQuickActionExecutor: NSObject, NSSharingServiceDelegate, NS
             pasteboard.clearContents()
             let wrote = pasteboard.writeObjects(existing as [NSURL])
             if let onTemporaryFilesDone {
-                scheduleGracefulCleanup(onTemporaryFilesDone)
+                if wrote {
+                    cleanUpOncePasteboardChanges(pasteboard, onTemporaryFilesDone)
+                } else {
+                    onTemporaryFilesDone()
+                }
             }
             return wrote
 
@@ -336,6 +340,21 @@ final class FileShelfQuickActionExecutor: NSObject, NSSharingServiceDelegate, NS
             }
         }
         return true
+    }
+
+    /// Only the file URL is on the pasteboard, so the file has to stay until something else is copied.
+    private func cleanUpOncePasteboardChanges(
+        _ pasteboard: NSPasteboard,
+        _ cleanup: @escaping @MainActor @Sendable () -> Void
+    ) {
+        let changeCount = pasteboard.changeCount
+        Task { @MainActor in
+            while pasteboard.changeCount == changeCount {
+                try? await Task.sleep(for: Self.tempCleanupGraceDelay)
+            }
+            // A paste started just before the change may still be reading the file.
+            scheduleGracefulCleanup(cleanup)
+        }
     }
 
     private func scheduleGracefulCleanup(_ cleanup: @escaping @MainActor @Sendable () -> Void) {

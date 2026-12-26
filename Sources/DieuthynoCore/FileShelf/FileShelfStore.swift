@@ -219,13 +219,19 @@ public struct FileShelfStore: Equatable, Sendable {
         return removeItems(ids: missingIDs)
     }
 
-    /// Updates `expiresAt` on all currently staged items when the user changes `autoExpireMinutes`.
-    public mutating func applyExpirationPolicy(autoExpireMinutes: Int) {
+    /// Updates `expiresAt` on staged items when the user changes `autoExpireMinutes`.
+    /// Items at `neverExpiringPaths` (files that came from the notch shelf) are left without an expiry.
+    public mutating func applyExpirationPolicy(
+        autoExpireMinutes: Int,
+        neverExpiringPaths: Set<String> = []
+    ) {
         for index in items.indices {
-            items[index].expiresAt = ShelfItem.expirationDate(
-                addedAt: items[index].addedAt,
-                autoExpireMinutes: autoExpireMinutes
-            )
+            items[index].expiresAt = neverExpiringPaths.contains(items[index].normalizedFilePath)
+                ? nil
+                : ShelfItem.expirationDate(
+                    addedAt: items[index].addedAt,
+                    autoExpireMinutes: autoExpireMinutes
+                )
         }
     }
 
@@ -248,6 +254,17 @@ public struct FileShelfStore: Equatable, Sendable {
         decoder.dateDecodingStrategy = .iso8601
         let payload = try decoder.decode(PersistedPayload.self, from: data)
         return FileShelfStore(items: payload.items)
+    }
+
+    /// Decodes whichever items are still readable from a file that `decodeJSON` rejects.
+    public static func decodeReadableItems(_ data: Data) -> FileShelfStore {
+        struct LossyPayload: Decodable {
+            let items: [LossyDecodable<ShelfItem>]
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let payload = try? decoder.decode(LossyPayload.self, from: data)
+        return FileShelfStore(items: payload?.items.compactMap(\.value) ?? [])
     }
 
     private static func applicationSupportDirectoryURL(fileManager: FileManager) -> URL {
