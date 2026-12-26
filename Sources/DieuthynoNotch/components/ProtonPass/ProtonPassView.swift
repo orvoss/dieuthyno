@@ -19,6 +19,8 @@ struct ProtonPassView: View {
     @State private var keyMonitor: Any?
     @State private var rightMode: RightPaneMode = .detail
     @State private var pendingConfirmation: PendingConfirmation?
+    /// Identifies the open form's running submission, so only its own result closes the form.
+    @State private var formSubmission: UUID?
 
     /// What the right-hand pane currently shows.
     private enum RightPaneMode: Equatable {
@@ -111,11 +113,8 @@ struct ProtonPassView: View {
             // while the notch remains open for the keep-open countdown.
             ProtonPassWindowFocus.disableKeyFocusKeepOpen(for: hostWindow)
         }
-        .onChange(of: manager.actionStatus) { _, status in
-            // Close the create / edit form once its action succeeded.
-            if status?.kind == .success, case .form = rightMode {
-                rightMode = .detail
-            }
+        .onChange(of: manager.selectedItemId) {
+            pendingConfirmation = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .protonPassFocusSearch)) { _ in
             if vm.notchState == .open && coordinator.currentView == .protonPass {
@@ -170,6 +169,7 @@ struct ProtonPassView: View {
                 vaults: manager.writableVaults,
                 defaultShareId: manager.defaultWriteShareId,
                 status: manager.actionStatus,
+                isSubmitting: formSubmission != nil,
                 onSubmit: { submitForm(mode, $0) },
                 onCancel: {
                     vm.isSearchFieldActive = false
@@ -183,6 +183,17 @@ struct ProtonPassView: View {
     }
 
     private func submitForm(_ mode: ProtonPassFormMode, _ values: ProtonPassFormValues) {
+        guard formSubmission == nil else { return }
+        let submission = UUID()
+        formSubmission = submission
+        let onFinish: (Bool) -> Void = { succeeded in
+            guard formSubmission == submission else { return }
+            formSubmission = nil
+            if succeeded, case .form = rightMode {
+                rightMode = .detail
+            }
+        }
+
         switch mode {
         case .newLogin:
             manager.createLogin(
@@ -191,20 +202,33 @@ struct ProtonPassView: View {
                 username: values.username,
                 email: values.email,
                 password: values.password,
-                url: values.url
+                url: values.url,
+                onFinish: onFinish
             )
         case .newNote:
-            manager.createNote(shareId: values.shareId, title: values.title, note: values.note)
+            manager.createNote(shareId: values.shareId, title: values.title, note: values.note, onFinish: onFinish)
         case .newAlias:
-            manager.createAlias(shareId: values.shareId, prefix: values.aliasPrefix, title: values.title)
+            manager.createAlias(
+                shareId: values.shareId,
+                prefix: values.aliasPrefix,
+                title: values.title,
+                onFinish: onFinish
+            )
         case .edit(let item):
-            manager.updateItem(item, title: values.title, username: values.username, email: values.email)
+            manager.updateItem(
+                item,
+                title: values.title,
+                username: values.username,
+                email: values.email,
+                onFinish: onFinish
+            )
         }
     }
 
     private func openForm(_ mode: ProtonPassFormMode) {
         manager.dismissActionStatus()
         pendingConfirmation = nil
+        formSubmission = nil
         rightMode = .form(mode)
     }
 
@@ -967,7 +991,7 @@ struct ProtonPassView: View {
                     Text("INSTALL PROTON PASS CLI")
                         .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.94))
-                    Text("boring.notch uses Proton's official pass-cli to read your vaults securely.")
+                    Text("dieuthyno uses Proton's official pass-cli to read your vaults securely.")
                         .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.55))
                 }
@@ -1385,7 +1409,7 @@ struct ProtonPassView: View {
                 return event
             }
 
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
             let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
 
             if flags == .command {

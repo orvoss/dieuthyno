@@ -153,7 +153,7 @@ struct ProtonPassSettings: View {
             } header: {
                 Text("Proton Pass")
             } footer: {
-                Text("Uses Proton's official pass-cli (brew install protonpass/tap/pass-cli). Only non-secret vault metadata (titles, usernames, URLs) is saved locally for instant loading; decrypted secrets stay in memory only, are hidden from screen recording while visible, are evicted 2 minutes after closing the notch, and are wiped immediately on sleep or screen lock.")
+                Text("Uses Proton's official pass-cli (brew install protonpass/tap/pass-cli). Only non-secret vault metadata (titles, usernames, URLs) is saved locally for instant loading; decrypted secrets stay in memory only, are hidden from screen recording while visible, are removed from memory 2 minutes after closing the notch, and are wiped immediately on sleep or screen lock.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -241,6 +241,21 @@ struct ProtonPassSettings: View {
             }
         }
         .navigationTitle("Proton Pass")
+        .alert(
+            "Couldn't Sign Out",
+            isPresented: Binding(
+                get: { manager.signOutError != nil },
+                set: { if !$0 { manager.signOutError = nil } }
+            ),
+            presenting: manager.signOutError
+        ) { _ in
+            Button("Sign Out Anyway", role: .destructive) {
+                manager.logout(force: true)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { error in
+            Text("\(error)\n\nYou're still signed in. Signing out anyway removes the session from this Mac, but it may stay active on Proton's servers.")
+        }
     }
 
     private func submitUnlock() {
