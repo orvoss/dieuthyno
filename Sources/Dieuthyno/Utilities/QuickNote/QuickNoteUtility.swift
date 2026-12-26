@@ -35,7 +35,12 @@ public final class QuickNoteUtility: DieuthynoUtility {
                 windowController.dismiss(.shutdown)
             }
             if configuration.customFilePath != oldValue.customFilePath {
-                windowController.switchStore(to: currentStore)
+                // A no-op when the change came from `changeStorage`, which switches first.
+                do {
+                    try windowController.switchStore(to: currentStore)
+                } catch {
+                    lastSaveError = error.localizedDescription
+                }
                 refreshNoteSnapshot()
             }
             if !Self.isGeometryOnlyChange(from: oldValue, to: configuration) {
@@ -268,7 +273,7 @@ public final class QuickNoteUtility: DieuthynoUtility {
     }
 
     public func resetStorageFileToDefault() {
-        configuration.customFilePath = ""
+        changeStorage(to: "")
     }
 
     public func resetPanelSize() {
@@ -293,10 +298,45 @@ public final class QuickNoteUtility: DieuthynoUtility {
         let resolved = QuickNoteStore.resolveFileURL(customPath: path, defaultDirectory: defaultDirectory)
         let defaultURL = QuickNoteStore.resolveFileURL(customPath: "", defaultDirectory: defaultDirectory)
         if resolved.standardizedFileURL.path == defaultURL.standardizedFileURL.path {
-            configuration.customFilePath = ""
+            changeStorage(to: "")
         } else {
-            configuration.customFilePath = resolved.path
+            changeStorage(to: resolved.path)
         }
+    }
+
+    /// Switches the note file, and records the new path only once the switch has worked.
+    private func changeStorage(to customFilePath: String) {
+        var updated = configuration
+        updated.customFilePath = customFilePath
+        let newStore = Self.makeStore(for: updated)
+
+        do {
+            do {
+                try windowController.switchStore(to: newStore)
+            } catch QuickNoteSwitchError.unsavedText {
+                guard confirmCopyAndSwitch() else { return }
+                guard windowController.copyNoteToPasteboard() else { return }
+                try windowController.switchStore(to: newStore, discardingUnsavedText: true)
+            }
+            configuration.customFilePath = customFilePath
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Couldn't switch to “\(newStore.fileURL.lastPathComponent)”"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+    }
+
+    private func confirmCopyAndSwitch() -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Your latest changes couldn't be saved"
+        alert.informativeText = "Opening another file will replace the text in the note. "
+            + "You can copy the current text to the clipboard first."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Copy Note and Switch")
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     private func handleHotkey() {

@@ -2,6 +2,14 @@ import Foundation
 
 // MARK: - Store
 
+public enum QuickNoteStoreError: LocalizedError, Equatable {
+    case notUTF8
+
+    public var errorDescription: String? {
+        "This file isn't UTF-8 text, so editing it here would damage it."
+    }
+}
+
 /// Plain-text, atomically written persistence for the quick note.
 public struct QuickNoteStore: Equatable, Sendable {
     public static let defaultFileName = "quick-note.md"
@@ -68,26 +76,35 @@ public struct QuickNoteStore: Equatable, Sendable {
         try Data(text.utf8).write(to: fileURL, options: .atomic)
     }
 
-    /// Reads the note. Returns `""` when the file does not exist; rethrows all other read errors.
+    /// Reads the note for editing. Returns `""` when the file does not exist; rethrows all other read errors.
+    /// Throws `QuickNoteStoreError.notUTF8` for text that would not survive being saved again.
     public func loadOrThrow() throws -> String {
+        let data = try readData()
+        let text = String(decoding: data, as: UTF8.self)
+        guard Data(text.utf8) == data else { throw QuickNoteStoreError.notUTF8 }
+        return text
+    }
+
+    /// Reads the note for display only. A missing or unreadable file yields an empty string, and invalid
+    /// UTF-8 is replaced, so never save the result back.
+    public func load() -> String {
+        guard let data = try? readData() else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func readData() throws -> Data {
         do {
-            let data = try Data(contentsOf: fileURL)
-            return String(decoding: data, as: UTF8.self)
+            return try Data(contentsOf: fileURL)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return ""
+            return Data()
         } catch let error as POSIXError where error.code == .ENOENT {
-            return ""
+            return Data()
         } catch let error as NSError
             where (error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError)
                 || (error.domain == NSPOSIXErrorDomain && error.code == Int(POSIXErrorCode.ENOENT.rawValue))
         {
-            return ""
+            return Data()
         }
-    }
-
-    /// Reads the note. A missing or unreadable file yields an empty string.
-    public func load() -> String {
-        (try? loadOrThrow()) ?? ""
     }
 }
 

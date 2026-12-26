@@ -993,14 +993,14 @@ public actor USBCableHardwareReader {
         for attempt in 0..<3 {
             var collected: [T] = []
             var sawAny = false
-            var service = IOIteratorNext(iterator)
-            while service != IO_OBJECT_NULL {
+            while true {
+                let service = IOIteratorNext(iterator)
+                guard service != IO_OBJECT_NULL else { break }
                 sawAny = true
                 defer { IOObjectRelease(service) }
                 if let item = transform(service) {
                     collected.append(item)
                 }
-                service = IOIteratorNext(iterator)
             }
 
             let invalidated = sawAny && IOIteratorIsValid(iterator) == 0
