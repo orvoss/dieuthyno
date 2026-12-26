@@ -657,4 +657,90 @@ final class MouseFixTests: XCTestCase {
         XCTAssertNil(lateHold.performAction)
         XCTAssertEqual(lateHold, .passThrough)
     }
+
+    func testMovingPointerAwayAfterMiddleClickCommitsSingleClickImmediately() throws {
+        var machine = MouseButtonGestureStateMachine()
+        let config = MouseFixConfiguration(doubleClickWindowMs: 280)
+        let linkPoint = PointerPoint(x: 400, y: 300)
+
+        _ = machine.process(
+            event: .buttonDown(button: .middle, location: linkPoint, timestamp: 1.0),
+            configuration: config,
+            frontmostBundleIdentifier: "com.apple.Safari"
+        )
+        let up = machine.process(
+            event: .buttonUp(button: .middle, location: linkPoint, timestamp: 1.05),
+            configuration: config,
+            frontmostBundleIdentifier: "com.apple.Safari"
+        )
+        let dblTimer = try XCTUnwrap(up.scheduleDoubleClickTimer)
+        XCTAssertTrue(machine.isAwaitingSecondClick)
+
+        // Small pointer jitter within double-click tolerance stays in `.awaitingSecondClick`.
+        let smallMove = machine.process(
+            event: .pointerMoved(location: PointerPoint(x: 404, y: 302)),
+            configuration: config,
+            frontmostBundleIdentifier: "com.apple.Safari"
+        )
+        XCTAssertEqual(smallMove, .passThrough)
+        XCTAssertTrue(machine.isAwaitingSecondClick)
+
+        // Moving past the double-click cancel distance commits the click at the original link point immediately.
+        let moveAway = machine.process(
+            event: .pointerMoved(location: PointerPoint(x: 412, y: 300)),
+            configuration: config,
+            frontmostBundleIdentifier: "com.apple.Safari"
+        )
+        XCTAssertTrue(moveAway.cancelDoubleClickTimer)
+        XCTAssertEqual(moveAway.replayButtonClick?.button, .middle)
+        XCTAssertEqual(moveAway.replayButtonClick?.location, linkPoint)
+        XCTAssertEqual(machine.phase, .idle)
+        XCTAssertFalse(machine.isAwaitingSecondClick)
+
+        // Stale double-click timer must be a no-op.
+        let staleTimer = machine.process(
+            event: .doubleClickTimerFired(button: .middle, token: dblTimer.token),
+            configuration: config,
+            frontmostBundleIdentifier: "com.apple.Safari"
+        )
+        XCTAssertEqual(staleTimer, .passThrough)
+    }
+
+    func testRapidMiddleClicksOnDifferentLinksDoNotTriggerDoubleClick() {
+        var machine = MouseButtonGestureStateMachine()
+        let config = MouseFixConfiguration(doubleClickWindowMs: 280)
+        let firstLink = PointerPoint(x: 400, y: 300)
+        let secondLink = PointerPoint(x: 400, y: 360)
+
+        _ = machine.process(
+            event: .buttonDown(button: .middle, location: firstLink, timestamp: 1.0),
+            configuration: config,
+            frontmostBundleIdentifier: "com.apple.Safari"
+        )
+        _ = machine.process(
+            event: .buttonUp(button: .middle, location: firstLink, timestamp: 1.04),
+            configuration: config,
+            frontmostBundleIdentifier: "com.apple.Safari"
+        )
+        XCTAssertTrue(machine.isAwaitingSecondClick)
+
+        // Rapid second middle-click on a different link flushes the first click instead of firing Smart Zoom.
+        let secondDown = machine.process(
+            event: .buttonDown(button: .middle, location: secondLink, timestamp: 1.15),
+            configuration: config,
+            frontmostBundleIdentifier: "com.apple.Safari"
+        )
+        XCTAssertTrue(secondDown.consumeOriginalEvent)
+        XCTAssertTrue(secondDown.cancelDoubleClickTimer)
+        XCTAssertEqual(secondDown.replayButtonClick?.button, .middle)
+        XCTAssertEqual(secondDown.replayButtonClick?.location, firstLink)
+
+        let secondUp = machine.process(
+            event: .buttonUp(button: .middle, location: secondLink, timestamp: 1.19),
+            configuration: config,
+            frontmostBundleIdentifier: "com.apple.Safari"
+        )
+        XCTAssertNil(secondUp.performAction)
+        XCTAssertNotNil(secondUp.scheduleDoubleClickTimer)
+    }
 }

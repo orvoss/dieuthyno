@@ -90,8 +90,18 @@ public final class MouseActionDispatcher {
     }
 
     /// Replays a native press + release for an extra mouse button (e.g. Middle Click when not dragged).
+    ///
+    /// If the pointer has already moved away from `location` (for example during a double-click wait),
+    /// immediately restores the pointer to its current location so replaying the click at the original
+    /// target never pulls the cursor back.
     public func replayOtherMouseClick(button: MouseButton, at location: CGPoint, flags: CGEventFlags) {
-        postOtherMouseClick(buttonNumber: Int64(button.rawValue), at: location, flags: flags)
+        let currentLocation = CGEvent(source: nil)?.location
+        postOtherMouseClick(
+            buttonNumber: Int64(button.rawValue),
+            at: location,
+            flags: flags,
+            restoreCursorTo: currentLocation
+        )
     }
 
     /// Emits zoom in/out steps (triggered by Modifier + Scroll).
@@ -150,7 +160,12 @@ public final class MouseActionDispatcher {
         up.post(tap: .cgSessionEventTap)
     }
 
-    private func postOtherMouseClick(buttonNumber: Int64, at location: CGPoint, flags: CGEventFlags) {
+    private func postOtherMouseClick(
+        buttonNumber: Int64,
+        at location: CGPoint,
+        flags: CGEventFlags,
+        restoreCursorTo: CGPoint? = nil
+    ) {
         let source = CGEventSource(stateID: .hidSystemState)
         guard let down = CGEvent(
                 mouseEventSource: source,
@@ -180,6 +195,18 @@ public final class MouseActionDispatcher {
 
         down.post(tap: .cgSessionEventTap)
         up.post(tap: .cgSessionEventTap)
+
+        if let restoreCursorTo,
+           hypot(restoreCursorTo.x - location.x, restoreCursorTo.y - location.y) > 0.5,
+           let move = CGEvent(
+               mouseEventSource: source,
+               mouseType: .mouseMoved,
+               mouseCursorPosition: restoreCursorTo,
+               mouseButton: .left
+           ) {
+            move.setIntegerValueField(.eventSourceUserData, value: DieuthynoSyntheticEvent.tag)
+            move.post(tap: .cgSessionEventTap)
+        }
     }
 
     private func postKeyCombo(keyCode: CGKeyCode, flags: CGEventFlags) {

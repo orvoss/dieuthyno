@@ -18,9 +18,11 @@ import DieuthynoCore
 /// Must be created, configured, started, and stopped on the main thread.
 @MainActor
 public final class MouseFixEventTap {
-    /// Holds workspace observer tokens so the nonisolated `deinit` can hand them to the main actor.
+    /// Holds workspace observer tokens and temporary event monitors so the nonisolated `deinit`
+    /// can hand them to the main actor.
     private final class ObserverBox: @unchecked Sendable {
         var tokens: [NSObjectProtocol] = []
+        var doubleClickMoveMonitor: Any?
     }
 
     private static let priority = 30
@@ -96,6 +98,10 @@ public final class MouseFixEventTap {
                 NSWorkspace.shared.notificationCenter.removeObserver(token)
             }
             box.tokens.removeAll()
+            if let monitor = box.doubleClickMoveMonitor {
+                NSEvent.removeMonitor(monitor)
+                box.doubleClickMoveMonitor = nil
+            }
         }
     }
 
@@ -141,6 +147,7 @@ public final class MouseFixEventTap {
         stopAnimationTimer()
         cancelHoldTimer()
         cancelDoubleClickTimer()
+        removeDoubleClickMoveMonitor()
         scrollEngine.reset()
         buttonMachine.reset()
         activeButtonBundleIdentifier = nil
@@ -232,6 +239,7 @@ public final class MouseFixEventTap {
             EventTapHub.shared.unregister(channel: .pointer, id: buttonHubID)
             cancelHoldTimer()
             cancelDoubleClickTimer()
+            removeDoubleClickMoveMonitor()
             buttonMachine.reset()
             setDragTapEnabled(false)
         }
@@ -546,6 +554,7 @@ public final class MouseFixEventTap {
                 frontmostBundleIdentifier: targetBundle
             )
             setDragTapEnabled(buttonMachine.needsActiveDragMonitoring)
+            updateDoubleClickMoveMonitor()
             return apply(buttonDecision: decision, originalEvent: event)
 
         case .otherMouseUp:
@@ -556,6 +565,7 @@ public final class MouseFixEventTap {
                 frontmostBundleIdentifier: targetBundle
             )
             setDragTapEnabled(buttonMachine.needsActiveDragMonitoring)
+            updateDoubleClickMoveMonitor()
             if buttonMachine.phase == .idle {
                 activeButtonBundleIdentifier = nil
             }
@@ -586,6 +596,7 @@ public final class MouseFixEventTap {
             frontmostBundleIdentifier: activeButtonBundleIdentifier
         )
         setDragTapEnabled(buttonMachine.needsActiveDragMonitoring)
+        updateDoubleClickMoveMonitor()
         return apply(buttonDecision: decision, originalEvent: event)
     }
 
@@ -665,6 +676,7 @@ public final class MouseFixEventTap {
                     frontmostBundleIdentifier: self.activeButtonBundleIdentifier
                 )
                 self.setDragTapEnabled(self.buttonMachine.needsActiveDragMonitoring)
+                self.updateDoubleClickMoveMonitor()
                 _ = self.apply(buttonDecision: decision, originalEvent: nil)
             }
         }
@@ -689,6 +701,10 @@ public final class MouseFixEventTap {
                     frontmostBundleIdentifier: self.activeButtonBundleIdentifier
                 )
                 self.setDragTapEnabled(self.buttonMachine.needsActiveDragMonitoring)
+                self.updateDoubleClickMoveMonitor()
+                if self.buttonMachine.phase == .idle {
+                    self.activeButtonBundleIdentifier = nil
+                }
                 _ = self.apply(buttonDecision: decision, originalEvent: nil)
             }
         }
@@ -699,6 +715,48 @@ public final class MouseFixEventTap {
     private func cancelDoubleClickTimer() {
         doubleClickTimerWorkItem?.cancel()
         doubleClickTimerWorkItem = nil
+    }
+
+    private func updateDoubleClickMoveMonitor() {
+        let shouldMonitor = isButtonTapEnabled && buttonMachine.isAwaitingSecondClick
+        if shouldMonitor {
+            guard observerBox.doubleClickMoveMonitor == nil else { return }
+            observerBox.doubleClickMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.handleDoubleClickWindowPointerMove()
+                }
+            }
+        } else {
+            removeDoubleClickMoveMonitor()
+        }
+    }
+
+    private func removeDoubleClickMoveMonitor() {
+        if let monitor = observerBox.doubleClickMoveMonitor {
+            NSEvent.removeMonitor(monitor)
+            observerBox.doubleClickMoveMonitor = nil
+        }
+    }
+
+    private func handleDoubleClickWindowPointerMove() {
+        guard isButtonTapEnabled, buttonMachine.isAwaitingSecondClick else {
+            removeDoubleClickMoveMonitor()
+            return
+        }
+
+        let loc = CGEvent(source: nil)?.location ?? NSEvent.mouseLocationInQuartzCoordinates
+        let point = PointerPoint(x: Double(loc.x), y: Double(loc.y))
+        let decision = buttonMachine.process(
+            event: .pointerMoved(location: point),
+            configuration: configuration,
+            frontmostBundleIdentifier: activeButtonBundleIdentifier
+        )
+        setDragTapEnabled(buttonMachine.needsActiveDragMonitoring)
+        updateDoubleClickMoveMonitor()
+        if buttonMachine.phase == .idle {
+            activeButtonBundleIdentifier = nil
+        }
+        _ = apply(buttonDecision: decision, originalEvent: nil)
     }
 
     // MARK: - Helpers

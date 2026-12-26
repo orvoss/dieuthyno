@@ -5,6 +5,7 @@ public enum MouseButtonInputEvent: Equatable, Sendable {
     case buttonDown(button: MouseButton, location: PointerPoint, timestamp: TimeInterval)
     case buttonDragged(button: MouseButton, location: PointerPoint, timestamp: TimeInterval)
     case buttonUp(button: MouseButton, location: PointerPoint, timestamp: TimeInterval)
+    case pointerMoved(location: PointerPoint)
     case holdTimerFired(button: MouseButton, token: UInt64)
     case doubleClickTimerFired(button: MouseButton, token: UInt64)
     case reset
@@ -107,6 +108,9 @@ public struct MouseButtonGestureStateMachine: Sendable {
     /// Movement distance (points) beyond which a pending click-and-hold timer is cancelled so
     /// intentional drags never accidentally fire a hold action mid-motion.
     public static let holdCancelJitterDistance: Double = 6.0
+    /// Movement distance (points) beyond which a pending double-click window is cancelled and
+    /// committed immediately as a single click so moving away from a link never waits or jumps back.
+    public static let doubleClickCancelDistance: Double = 8.0
 
     public private(set) var phase: Phase = .idle
     private var nextToken: UInt64 = 1
@@ -130,6 +134,15 @@ public struct MouseButtonGestureStateMachine: Sendable {
         case .idle, .immediateTriggered, .awaitingSecondClick:
             return false
         }
+    }
+
+    /// True while waiting for a possible second click after a button release.
+    /// Allows `MouseFixEventTap` to monitor pointer movement only during the brief double-click window.
+    public var isAwaitingSecondClick: Bool {
+        if case .awaitingSecondClick = phase {
+            return true
+        }
+        return false
     }
 
     public init() {}
@@ -175,13 +188,19 @@ public struct MouseButtonGestureStateMachine: Sendable {
             // Check if this is a rapid second press of a button awaiting double-click.
             var isSecondClickCandidate = false
             var cancelDblTimer = false
-            if case .awaitingSecondClick(let pendingButton, _, let releaseTime, _) = phase {
+            var flushedReplayClick: (button: MouseButton, location: PointerPoint)?
+            if case .awaitingSecondClick(let pendingButton, let pendingLocation, let releaseTime, _) = phase {
                 cancelDblTimer = true
+                let distance = hypot(location.x - pendingLocation.x, location.y - pendingLocation.y)
                 if pendingButton == button
-                    && (timestamp - releaseTime) * 1000.0 <= configuration.doubleClickWindowMs {
+                    && (timestamp - releaseTime) * 1000.0 <= configuration.doubleClickWindowMs
+                    && distance <= Self.doubleClickCancelDistance {
                     isSecondClickCandidate = true
                 } else {
                     phase = .idle
+                    if configuration.binding(for: pendingButton, trigger: .click) == nil {
+                        flushedReplayClick = (button: pendingButton, location: pendingLocation)
+                    }
                 }
             }
 
@@ -192,6 +211,7 @@ public struct MouseButtonGestureStateMachine: Sendable {
                     return MouseButtonDecision(
                         consumeOriginalEvent: true,
                         performAction: clickBinding.action,
+                        replayButtonClick: flushedReplayClick,
                         cancelDoubleClickTimer: cancelDblTimer
                     )
                 }
@@ -229,6 +249,7 @@ public struct MouseButtonGestureStateMachine: Sendable {
 
             return MouseButtonDecision(
                 consumeOriginalEvent: true,
+                replayButtonClick: flushedReplayClick,
                 scheduleHoldTimer: scheduleHold,
                 cancelDoubleClickTimer: cancelDblTimer
             )
@@ -414,6 +435,31 @@ public struct MouseButtonGestureStateMachine: Sendable {
 
             case .idle, .awaitingSecondClick:
                 return .passThrough
+            }
+
+        case .pointerMoved(let location):
+            guard case .awaitingSecondClick(let activeButton, let clickLocation, _, _) = phase else {
+                return .passThrough
+            }
+
+            let distance = hypot(location.x - clickLocation.x, location.y - clickLocation.y)
+            guard distance > Self.doubleClickCancelDistance else {
+                return .passThrough
+            }
+
+            phase = .idle
+            if let clickBinding = configuration.binding(for: activeButton, trigger: .click) {
+                return MouseButtonDecision(
+                    consumeOriginalEvent: false,
+                    performAction: clickBinding.action,
+                    cancelDoubleClickTimer: true
+                )
+            } else {
+                return MouseButtonDecision(
+                    consumeOriginalEvent: false,
+                    replayButtonClick: (button: activeButton, location: clickLocation),
+                    cancelDoubleClickTimer: true
+                )
             }
 
         case .doubleClickTimerFired(let button, let token):
