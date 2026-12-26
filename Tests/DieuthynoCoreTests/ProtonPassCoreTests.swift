@@ -863,6 +863,7 @@ final class ProtonPassFuzzySearchTests: XCTestCase {
 
     func testIsBrowserAppName() {
         XCTAssertTrue(Search.isBrowserAppName("Safari"))
+        XCTAssertTrue(Search.isBrowserAppName("Safari Technology Preview"))
         XCTAssertTrue(Search.isBrowserAppName(" Google Chrome "))
         XCTAssertTrue(Search.isBrowserAppName("ARC"))
         XCTAssertTrue(Search.isBrowserAppName("Brave Browser"))

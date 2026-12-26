@@ -53,7 +53,7 @@ enum ProtonPassWindowFocus {
     static func disableKeyFocusIfAppropriate(for window: NSWindow?, currentView: NotchViews, isOpen: Bool) {
         guard let window else { return }
         // Preserve key input only if an interactive input tab is active and open
-        if isOpen && (currentView == .omnia || currentView == .calendar) {
+        if isOpen && (currentView == .omnia || currentView == .calendar || currentView == .clipboard) {
             return
         }
         disableKeyFocusKeepOpen(for: window)
@@ -1193,6 +1193,7 @@ struct ProtonPassItemFormView: View {
     let mode: ProtonPassFormMode
     let vaults: [ProtonPassVault]
     let status: ProtonPassActionStatus?
+    let isSubmitting: Bool
     let onSubmit: (ProtonPassFormValues) -> Void
     let onCancel: () -> Void
     let onFocusChange: (Bool) -> Void
@@ -1206,6 +1207,7 @@ struct ProtonPassItemFormView: View {
         vaults: [ProtonPassVault],
         defaultShareId: String?,
         status: ProtonPassActionStatus?,
+        isSubmitting: Bool,
         onSubmit: @escaping (ProtonPassFormValues) -> Void,
         onCancel: @escaping () -> Void,
         onFocusChange: @escaping (Bool) -> Void,
@@ -1214,6 +1216,7 @@ struct ProtonPassItemFormView: View {
         self.mode = mode
         self.vaults = vaults
         self.status = status
+        self.isSubmitting = isSubmitting
         self.onSubmit = onSubmit
         self.onCancel = onCancel
         self.onFocusChange = onFocusChange
@@ -1386,7 +1389,7 @@ struct ProtonPassItemFormView: View {
                         .background(RoundedRectangle(cornerRadius: 6).fill(ProtonPassPalette.violet))
                 }
                 .buttonStyle(.plain)
-                .disabled(status?.kind == .progress)
+                .disabled(isSubmitting)
             }
         }
         .onDisappear {

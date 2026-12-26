@@ -1259,7 +1259,12 @@ enum ProtonPassJSONParser {
         }
     }
 
-    private static func normalizeExtraFields(_ raw: Any?, section: String?) -> [ProtonPassExtraField] {
+    /// `idPrefix` keeps field IDs unique between sections with the same name, or without one.
+    private static func normalizeExtraFields(
+        _ raw: Any?,
+        section: String?,
+        idPrefix: String = ""
+    ) -> [ProtonPassExtraField] {
         guard let arr = array(raw) else { return [] }
         var fields: [ProtonPassExtraField] = []
 
@@ -1267,7 +1272,7 @@ enum ProtonPassJSONParser {
             guard let obj = dict(entry) else { continue }
             guard let name = trimOrNil(obj["name"] ?? obj["key"]) else { continue }
 
-            let fieldId = "\(section ?? "root")-\(name)-\(index)"
+            let fieldId = "\(idPrefix)\(section ?? "root")-\(name)-\(index)"
 
             // pass-cli 2.5+ shape: {"name": "PIN", "content": {"Hidden": "1234"}}
             if let content = dict(obj["content"]) {
@@ -1340,12 +1345,13 @@ enum ProtonPassJSONParser {
     private static func normalizeSections(_ raw: Any?) -> [ProtonPassExtraField] {
         guard let arr = array(raw) else { return [] }
         var fields: [ProtonPassExtraField] = []
-        for entry in arr {
+        for (index, entry) in arr.enumerated() {
             guard let sectionObj = dict(entry) else { continue }
             let sectionName = trimOrNil(sectionObj["section_name"] ?? sectionObj["name"])
             let sectionFields = normalizeExtraFields(
                 sectionObj["section_fields"] ?? sectionObj["fields"],
-                section: sectionName
+                section: sectionName,
+                idPrefix: "section\(index)-"
             )
             fields.append(contentsOf: sectionFields)
         }
