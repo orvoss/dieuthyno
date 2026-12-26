@@ -671,7 +671,11 @@ struct OmniaConversationView: View {
         if msg.isMedia {
             let preview = msg.previewText
             let generic: Set<String> = ["Photo", "Video", "Voice message", "File", "Sticker"]
-            return generic.contains(preview) ? nil : preview
+            if generic.contains(preview) { return nil }
+            // `previewText` is a single line; a caption keeps its line breaks here.
+            return msg.isRedacted || msg.isEncrypted
+                ? preview
+                : msg.body.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return msg.body.isEmpty ? msg.previewText : msg.body
     }
@@ -1366,7 +1370,10 @@ private struct OmniaLightboxView: View {
                 didFail = true
             }
         case .video, .audio:
-            if let url = await manager.downloadMediaFile(mxc: item.mxc, fileName: item.fileName) {
+            let url = await manager.downloadMediaFile(mxc: item.mxc, fileName: item.fileName)
+            // The download outlives this view: don't start playing once the lightbox has been closed.
+            guard !Task.isCancelled else { return }
+            if let url {
                 let newPlayer = AVPlayer(url: url)
                 player = newPlayer
                 newPlayer.play()
@@ -1453,6 +1460,8 @@ struct OmniaInputField: NSViewRepresentable {
     var fontSize: CGFloat = 11.5
     /// Change this value to ask the field to take keyboard focus.
     var focusToken: Int = 0
+    /// Takes keyboard focus as soon as the field is shown.
+    var focusesOnAppear: Bool = false
     var onTextChange: (String) -> Void = { _ in }
     var onSubmit: () -> Void = {}
     var onEscape: () -> Void = {}
@@ -1502,7 +1511,16 @@ struct OmniaInputField: NSViewRepresentable {
             context.coordinator.parent.onFocusChange(focused)
         }
         context.coordinator.lastFocusToken = focusToken
+        if focusesOnAppear { focusSoon(field) }
         return field
+    }
+
+    /// The panel may still be opening: give it a moment before taking key status.
+    private func focusSoon(_ field: FocusableOmniaReplyField) {
+        Task { @MainActor [weak field] in
+            try? await Task.sleep(for: .milliseconds(220))
+            field?.focusInsideNotchPanel()
+        }
     }
 
     func updateNSView(_ nsView: FocusableOmniaReplyField, context: Context) {
@@ -1519,11 +1537,7 @@ struct OmniaInputField: NSViewRepresentable {
 
         if focusToken != context.coordinator.lastFocusToken {
             context.coordinator.lastFocusToken = focusToken
-            // The panel may still be opening: give it a moment before taking key status.
-            Task { @MainActor [weak nsView] in
-                try? await Task.sleep(for: .milliseconds(220))
-                nsView?.focusInsideNotchPanel()
-            }
+            focusSoon(nsView)
         }
     }
 
