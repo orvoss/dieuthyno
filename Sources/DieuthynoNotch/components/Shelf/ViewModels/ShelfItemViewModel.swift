@@ -127,22 +127,18 @@ final class ShelfItemViewModel: ObservableObject {
         Task {
             var itemsToShare: [Any] = []
             var fileURLs: [URL] = []
-            if case .text(let text) = item.kind {
-                itemsToShare.append(text)
-            } else {
-                for item in ShelfSelectionModel.shared.selectedItems(in: ShelfStateViewModel.shared.items) {
-                    switch item.kind {
-                    case .file:
-                        // Use immediate update for user-initiated share action
-                        if let url = ShelfStateViewModel.shared.resolveAndUpdateBookmark(for: item) {
-                            itemsToShare.append(url)
-                            fileURLs.append(url)
-                        }
-                    case .text(let string):
-                        itemsToShare.append(string)
-                    case .link(let url):
+            for item in ShelfSelectionModel.shared.selectedItems(in: ShelfStateViewModel.shared.items) {
+                switch item.kind {
+                case .file:
+                    // Use immediate update for user-initiated share action
+                    if let url = ShelfStateViewModel.shared.resolveAndUpdateBookmark(for: item) {
                         itemsToShare.append(url)
+                        fileURLs.append(url)
                     }
+                case .text(let string):
+                    itemsToShare.append(string)
+                case .link(let url):
+                    itemsToShare.append(url)
                 }
             }
             
@@ -531,15 +527,14 @@ final class ShelfItemViewModel: ObservableObject {
                         // Start security-scoped access for all URLs and keep them active
                         ShelfItemViewModel.copiedURLs = fileURLs.filter { $0.startAccessingSecurityScopedResource() }
                         NSLog("🔐 Started security-scoped access for \(ShelfItemViewModel.copiedURLs.count) copied files")
-                        
-                        // Write to pasteboard
-                        pb.writeObjects(fileURLs as [NSURL])
-                    } else {
-                        let strings = selected.map { $0.displayName }
-                        if !strings.isEmpty {
-                            pb.setString(strings.joined(separator: "\n"), forType: .string)
-                        }
                     }
+
+                    var contents: [NSPasteboardWriting] = fileURLs.map { $0 as NSURL }
+                    let strings = selected.compactMap { $0.stringContent }
+                    if !strings.isEmpty {
+                        contents.append(strings.joined(separator: "\n") as NSString)
+                    }
+                    pb.writeObjects(contents)
                 }
 
             case "Remove":
@@ -751,6 +746,14 @@ final class ShelfItemViewModel: ObservableObject {
             }
         }
         
+        private static func isSameFile(_ lhs: URL, _ rhs: URL) -> Bool {
+            let key = URLResourceKey.fileResourceIdentifierKey
+            guard let left = try? lhs.resourceValues(forKeys: [key]).fileResourceIdentifier,
+                  let right = try? rhs.resourceValues(forKeys: [key]).fileResourceIdentifier
+            else { return lhs.standardizedFileURL == rhs.standardizedFileURL }
+            return left.isEqual(right)
+        }
+
         @MainActor
         private func showRenameDialog(for item: ShelfItem) {
             guard case let .file(bookmarkData) = item.kind else { return }
@@ -771,6 +774,13 @@ final class ShelfItemViewModel: ObservableObject {
                                 do {
                                     NSLog("🔐 Rename: moving from \(fileURL.path) to \(newURL.path) (securityScope=\(didStart))")
 
+                                    // The save panel has already confirmed replacing an existing file. Skip this
+                                    // for a change of case only, where the "existing" file is this one.
+                                    if FileManager.default.fileExists(atPath: newURL.path),
+                                       !Self.isSameFile(fileURL, newURL)
+                                    {
+                                        try FileManager.default.trashItem(at: newURL, resultingItemURL: nil)
+                                    }
                                     try FileManager.default.moveItem(at: fileURL, to: newURL)
 
                                     if let newBookmark = try? Bookmark(url: newURL) {
@@ -912,13 +922,10 @@ final class ShelfItemViewModel: ObservableObject {
             accessoryView.addSubview(separatorLine)
             
             // MARK: Format-specific options (shown/hidden based on format selection)
-            let qualityRow = NSView(frame: NSRect(x: 0, y: 15, width: 380, height: 30))
-            qualityRow.wantsLayer = true
-            
             let qualityLabel = NSTextField(labelWithString: "Compression:")
             qualityLabel.frame = NSRect(x: 0, y: 7, width: 100, height: 20)
             qualityLabel.font = .systemFont(ofSize: 12, weight: .medium)
-            qualityRow.addSubview(qualityLabel)
+            accessoryView.addSubview(qualityLabel)
             
             let qualitySlider = NSSlider(frame: NSRect(x: 120, y: 12, width: 200, height: 20))
             qualitySlider.minValue = 0.0

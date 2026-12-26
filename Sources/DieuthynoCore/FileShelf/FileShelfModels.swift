@@ -105,7 +105,8 @@ public struct ShelfItem: Codable, Identifiable, Equatable, Hashable, Sendable {
         let units = ["B", "KB", "MB", "GB", "TB"]
         var value = Double(clamped)
         var unitIndex = 0
-        while value >= 1000 && unitIndex < units.count - 1 {
+        // 999.5 and up would round to "1000", so move to the next unit instead.
+        while value >= 999.5 && unitIndex < units.count - 1 {
             value /= 1000
             unitIndex += 1
         }

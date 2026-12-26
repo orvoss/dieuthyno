@@ -33,10 +33,11 @@ final class FileShelfStagingManager {
     // MARK: - Local File References (Never Duplicated)
 
     /// Creates a lightweight reference `ShelfItem` pointing directly at an existing local file or folder.
-    /// Never copies the file and always marks `isManagedTemporaryFile = false`.
+    /// Never copies the file. Only pass `isManagedTemporaryFile` for files inside the staging folder.
     func makeLocalShelfItem(
         for url: URL,
         autoExpireMinutes: Int,
+        isManagedTemporaryFile: Bool = false,
         now: Date = Date()
     ) -> ShelfItem? {
         guard url.isFileURL else { return nil }
@@ -63,7 +64,7 @@ final class FileShelfStagingManager {
             fileURL: standardized,
             displayName: displayName,
             kind: kind,
-            isManagedTemporaryFile: false,
+            isManagedTemporaryFile: isManagedTemporaryFile,
             addedAt: now,
             expiresAt: ShelfItem.expirationDate(addedAt: now, autoExpireMinutes: autoExpireMinutes),
             byteSize: byteSize
@@ -331,6 +332,23 @@ final class FileShelfStagingManager {
                 try? fileManager.removeItem(at: parent)
             }
         }
+    }
+
+    /// Items for every file in the staging folder that isn't in `excludingPaths`. Used to put files back on the
+    /// shelf when the saved item list is unreadable.
+    func recoverStagedItems(excludingPaths: Set<String>, autoExpireMinutes: Int) -> [ShelfItem] {
+        func visibleContents(of directory: URL) -> [URL] {
+            ((try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? [])
+                .filter { !$0.hasPrefix(".") }
+                .sorted()
+                .map { directory.appendingPathComponent($0) }
+        }
+        return visibleContents(of: stagingDirectoryURL)
+            .flatMap { $0.lastPathComponent.hasPrefix("promise-") ? visibleContents(of: $0) : [$0] }
+            .filter { !excludingPaths.contains($0.standardizedFileURL.path) }
+            .compactMap {
+                makeLocalShelfItem(for: $0, autoExpireMinutes: autoExpireMinutes, isManagedTemporaryFile: true)
+            }
     }
 
     /// Removes orphaned files left behind inside `stagingDirectoryURL` that are no longer referenced

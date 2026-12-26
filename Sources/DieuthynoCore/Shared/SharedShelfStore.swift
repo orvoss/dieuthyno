@@ -79,7 +79,7 @@ public struct SharedShelfEntry: Codable, Identifiable, Equatable, Sendable {
 }
 
 /// Decodes to `nil` instead of throwing, so one corrupt array element does not discard the rest.
-private struct LossyDecodable<T: Decodable>: Decodable {
+struct LossyDecodable<T: Decodable>: Decodable {
     let value: T?
 
     init(from decoder: Decoder) throws {
@@ -139,6 +139,7 @@ public final class SharedShelfStore {
         self.fileManager = fileManager
         migrateLegacyIfNeeded(from: legacyStorageURL)
         entries = loadEntries()
+        followMovedFiles()
     }
 
     // MARK: - Default Locations
@@ -214,13 +215,16 @@ public final class SharedShelfStore {
         return added
     }
 
-    /// Removes the file entries matching the given URLs (by standardized path). Returns how many were removed.
+    /// Removes the file entries matching the given URLs, by recorded path or, for files that have moved since,
+    /// by current path. Returns how many were removed.
     @discardableResult
     public func removeFileURLs(_ urls: [URL], sourceID: String) -> Int {
         let paths = Set(urls.filter(\.isFileURL).map { $0.standardizedFileURL.path })
         guard !paths.isEmpty else { return 0 }
         return removeEntries(sourceID: sourceID) { entry in
-            entry.normalizedFilePath.map(paths.contains) ?? false
+            guard let recordedPath = entry.normalizedFilePath else { return false }
+            if paths.contains(recordedPath) { return true }
+            return resolvedURL(for: entry).map { paths.contains($0.path) } ?? false
         }
     }
 
@@ -273,6 +277,25 @@ public final class SharedShelfStore {
             object: self,
             userInfo: [SharedShelfSourceID.userInfoKey: sourceID]
         )
+    }
+
+    /// Updates entries whose file was moved while the app wasn't running, so every surface matches them by the
+    /// same path. Entries that end up at the same path are merged.
+    private func followMovedFiles() {
+        var seen = Set<String>()
+        let updated = entries.compactMap { entry -> SharedShelfEntry? in
+            guard let recordedPath = entry.normalizedFilePath else { return entry }
+            var entry = entry
+            if let url = resolvedURL(for: entry), url.path != recordedPath {
+                entry.fileURL = url
+                entry.displayName = url.lastPathComponent
+                entry.bookmarkData = (try? url.bookmarkData(options: [])) ?? entry.bookmarkData
+            }
+            return seen.insert(entry.normalizedFilePath ?? recordedPath).inserted ? entry : nil
+        }
+        guard updated != entries else { return }
+        entries = updated
+        persist()
     }
 
     private func resolvedURL(for entry: SharedShelfEntry) -> URL? {
