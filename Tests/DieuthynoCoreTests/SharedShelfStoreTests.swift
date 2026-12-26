@@ -392,7 +392,7 @@ final class SharedShelfStoreTests: XCTestCase {
         XCTAssertEqual(store.fileEntryPaths.count, 2)
     }
 
-    func testResolveFileURLsDropsDuplicatePaths() throws {
+    func testDuplicatePathsAreMergedOnLoad() throws {
         let dir = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let file = try makeFile("a.txt", in: dir)
@@ -408,6 +408,22 @@ final class SharedShelfStoreTests: XCTestCase {
         try encoder.encode(seeded).write(to: storage)
 
         let store = SharedShelfStore(storageURL: storage)
+
+        XCTAssertEqual(store.entries.map(\.id), [seeded[0].id])
+        XCTAssertEqual(store.resolveFileURLs().count, 1)
+    }
+
+    func testResolveFileURLsDropsDuplicatePaths() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let original = try makeFile("before.txt", in: dir)
+        let store = SharedShelfStore(storageURL: storageURL(in: dir))
+        store.addFileURLs([original], sourceID: SharedShelfSourceID.floatingShelf)
+
+        // Moving the file while the store is loaded leaves the first entry at the old path.
+        try FileManager.default.moveItem(at: original, to: dir.appendingPathComponent("after.txt"))
+        let current = try XCTUnwrap(store.resolveFileURLs().first)
+        store.addFileURLs([current], sourceID: SharedShelfSourceID.notchShelf)
 
         XCTAssertEqual(store.entries.count, 2)
         XCTAssertEqual(store.resolveFileURLs().count, 1)
