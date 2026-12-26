@@ -11,6 +11,16 @@ public actor SystemTelemetrySampler {
         public let hasValidCPUDelta: Bool
         public let hasValidNetworkDelta: Bool
 
+        public init(
+            snapshot: SystemTelemetrySnapshot,
+            hasValidCPUDelta: Bool,
+            hasValidNetworkDelta: Bool
+        ) {
+            self.snapshot = snapshot
+            self.hasValidCPUDelta = hasValidCPUDelta
+            self.hasValidNetworkDelta = hasValidNetworkDelta
+        }
+
         public var needsWarmupSample: Bool {
             !hasValidCPUDelta || !hasValidNetworkDelta
         }

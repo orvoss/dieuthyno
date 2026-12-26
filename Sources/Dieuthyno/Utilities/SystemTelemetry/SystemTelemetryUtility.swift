@@ -8,6 +8,7 @@ import SwiftUI
 @Observable
 public final class SystemTelemetryUtility: DieuthynoUtility {
     private static let configStorageKey = "dieuthyno.systemTelemetry.configuration"
+    private nonisolated static let powerSubscriberID = "system-telemetry"
 
     public let descriptor = UtilityDescriptor(
         id: "system-telemetry",
@@ -43,6 +44,7 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
     private struct ExternalState: Equatable {
         let menuBarTitle: String?
         let menuBarSymbolName: String
+        let menuBarImageKey: String?
         let healthState: UtilityHealthState
         let statusLine: String
     }
@@ -60,6 +62,8 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
     @ObservationIgnored
     private nonisolated(unsafe) var didWakeObserver: NSObjectProtocol?
     @ObservationIgnored
+    private nonisolated(unsafe) var isPowerSourceSubscribed: Bool = false
+    @ObservationIgnored
     private nonisolated(unsafe) var sampleTask: Task<Void, Never>?
     @ObservationIgnored
     private nonisolated(unsafe) var warmupTask: Task<Void, Never>?
@@ -71,6 +75,8 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
     private var lastNotifiedExternalState: ExternalState?
     @ObservationIgnored
     private var isStarted: Bool = false
+    @ObservationIgnored
+    private var cachedBatteryImage: (key: String, image: NSImage)?
 
     public var isEnabled: Bool {
         get { configuration.isEnabled }
@@ -79,6 +85,36 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
 
     public var healthState: UtilityHealthState {
         configuration.isEnabled ? .active : .disabled
+    }
+
+    /// Battery state shown by the menu bar icon, or `nil` when the glyph shouldn't be drawn
+    /// (utility off, no snapshot yet, or Mac without an internal battery).
+    private var batteryGlyphState: (percent: Int, isCharging: Bool, isPluggedIn: Bool)? {
+        guard configuration.isEnabled,
+              let battery = latestSnapshot?.battery,
+              battery.hasBattery,
+              let percent = battery.chargePercent
+        else { return nil }
+        return (percent, battery.isCharging, battery.isPluggedIn)
+    }
+
+    public var menuBarImageKey: String? {
+        guard let state = batteryGlyphState else { return nil }
+        return "systemtelemetry.battery.\(state.percent).\(state.isCharging).\(state.isPluggedIn)"
+    }
+
+    public var menuBarImage: NSImage? {
+        guard let state = batteryGlyphState, let key = menuBarImageKey else { return nil }
+        if let cached = cachedBatteryImage, cached.key == key {
+            return cached.image
+        }
+        let image = BatteryMenuBarIconRenderer.menuBarTemplateImage(
+            percent: state.percent,
+            isCharging: state.isCharging,
+            isPluggedIn: state.isPluggedIn
+        )
+        cachedBatteryImage = (key, image)
+        return image
     }
 
     public var menuBarTitle: String? {
@@ -136,6 +172,11 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
         if let didWakeObserver {
             center.removeObserver(didWakeObserver)
         }
+        if isPowerSourceSubscribed {
+            Task { @MainActor in
+                PowerHardwareMonitor.shared.unsubscribe(id: Self.powerSubscriberID)
+            }
+        }
     }
 
     // MARK: - DieuthynoUtility
@@ -146,6 +187,7 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
         installSleepWakeObservers()
 
         if configuration.isEnabled {
+            installPowerSourceObserver()
             if shouldPoll {
                 reconcilePolling(takeImmediateSampleIfActivating: true)
             } else {
@@ -161,6 +203,7 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
     public func stop() {
         isStarted = false
         stopPollingTimer(resetBaselines: true)
+        removePowerSourceObserver()
         removeSleepWakeObservers()
     }
 
@@ -226,6 +269,7 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
         ExternalState(
             menuBarTitle: menuBarTitle,
             menuBarSymbolName: menuBarSymbolName,
+            menuBarImageKey: menuBarImageKey,
             healthState: healthState,
             statusLine: statusLine
         )
@@ -248,12 +292,17 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
 
         if !newValue.isEnabled {
             stopPollingTimer(resetBaselines: true)
+            removePowerSourceObserver()
+            cachedBatteryImage = nil
             notifyStateChangeIfNeeded()
             return
         }
 
         let becameEnabled = !oldValue.isEnabled && newValue.isEnabled
         if becameEnabled {
+            if isStarted {
+                installPowerSourceObserver()
+            }
             markBaselinesForReset()
             if !shouldPoll {
                 sampleOnce(allowWarmup: true)
@@ -355,7 +404,7 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
         }
     }
 
-    private func applySampleResult(
+    func applySampleResult(
         _ result: SystemTelemetrySampler.SampleResult,
         allowWarmup: Bool
     ) {
@@ -414,6 +463,44 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
         networkUploadHistory = networkUploadHistory.resized(capacity: capacity)
     }
 
+    // MARK: - Event-Driven Power Source Observer
+
+    /// Subscribes to the shared `PowerHardwareMonitor` IOPS notification so battery percentage
+    /// and charging/AC state in the menu bar icon stay live even when timer polling is paused.
+    private func installPowerSourceObserver() {
+        guard !isPowerSourceSubscribed else { return }
+        isPowerSourceSubscribed = true
+        PowerHardwareMonitor.shared.subscribe(id: Self.powerSubscriberID, deliverInitial: false) { [weak self] hardware in
+            self?.handlePowerHardwareUpdate(hardware)
+        }
+    }
+
+    private func removePowerSourceObserver() {
+        guard isPowerSourceSubscribed else { return }
+        isPowerSourceSubscribed = false
+        PowerHardwareMonitor.shared.unsubscribe(id: Self.powerSubscriberID)
+    }
+
+    private func handlePowerHardwareUpdate(_ hardware: PowerHardwareSnapshot) {
+        guard isStarted, configuration.isEnabled, !isSystemAsleep else { return }
+        let battery = SystemTelemetrySampler.batteryTelemetry(from: hardware)
+        if let existing = latestSnapshot {
+            latestSnapshot = SystemTelemetrySnapshot(
+                timestamp: hardware.timestamp,
+                battery: battery,
+                cpu: existing.cpu,
+                memory: existing.memory,
+                network: existing.network
+            )
+            if isPollingActive && !shouldPoll {
+                stopPollingTimer(resetBaselines: true)
+            }
+            notifyStateChangeIfNeeded()
+        } else if sampleTask == nil {
+            sampleOnce(allowWarmup: true)
+        }
+    }
+
     // MARK: - Sleep / Wake Handling
 
     private func installSleepWakeObservers() {
@@ -462,6 +549,9 @@ public final class SystemTelemetryUtility: DieuthynoUtility {
         isSystemAsleep = false
         markBaselinesForReset()
         reconcilePolling(takeImmediateSampleIfActivating: true)
+        if !shouldPoll && configuration.isEnabled {
+            sampleOnce(allowWarmup: true)
+        }
     }
 
     // MARK: - Persistence

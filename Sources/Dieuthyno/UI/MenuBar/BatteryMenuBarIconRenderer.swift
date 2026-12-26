@@ -8,7 +8,7 @@ import CoreText
 /// and image drawing don't reliably honour a CG blend mode, which left the digits painted on top
 /// of the fill instead of cut out of it (invisible in a template image).
 @MainActor
-enum USBCableBatteryIconRenderer {
+enum BatteryMenuBarIconRenderer {
     static func menuBarTemplateImage(percent: Int, isCharging: Bool, isPluggedIn: Bool) -> NSImage {
         let clamped = min(max(percent, 0), 100)
         let bodySize = CGSize(width: 22.5, height: 12)

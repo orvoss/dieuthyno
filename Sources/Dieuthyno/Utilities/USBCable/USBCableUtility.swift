@@ -142,7 +142,7 @@ public final class USBCableUtility: DieuthynoUtility {
         if let cached = cachedBatteryImage, cached.key == key {
             return cached.image
         }
-        let image = USBCableBatteryIconRenderer.menuBarTemplateImage(
+        let image = BatteryMenuBarIconRenderer.menuBarTemplateImage(
             percent: state.percent,
             isCharging: state.isCharging,
             isPluggedIn: state.isPluggedIn
