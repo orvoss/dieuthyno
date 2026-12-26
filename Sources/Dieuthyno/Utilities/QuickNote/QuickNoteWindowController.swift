@@ -93,6 +93,14 @@ private final class QuickNoteSaveCoordinator: Sendable {
     }
 }
 
+enum QuickNoteSwitchError: LocalizedError {
+    case unsavedText
+
+    var errorDescription: String? {
+        "The current note has text that couldn't be saved to its file."
+    }
+}
+
 // MARK: - Controller
 
 /// Owns the floating note panel: presentation, focus handling, and autosave.
@@ -142,7 +150,11 @@ final class QuickNoteWindowController: NSObject, NSWindowDelegate, NSTextViewDel
     private var lastSavedText: String?
     private var currentStats: QuickNoteStats = .empty
     private var saveFailed = false
-    private var loadFailed = false
+    /// The note file couldn't be read, so its contents are unknown. Editing and saving are blocked until a
+    /// read succeeds; otherwise typed text could never be saved without overwriting the file.
+    private var loadFailed = false {
+        didSet { updatePlaceholder() }
+    }
     private var isPinnedForSession = false
     private var transientStatus: String?
 
@@ -190,46 +202,44 @@ final class QuickNoteWindowController: NSObject, NSWindowDelegate, NSTextViewDel
         }
     }
 
-    /// Points the note at a different file. The current note is saved first; an existing target file
-    /// is loaded, while a missing one is created from the current text.
-    func switchStore(to newStore: QuickNoteStore) {
+    /// Points the note at a different file. An existing target file is loaded, while a missing one is
+    /// created from the current text. Throws without changing anything if the target can't be used, or if
+    /// loading it would discard text that could not be saved to the current file.
+    func switchStore(to newStore: QuickNoteStore, discardingUnsavedText: Bool = false) throws {
         guard newStore != store else { return }
-        if !loadFailed {
-            flushSave()
+        let hasUnsavedText: Bool
+        if flushSave() {
+            hasUnsavedText = false
+        } else {
+            let text = textView?.string ?? ""
+            hasUnsavedText = !text.isEmpty && text != lastSavedText
         }
-        let text = currentText()
-        let previousLoadFailed = loadFailed
-        store = newStore
-        loadFailed = false
-        saveGeneration &+= 1
 
+        let text: String
         if newStore.fileExists {
-            if textView != nil {
-                do {
-                    let loaded = try newStore.loadOrThrow()
-                    setText(loaded)
-                    onTextSaved?(currentStats, newStore.modificationDate() ?? Date())
-                } catch {
-                    loadFailed = true
-                    saveFailed = true
-                    onSaveFailed?(error.localizedDescription)
-                }
-            }
-        } else if !previousLoadFailed, !text.isEmpty {
-            do {
-                try saveCoordinator.saveSync(text, to: newStore)
-                lastSavedText = text
-                saveFailed = false
-                onTextSaved?(QuickNoteStats(text: text), Date())
-            } catch {
-                saveFailed = true
-                onSaveFailed?(error.localizedDescription)
+            text = try newStore.loadOrThrow()
+            guard !hasUnsavedText || discardingUnsavedText else {
+                throw QuickNoteSwitchError.unsavedText
             }
         } else {
-            lastSavedText = text
-            saveFailed = false
+            text = textView?.string ?? (try? store.loadOrThrow()) ?? ""
+            if !text.isEmpty {
+                try saveCoordinator.saveSync(text, to: newStore)
+            }
         }
-        renderStatus()
+
+        store = newStore
+        saveGeneration &+= 1
+        loadFailed = false
+        saveFailed = false
+        if let textView, textView.string != text {
+            setText(text)
+        } else {
+            lastSavedText = text
+            currentStats = QuickNoteStats(text: text)
+            renderStatus()
+        }
+        onTextSaved?(currentStats, newStore.modificationDate() ?? Date())
     }
 
     func toggle() {
@@ -501,8 +511,7 @@ final class QuickNoteWindowController: NSObject, NSWindowDelegate, NSTextViewDel
     /// Picks up edits made to the note file outside dieuthyno, unless there are unsaved changes here.
     private func syncFromDiskIfClean() {
         guard let textView else { return }
-        let canSync = (textView.string == lastSavedText) || (loadFailed && textView.string.isEmpty)
-        guard canSync else { return }
+        guard loadFailed || textView.string == lastSavedText else { return }
 
         if !store.fileExists {
             // Confirm whether the file is truly missing vs unreadable (e.g. parent permission error).
@@ -564,6 +573,19 @@ final class QuickNoteWindowController: NSObject, NSWindowDelegate, NSTextViewDel
         saveFailed = false
         currentStats = QuickNoteStats(text: text)
         renderStatus()
+    }
+
+    private func updatePlaceholder() {
+        textView?.placeholder = loadFailed ? "Can't read the note file" : "Start typing…"
+        textView?.needsDisplay = true
+    }
+
+    func textView(
+        _ textView: NSTextView,
+        shouldChangeTextIn affectedCharRange: NSRange,
+        replacementString: String?
+    ) -> Bool {
+        !loadFailed
     }
 
     func textDidChange(_ notification: Notification) {
