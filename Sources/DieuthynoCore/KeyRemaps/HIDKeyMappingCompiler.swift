@@ -157,6 +157,39 @@ public enum HIDKeyMappingCompiler {
         return normalize(parsed)
     }
 
+    /// Parses the OpenStep plist array printed by `hidutil property --get UserKeyMapping`.
+    /// OpenStep plists have no number type, so values arrive as strings.
+    public static func parseHidutilOutput(_ output: String) -> [HIDKeyMappingPair] {
+        let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "(null)",
+              let plist = try? PropertyListSerialization.propertyList(
+                  from: Data(trimmed.utf8),
+                  options: [],
+                  format: nil
+              ) as? [[String: Any]]
+        else {
+            return []
+        }
+
+        func number(_ value: Any?) -> UInt64? {
+            if let string = value as? String {
+                return UInt64(string)
+            }
+            return (value as? NSNumber)?.uint64Value
+        }
+
+        var dicts: [[String: UInt64]] = []
+        for entry in plist {
+            guard let src = number(entry[hidMappingSourceKey]),
+                  let dst = number(entry[hidMappingDestinationKey])
+            else {
+                continue
+            }
+            dicts.append([hidMappingSourceKey: src, hidMappingDestinationKey: dst])
+        }
+        return parseMappings(from: dicts)
+    }
+
     /// Generates the JSON argument for `/usr/bin/hidutil property --set <json>`.
     public static func hidutilSetJSON(for mappings: [HIDKeyMappingPair]) -> String {
         struct Entry: Encodable {

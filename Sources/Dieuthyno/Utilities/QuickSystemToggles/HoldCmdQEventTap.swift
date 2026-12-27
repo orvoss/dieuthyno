@@ -145,6 +145,7 @@ public final class HoldCmdQEventTap {
         let bundleID = frontApp?.bundleIdentifier
         let appName = frontApp?.localizedName ?? bundleID ?? "App"
         let uptime = ProcessInfo.processInfo.systemUptime
+        let wasHolding = isCurrentlyHolding
 
         let decision = stateMachine.handleKeyDown(
             bundleIdentifier: bundleID,
@@ -158,6 +159,9 @@ public final class HoldCmdQEventTap {
         case .passThrough:
             stopProgressTask()
             clearTargetMetadata()
+            if wasHolding {
+                onHoldCancelled?()
+            }
             return .passThrough
 
         case .beganHolding(_, let resolvedName, _):

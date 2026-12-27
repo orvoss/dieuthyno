@@ -499,3 +499,35 @@ final class QuickSystemTogglesTests: XCTestCase {
         XCTAssertNil(ProtectionIndicatorPreferences.decodeTrackedApplications(odd))
     }
 }
+
+final class HoldCmdQCommittedRepeatTests: XCTestCase {
+    func testRepeatAfterCommittedQuitDoesNotStartHoldOnNextApp() {
+        var machine = HoldCmdQStateMachine()
+        let config = QuickSystemTogglesConfiguration(
+            isEnabled: true,
+            holdCmdQEnabled: true,
+            holdCmdQDurationSeconds: 1.0
+        )
+        func keyDown(_ bundleID: String, isRepeat: Bool, at uptime: Double) -> HoldCmdQDecision {
+            machine.handleKeyDown(
+                bundleIdentifier: bundleID,
+                appName: bundleID,
+                isRepeat: isRepeat,
+                uptime: uptime,
+                configuration: config
+            )
+        }
+
+        _ = keyDown("com.example.a", isRepeat: false, at: 0)
+        _ = machine.tick(atUptime: 5)
+
+        XCTAssertEqual(keyDown("com.example.b", isRepeat: true, at: 5.1), .alreadyTriggered)
+        XCTAssertEqual(keyDown("com.apple.finder", isRepeat: true, at: 5.2), .alreadyTriggered)
+        XCTAssertNil(machine.tick(atUptime: 20))
+
+        _ = machine.handleKeyUp()
+        guard case .beganHolding = keyDown("com.example.b", isRepeat: false, at: 21) else {
+            return XCTFail("A fresh press must start a new hold")
+        }
+    }
+}

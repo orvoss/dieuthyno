@@ -570,3 +570,21 @@ final class KeyRemapsTests: XCTestCase {
         )
     }
 }
+
+final class HidutilOutputParsingTests: XCTestCase {
+    func testParsesOpenStepOutputWithStringValues() {
+        let output = """
+        (
+                {
+                HIDKeyboardModifierMappingDst = 30064771113;
+                HIDKeyboardModifierMappingSrc = 30064771129;
+            }
+        )
+        """
+        let mappings = HIDKeyMappingCompiler.parseHidutilOutput(output)
+
+        XCTAssertEqual(mappings.map(\.source.rawValue), [30064771129])
+        XCTAssertEqual(mappings.map(\.destination.rawValue), [30064771113])
+        XCTAssertTrue(HIDKeyMappingCompiler.parseHidutilOutput("(null)").isEmpty)
+    }
+}

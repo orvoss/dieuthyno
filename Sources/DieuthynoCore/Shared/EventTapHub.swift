@@ -135,6 +135,7 @@ public final class EventTapHub {
             return
         }
 
+        let wasRunning = state.isRunning
         teardownTap(for: state, notify: false)
 
         let userInfo = Unmanaged.passUnretained(state).toOpaque()
@@ -147,13 +148,13 @@ public final class EventTapHub {
             userInfo: userInfo
         ) else {
             DieuthynoLog.eventTap.error("Failed to create EventTapHub tap for channel \(state.channel.rawValue, privacy: .public)")
-            setRunning(false, for: state)
+            reportRebuildFailure(for: state, wasRunning: wasRunning)
             return
         }
 
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
             CFMachPortInvalidate(tap)
-            setRunning(false, for: state)
+            reportRebuildFailure(for: state, wasRunning: wasRunning)
             return
         }
 
@@ -169,8 +170,10 @@ public final class EventTapHub {
             let enabled = CGEvent.tapIsEnabled(tap: tap)
             if !enabled {
                 teardownTap(for: state, notify: false)
+                reportRebuildFailure(for: state, wasRunning: wasRunning)
+                return
             }
-            setRunning(enabled, for: state)
+            setRunning(true, for: state)
         }
     }
 
@@ -189,6 +192,15 @@ public final class EventTapHub {
             setRunning(false, for: state)
         } else {
             state.isRunning = false
+        }
+    }
+
+    /// The silent teardown before a rebuild already cleared `isRunning`, so `setRunning(false)` would
+    /// see no change and subscribers would never learn that the tap is gone.
+    private func reportRebuildFailure(for state: ChannelState, wasRunning: Bool) {
+        guard wasRunning else { return }
+        for reg in state.registrations {
+            reg.onTapRunningChanged?(false)
         }
     }
 

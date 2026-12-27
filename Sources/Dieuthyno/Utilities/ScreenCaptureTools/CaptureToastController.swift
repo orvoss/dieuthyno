@@ -14,6 +14,7 @@ public enum CaptureToastContent {
 @MainActor
 public final class CaptureToastController {
     private static let displayDurationMilliseconds = 1_600
+    private static let maxWidth: CGFloat = 360
     private static let fadeInDuration: TimeInterval = 0.14
     private static let fadeOutDuration: TimeInterval = 0.24
 
@@ -45,9 +46,15 @@ public final class CaptureToastController {
         }
 
         hosting.layoutSubtreeIfNeeded()
-        let fittingSize = hosting.fittingSize
+        var fittingSize = hosting.fittingSize
+        if fittingSize.width > Self.maxWidth {
+            // Fixed-size content never truncates, so lay long text out again at the maximum width.
+            hosting.rootView = CaptureToastView(content: content, width: Self.maxWidth)
+            hosting.layoutSubtreeIfNeeded()
+            fittingSize = hosting.fittingSize
+        }
         let size = NSSize(
-            width: max(180, min(fittingSize.width, 360)),
+            width: max(180, min(fittingSize.width, Self.maxWidth)),
             height: max(40, fittingSize.height)
         )
         hosting.frame = NSRect(origin: .zero, size: size)
@@ -87,8 +94,17 @@ public final class CaptureToastController {
 
 private struct CaptureToastView: View {
     let content: CaptureToastContent
+    var width: CGFloat?
 
     var body: some View {
+        if let width {
+            card.frame(width: width)
+        } else {
+            card.fixedSize()
+        }
+    }
+
+    private var card: some View {
         HStack(spacing: 10) {
             switch content {
             case .text(let title, let subtitle, let symbolName, let tint):
@@ -144,6 +160,5 @@ private struct CaptureToastView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
         )
-        .fixedSize()
     }
 }

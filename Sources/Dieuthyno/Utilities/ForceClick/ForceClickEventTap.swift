@@ -367,6 +367,8 @@ public final class ForceClickEventTap {
         let targetBundleID: String?
         if case .pressure(let stage, _, let loc, _) = inputEvent,
            stage >= 2,
+           // Once armed or aborted the answer cannot change the outcome; skip the window-list read.
+           case .pressed = stateMachine.phase,
            configuration.disableDuringScreenCapture || !configuration.excludedBundleIdentifiers.isEmpty {
             let lookupCGPoint = pressOrigin ?? CGPoint(x: loc.x, y: loc.y)
             let lookupPoint = PointerPoint(x: Double(lookupCGPoint.x), y: Double(lookupCGPoint.y))
