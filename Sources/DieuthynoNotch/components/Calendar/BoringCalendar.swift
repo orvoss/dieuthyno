@@ -244,7 +244,7 @@ struct CalendarView: View {
                 closeEditor()
             }
         case .none:
-            break
+            editorError = nil
         }
     }
 
@@ -281,6 +281,14 @@ struct CalendarView: View {
     private var selectedDayEventsPane: some View {
         VStack(spacing: 8) {
             dayPaneHeader
+
+            if let editorError {
+                Text(editorError)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             if calendarManager.calendarAuthorizationStatus == .notDetermined {
                 permissionRequestState
