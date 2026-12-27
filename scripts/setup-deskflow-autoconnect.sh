@@ -24,7 +24,7 @@ fi
 
 SSIDS=()
 REPLACE_SSIDS=0
-GRACE_MINUTES=5
+GRACE_MINUTES=""
 LAUNCH_MODE=""
 INSTALL_MODE="auto"
 BUILD_ARCH=""
@@ -41,7 +41,8 @@ and quit Deskflow after being off those networks for a grace period.
 Options:
   --ssid <NAME>              Trusted Wi-Fi SSID (repeatable; default: ThinAir)
   --replace-ssids            Replace existing trusted SSIDs instead of merging
-  --grace-minutes <1-60>     Minutes off trusted Wi-Fi before quitting (default: 5)
+  --grace-minutes <1-60>     Minutes off trusted Wi-Fi before quitting
+                             (default: keep the saved value, or 5)
   --mode <app|headless>      Deskflow launch mode:
                                app      - launches/quits Deskflow.app (default)
                                headless - runs headless deskflow-core (no extra tray icon)
@@ -135,7 +136,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-if ! [[ "$GRACE_MINUTES" =~ ^[0-9]+$ ]] || (( GRACE_MINUTES < 1 || GRACE_MINUTES > 60 )); then
+if [[ -n "$GRACE_MINUTES" ]] && { ! [[ "$GRACE_MINUTES" =~ ^[0-9]+$ ]] || (( GRACE_MINUTES < 1 || GRACE_MINUTES > 60 )); }; then
   echo "Error: --grace-minutes must be an integer between 1 and 60 (got '$GRACE_MINUTES')." >&2
   exit 1
 fi
@@ -416,6 +417,10 @@ fi
 echo "==> Configuring dieuthyno Deskflow Auto-Connect..."
 EXISTING_PLIST="${TMP_DIR}/dieuthyno-defaults.plist"
 defaults export "$BUNDLE_ID" "$EXISTING_PLIST" >/dev/null 2>&1 || true
+# Before the first dieuthyno launch the old orvios settings have not been migrated yet, and
+# writing the key here would make the app skip them.
+LEGACY_PLIST="${TMP_DIR}/orvios-defaults.plist"
+defaults export "com.orvoss.orvios" "$LEGACY_PLIST" >/dev/null 2>&1 || true
 
 UPDATED_JSON="$(osascript -l JavaScript - \
   "$EXISTING_PLIST" \
@@ -423,6 +428,7 @@ UPDATED_JSON="$(osascript -l JavaScript - \
   "$GRACE_MINUTES" \
   "$LAUNCH_MODE" \
   "$REPLACE_SSIDS" \
+  "$LEGACY_PLIST" \
   "${SSIDS[@]}" <<'JXA'
 ObjC.import('Foundation');
 
@@ -446,32 +452,40 @@ function normalizeSSIDList(list) {
   return out;
 }
 
+function readConfig(dict, key) {
+  if (isObjCNil(dict)) return null;
+  const rawData = dict.objectForKey(key);
+  if (isObjCNil(rawData)) return null;
+  const nsStr = $.NSString.alloc.initWithDataEncoding(rawData, $.NSUTF8StringEncoding);
+  if (isObjCNil(nsStr)) return null;
+  const text = ObjC.unwrap(nsStr);
+  if (typeof text !== 'string' || text.trim().length === 0) return null;
+  const parsed = JSON.parse(text);
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+}
+
 function run(argv) {
   const plistPath = argv[0];
   const configKey = argv[1];
-  const graceMinutes = Math.min(60, Math.max(1, parseInt(argv[2], 10) || 5));
+  const requestedGrace = parseInt(argv[2], 10);
   const requestedLaunchMode = argv[3] || '';
   const replaceSSIDs = argv[4] === '1';
-  const requestedSSIDs = argv.slice(5);
+  const legacyPlistPath = argv[5];
+  const requestedSSIDs = argv.slice(6);
 
   let cfg = {};
   try {
     const dict = $.NSDictionary.dictionaryWithContentsOfFile(plistPath);
-    if (!isObjCNil(dict)) {
-      const rawData = dict.objectForKey(configKey);
-      if (!isObjCNil(rawData)) {
-        const nsStr = $.NSString.alloc.initWithDataEncoding(rawData, $.NSUTF8StringEncoding);
-        if (!isObjCNil(nsStr)) {
-          const text = ObjC.unwrap(nsStr);
-          if (typeof text === 'string' && text.trim().length > 0) {
-            const parsed = JSON.parse(text);
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-              cfg = parsed;
-            }
-          }
-        }
-      }
+    let existing = readConfig(dict, configKey);
+    const migrated = !isObjCNil(dict)
+      && !isObjCNil(dict.objectForKey('dieuthyno.migration.didMigrateFromOrvios.v1'));
+    if (!existing && !migrated) {
+      existing = readConfig(
+        $.NSDictionary.dictionaryWithContentsOfFile(legacyPlistPath),
+        'orvios.utility.deskflow.configuration'
+      );
     }
+    if (existing) cfg = existing;
   } catch (e) {
     cfg = {};
   }
@@ -489,7 +503,11 @@ function run(argv) {
   }
 
   cfg.autoConnectEnabled = true;
-  cfg.disconnectGracePeriodMinutes = graceMinutes;
+  if (!isNaN(requestedGrace)) {
+    cfg.disconnectGracePeriodMinutes = Math.min(60, Math.max(1, requestedGrace));
+  } else if (typeof cfg.disconnectGracePeriodMinutes !== 'number') {
+    cfg.disconnectGracePeriodMinutes = 5;
+  }
 
   const existingSSIDs = (!replaceSSIDs && Array.isArray(cfg.trustedWiFiSSIDs))
     ? cfg.trustedWiFiSSIDs
