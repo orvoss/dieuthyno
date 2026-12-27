@@ -29,7 +29,6 @@ public enum LegacyOrviosMigration {
     private static let currentKeyPrefix = "dieuthyno."
 
     private static let exactKeyRemappings: [String: String] = [
-        "enableOrviosIntegration": "enableDieuthynoIntegration",
         "showOrviosInHeader": "showDieuthynoInHeader",
         "showOrviosInBatteryPopover": "showDieuthynoInBatteryPopover",
         "showOrviosHUDToasts": "showDieuthynoHUDToasts",
@@ -37,8 +36,14 @@ public enum LegacyOrviosMigration {
     ]
 
     private static let ignoredExactKeys: Set<String> = [
-        "orvios.updater.justUpdatedFromCommit"
+        "orvios.updater.justUpdatedFromCommit",
+        // There is no control for this setting any more, so a copied opt-out could never be undone.
+        "enableOrviosIntegration"
     ]
+
+    /// How many launches retry an incomplete copy. Bounded because a retry brings back copied
+    /// files the user has since deleted.
+    private static let maxAttempts = 3
 
     private static let ignoredPrefixes: [String] = [
         "NS",
@@ -87,12 +92,22 @@ public enum LegacyOrviosMigration {
         return legacyKey
     }
 
+    /// Removes an integration opt-out that an earlier migration copied over and that no control can undo.
+    public static func clearStrandedIntegrationOptOut(in target: UserDefaults) {
+        let key = "enableDieuthynoIntegration"
+        if target.object(forKey: key) as? Bool == false {
+            target.removeObject(forKey: key)
+        }
+    }
+
     @discardableResult
     public static func migrateIfNeeded(
         target: UserDefaults = .standard,
         targetDomainName: String? = Bundle.main.bundleIdentifier ?? LegacyOrviosMigration.currentBundleIdentifier,
         fileManager: FileManager = .default
     ) -> MigrationResult {
+        clearStrandedIntegrationOptOut(in: target)
+
         let alreadyMigrated: Bool
         if let targetDomainName {
             alreadyMigrated = (target.persistentDomain(forName: targetDomainName)?[migrationFlagKey] as? Bool) == true
@@ -152,18 +167,25 @@ public enum LegacyOrviosMigration {
             return MigrationResult(defaultsMigrated: 0, filesMigrated: 0, cacheMigrated: false)
         }
 
-        let defaultsMigrated = migrateDefaults(
+        // Settings are copied once: a retry must not bring back keys the user has since reset.
+        let defaultsFlagKey = flagKey + ".defaults"
+        let defaultsDone = existingDomain.map { ($0[defaultsFlagKey] as? Bool) == true }
+            ?? target.bool(forKey: defaultsFlagKey)
+        let defaultsMigrated = defaultsDone ? 0 : migrateDefaults(
             sourceDomain: sourceDomain,
             into: target,
             existingKeys: existingDomain.map { Set($0.keys) }
         )
+        target.set(true, forKey: defaultsFlagKey)
 
+        var copyFailed = false
         let filesMigrated: Int
         if let legacyAppSupportURL, let currentAppSupportURL {
             filesMigrated = migrateDirectoryContents(
                 from: legacyAppSupportURL,
                 to: currentAppSupportURL,
-                fileManager: fileManager
+                fileManager: fileManager,
+                failed: &copyFailed
             )
         } else {
             filesMigrated = 0
@@ -174,13 +196,20 @@ public enum LegacyOrviosMigration {
             cacheMigrated = migrateCacheDirectory(
                 from: legacyCacheURL,
                 to: currentCacheURL,
-                fileManager: fileManager
+                fileManager: fileManager,
+                failed: &copyFailed
             )
         } else {
             cacheMigrated = false
         }
 
-        target.set(true, forKey: flagKey)
+        let attemptsKey = flagKey + ".attempts"
+        let attempts = target.integer(forKey: attemptsKey) + 1
+        if !copyFailed || attempts >= maxAttempts {
+            target.set(true, forKey: flagKey)
+        } else {
+            target.set(attempts, forKey: attemptsKey)
+        }
 
         return MigrationResult(
             defaultsMigrated: defaultsMigrated,
@@ -215,7 +244,8 @@ public enum LegacyOrviosMigration {
     private static func migrateDirectoryContents(
         from sourceDir: URL,
         to destinationDir: URL,
-        fileManager: FileManager
+        fileManager: FileManager,
+        failed: inout Bool
     ) -> Int {
         var sourceIsDir: ObjCBool = false
         guard fileManager.fileExists(atPath: sourceDir.path, isDirectory: &sourceIsDir),
@@ -228,6 +258,7 @@ public enum LegacyOrviosMigration {
             includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
             options: []
         ) else {
+            failed = true
             return 0
         }
 
@@ -243,6 +274,7 @@ public enum LegacyOrviosMigration {
             DieuthynoLog.persistence.error(
                 "Failed to create destination directory for orvios migration: \(error.localizedDescription, privacy: .public)"
             )
+            failed = true
             return 0
         }
 
@@ -262,18 +294,23 @@ public enum LegacyOrviosMigration {
                 migratedCount += migrateDirectoryContents(
                     from: sourceItem,
                     to: destinationItem,
-                    fileManager: fileManager
+                    fileManager: fileManager,
+                    failed: &failed
                 )
                 continue
             }
 
-            guard !fileManager.fileExists(atPath: destinationItem.path) else {
+            // `attributesOfItem` also sees dangling links, which must not be replaced or removed.
+            guard !fileManager.fileExists(atPath: destinationItem.path),
+                  (try? fileManager.attributesOfItem(atPath: destinationItem.path)) == nil else {
                 continue
             }
 
             if privateFileNames.contains(name), !isSymlink {
                 if copyPrivateFile(from: sourceItem, to: destinationItem, fileManager: fileManager) {
                     migratedCount += 1
+                } else {
+                    failed = true
                 }
             } else {
                 do {
@@ -283,6 +320,9 @@ public enum LegacyOrviosMigration {
                     DieuthynoLog.persistence.error(
                         "Failed to migrate orvios file \(name, privacy: .public): \(error.localizedDescription, privacy: .public)"
                     )
+                    // Drop a partial copy so the retry does not treat it as already migrated.
+                    try? fileManager.removeItem(at: destinationItem)
+                    failed = true
                 }
             }
         }
@@ -331,7 +371,8 @@ public enum LegacyOrviosMigration {
     private static func migrateCacheDirectory(
         from legacyCacheURL: URL,
         to currentCacheURL: URL,
-        fileManager: FileManager
+        fileManager: FileManager,
+        failed: inout Bool
     ) -> Bool {
         guard fileManager.fileExists(atPath: legacyCacheURL.path),
               !fileManager.fileExists(atPath: currentCacheURL.path) else {
@@ -349,6 +390,8 @@ public enum LegacyOrviosMigration {
             DieuthynoLog.persistence.error(
                 "Failed to migrate orvios cache directory: \(error.localizedDescription, privacy: .public)"
             )
+            try? fileManager.removeItem(at: currentCacheURL)
+            failed = true
             return false
         }
     }
