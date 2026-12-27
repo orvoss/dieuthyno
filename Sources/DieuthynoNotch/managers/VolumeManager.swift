@@ -76,7 +76,9 @@ final class VolumeManager: NSObject, ObservableObject {
         } else {
             let currentMuted = isMutedInternal()
             willBeMuted = !currentMuted
-            resultingVolume = willBeMuted ? 0 : (readVolumeInternal() ?? rawVolume)
+            // A software mute has written 0 to the device; unmuting restores the saved level.
+            let unmutedVolume = softwareMuted ? previousVolumeBeforeMute : (readVolumeInternal() ?? rawVolume)
+            resultingVolume = willBeMuted ? 0 : unmutedVolume
         }
 
         toggleMuteInternal()

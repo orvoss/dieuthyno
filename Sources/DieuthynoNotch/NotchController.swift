@@ -185,11 +185,12 @@ public final class NotchController: NSObject, ObservableObject {
             // welcome window and sound are skipped. Mark the notch as launched quietly.
             coordinator.firstLaunch = false
             coordinator.helloAnimationRunning = false
-        } else if MusicManager.shared.isNowPlayingDeprecated
-            && Defaults[.mediaController] == .nowPlaying
-        {
-            DispatchQueue.main.async { [weak self] in
-                self?.showOnboardingWindow(step: .musicPermission)
+        } else if Defaults[.mediaController] == .nowPlaying {
+            Task { @MainActor [weak self] in
+                // The check is asynchronous and still running at launch.
+                await MusicManager.shared.deprecationCheck?.value
+                guard let self, self.isRunning, MusicManager.shared.isNowPlayingDeprecated else { return }
+                self.showOnboardingWindow(step: .musicPermission)
             }
         }
 
@@ -199,6 +200,8 @@ public final class NotchController: NSObject, ObservableObject {
     public func stop() {
         guard isRunning else { return }
         isRunning = false
+        // The unlock observer is removed below, so this would otherwise stay set.
+        isScreenLocked = false
         applyShortcutEnablement()
         stopShortcutRegistrySync()
 
@@ -346,8 +349,8 @@ public final class NotchController: NSObject, ObservableObject {
                 queue: nil
             ) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self, let window = self.window else { return }
-                    window.alphaValue = self.coordinator.selectedScreenUUID == self.coordinator.preferredScreenUUID ? 1 : 0
+                    self?.adjustWindowPosition(changeAlpha: true)
+                    self?.setupDragDetectors()
                 }
             }
         )
@@ -913,6 +916,8 @@ public final class NotchController: NSObject, ObservableObject {
 
     func adjustWindowPosition(changeAlpha: Bool = false) {
         guard isRunning else { return }
+        // A screen change while locked must not bring the notch back over the lock screen.
+        guard !isScreenLocked || Defaults[.showOnLockScreen] else { return }
 
         if Defaults[.showOnAllDisplays] {
             let currentScreenUUIDs = Set(NSScreen.screens.compactMap { $0.displayUUID })

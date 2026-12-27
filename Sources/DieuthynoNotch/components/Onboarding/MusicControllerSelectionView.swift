@@ -69,6 +69,12 @@ struct MusicControllerSelectionView: View {
                 .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            // Now Playing is not listed when deprecated; select the source used in its place.
+            if !availableMediaControllers.contains(selectedMediaController) {
+                selectedMediaController = .appleMusic
+            }
+        }
         .background(
             VisualEffectView(material: .underWindowBackground, blendingMode: .behindWindow)
                 .ignoresSafeArea()
