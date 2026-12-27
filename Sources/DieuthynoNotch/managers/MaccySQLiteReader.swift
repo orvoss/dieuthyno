@@ -66,7 +66,7 @@ struct MaccySQLiteReader: Sendable {
     /// Maximum single content blob size loaded into memory (16 MB) to prevent memory spikes from huge raw images.
     private static let maxBlobBytes = 16 * 1024 * 1024
 
-    /// Reads the most recent `limit` clipboard history items from a Maccy SQLite database in read-only mode.
+    /// Reads the most recent `limit` clipboard history items, plus all pinned ones, from a Maccy SQLite database in read-only mode.
     static func loadItems(from url: URL, limit: Int = 200) throws -> [MaccyClipboardItem] {
         let fm = FileManager.default
         guard fm.fileExists(atPath: url.path) else {
@@ -116,7 +116,10 @@ struct MaccySQLiteReader: Sendable {
 
         let orderCol = hasLastCopied ? "ZLASTCOPIEDAT" : "Z_PK"
         let clampedLimit = max(1, min(limit, 1000))
-        let itemSQL = "SELECT \(selectCols) FROM ZHISTORYITEM ORDER BY \(orderCol) DESC LIMIT \(clampedLimit);"
+        // Pinned items are loaded however old they are.
+        let pinnedClause = pinColumn.map { " OR (\($0) IS NOT NULL AND \($0) != 0 AND \($0) != '')" } ?? ""
+        let recentSQL = "SELECT Z_PK FROM ZHISTORYITEM ORDER BY \(orderCol) DESC LIMIT \(clampedLimit)"
+        let itemSQL = "SELECT \(selectCols) FROM ZHISTORYITEM WHERE Z_PK IN (\(recentSQL))\(pinnedClause) ORDER BY \(orderCol) DESC;"
 
         struct RawItem {
             let pk: Int64

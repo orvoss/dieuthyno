@@ -267,6 +267,12 @@ public final class MaccyUtility: DieuthynoUtility {
             return
         }
 
+        if configuration.customPopupShortcut == nil && bridgeState.preferences.isPopupShortcutDisabled {
+            lastActionMessage = "Maccy's popup shortcut is turned off. Set one in Maccy or set Custom Popup Shortcut."
+            onStateChange?()
+            return
+        }
+
         let shortcut = effectiveShortcut
         let autoLaunch = configuration.autoLaunchMaccyIfNotRunning
         triggerTask?.cancel()
@@ -379,13 +385,15 @@ public final class MaccyUtility: DieuthynoUtility {
         handlePreferenceWrite(outcome, manualHint: "Pause or resume clipboard capture from Maccy's own menu.")
     }
 
+    private static let restartMessage = "Restart Maccy for this change to take effect."
+
     private func handlePreferenceWrite(_ outcome: MaccyPreferenceWriteOutcome, manualHint: String) {
         switch outcome {
         case .applied:
             lastActionMessage = nil
         case .restartRecommended:
             needsMaccyRestart = true
-            lastActionMessage = "Restart Maccy for this change to take effect."
+            lastActionMessage = Self.restartMessage
         case .manualActionRequired:
             lastActionMessage = "Sandboxed Maccy keeps its settings private. \(manualHint)"
         case .failed:
@@ -494,6 +502,10 @@ public final class MaccyUtility: DieuthynoUtility {
     private func handleMaccyProcessEvent(launched: Bool) {
         if launched {
             needsMaccyRestart = false
+            if lastActionMessage == Self.restartMessage {
+                lastActionMessage = nil
+                onStateChange?()
+            }
         }
         refreshMaccyState()
     }

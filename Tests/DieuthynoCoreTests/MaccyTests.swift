@@ -14,6 +14,11 @@ final class MaccyTests: XCTestCase {
         XCTAssertEqual(MaccyDefaultsParser.popupShortcutKey, "KeyboardShortcuts_popup")
     }
 
+    func testRemovedPopupShortcutIsReportedAsDisabled() {
+        XCTAssertTrue(MaccyDefaultsParser.parse([MaccyDefaultsParser.popupShortcutKey: false]).isPopupShortcutDisabled)
+        XCTAssertFalse(MaccyDefaultsParser.parse([:]).isPopupShortcutDisabled)
+    }
+
     // MARK: - KeyboardShortcuts_popup JSON
 
     func testParsesShiftCommandShortcut() {
