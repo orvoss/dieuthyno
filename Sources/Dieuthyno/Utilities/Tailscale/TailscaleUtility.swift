@@ -432,7 +432,7 @@ public final class TailscaleUtility: DieuthynoUtility {
         fileTransferDescription = "Sending \(countText) to \(peer.displayName)…"
         onStateChange?()
 
-        fileTransferTask = Task { @MainActor [weak self, bridge] in
+        fileTransferTask = Task { @MainActor [weak self, bridge = self.bridge] in
             let result = await bridge.sendFilesViaTaildrop(
                 fileURLs: urls,
                 toPeer: peer.cliTarget,
