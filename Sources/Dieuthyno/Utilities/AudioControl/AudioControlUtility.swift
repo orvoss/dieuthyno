@@ -338,6 +338,8 @@ public final class AudioControlUtility: DieuthynoUtility {
         guard case .switchTo(let target, let reason) = decision else {
             return
         }
+        let blocksBluetoothMic = configuration.preventBluetoothMicHijack
+            && currentInput?.transportType.isBluetooth == true
 
         isApplyingInputOverride = true
         defer { isApplyingInputOverride = false }
@@ -349,7 +351,7 @@ public final class AudioControlUtility: DieuthynoUtility {
             }
             lastGuardNotice = reason
             refreshMicMuteState(notify: false)
-            emitBluetoothHijackBlockedHUD(reason: reason)
+            emitInputOverrideHUD(reason: reason, blocksBluetoothMic: blocksBluetoothMic)
         }
     }
 
@@ -366,11 +368,11 @@ public final class AudioControlUtility: DieuthynoUtility {
         )
     }
 
-    private func emitBluetoothHijackBlockedHUD(reason: String) {
+    private func emitInputOverrideHUD(reason: String, blocksBluetoothMic: Bool) {
         onHUDEvent?(
             DieuthynoBridgeHUDEvent(
                 utilityID: id,
-                title: "Bluetooth Mic Blocked",
+                title: blocksBluetoothMic ? "Bluetooth Mic Blocked" : "Microphone Locked",
                 subtitle: reason,
                 symbolName: "lock.shield.fill",
                 accent: .blue,

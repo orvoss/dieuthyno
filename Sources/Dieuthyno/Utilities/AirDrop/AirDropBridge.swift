@@ -197,7 +197,8 @@ final class AirDropBridge: NSObject, NSSharingServiceDelegate {
         context.timeoutTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.sharingServiceFallbackTimeout)
             guard !Task.isCancelled else { return }
-            self?.completeShare(forKey: key, succeeded: true, errorMessage: nil)
+            // No callback means the outcome is unknown, so report neither success nor failure.
+            self?.completeShare(forKey: key, succeeded: false, errorMessage: nil)
         }
         activeShares[key] = context
 

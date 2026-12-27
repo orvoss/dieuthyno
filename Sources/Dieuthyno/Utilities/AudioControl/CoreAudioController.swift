@@ -167,7 +167,10 @@ public final class CoreAudioController {
 
     public func isInputMuted(deviceID: AudioDeviceID) -> Bool {
         if let hwMute = readMute(deviceID: deviceID, scope: kAudioDevicePropertyScopeInput) {
-            return hwMute
+            // A read-only "unmuted" says nothing: `setInputMuted` falls back to volume on such devices.
+            if hwMute || isMuteSettable(deviceID: deviceID, scope: kAudioDevicePropertyScopeInput) {
+                return hwMute
+            }
         }
         if let vol = readVolume(deviceID: deviceID, scope: kAudioDevicePropertyScopeInput) {
             return vol <= 0.001
@@ -582,6 +585,19 @@ public final class CoreAudioController {
             }
         }
         return nil
+    }
+
+    private func isMuteSettable(deviceID: AudioDeviceID, scope: AudioObjectPropertyScope) -> Bool {
+        [AudioObjectPropertyElement(kAudioObjectPropertyElementMain), 1, 2].contains { element in
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: scope,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(deviceID, &address) else { return false }
+            var isSettable: DarwinBoolean = false
+            return AudioObjectIsPropertySettable(deviceID, &address, &isSettable) == noErr && isSettable.boolValue
+        }
     }
 
     private func setMute(_ muted: Bool, deviceID: AudioDeviceID, scope: AudioObjectPropertyScope) -> Bool {

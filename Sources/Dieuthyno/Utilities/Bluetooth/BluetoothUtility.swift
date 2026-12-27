@@ -311,7 +311,8 @@ public final class BluetoothUtility: DieuthynoUtility {
             }
 
             let succeeded = await self.bridge.setBluetoothPower(enabled: enabled)
-            guard !Task.isCancelled else { return }
+            // Disabling the utility does not cancel this task, so it must not restart monitoring.
+            guard !Task.isCancelled, self.configuration.isEnabled else { return }
 
             self.activateAndRefresh(allowAuthorizationPrompt: true)
 
@@ -350,7 +351,7 @@ public final class BluetoothUtility: DieuthynoUtility {
 
             // Brief settle pause so IOBluetooth updates connected state and battery properties.
             try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, self.configuration.isEnabled else { return }
             self.activateAndRefresh(allowAuthorizationPrompt: false)
 
             switch result {

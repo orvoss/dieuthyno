@@ -253,4 +253,11 @@ final class BluetoothTests: XCTestCase {
         XCTAssertEqual(fallback.lowBatteryWarningThreshold, BluetoothConfiguration.minLowBatteryThreshold)
         XCTAssertNil(fallback.pinnedDeviceAddress)
     }
+
+    func testSnapshotEqualityIgnoresFetchTime() {
+        let first = BluetoothSnapshot(isPoweredOn: true, lastUpdatedAt: Date(timeIntervalSince1970: 1))
+        let later = BluetoothSnapshot(isPoweredOn: true, lastUpdatedAt: Date(timeIntervalSince1970: 2))
+        XCTAssertEqual(first, later)
+        XCTAssertNotEqual(first, BluetoothSnapshot(isPoweredOn: false, lastUpdatedAt: first.lastUpdatedAt))
+    }
 }
