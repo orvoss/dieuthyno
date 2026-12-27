@@ -577,6 +577,7 @@ public final class BatteryLimitUtility: DieuthynoUtility {
         } catch BatteryHelperError.helperNotInstalled {
             guard !Task.isCancelled else { return false }
             await refreshHelperInstallFlagsAsync()
+            reportHelperRefusalIfStillInstalled()
             stateMachine.syncHardwareState(isInhibited: false)
             isHardwareInhibited = false
             onStateChange?()
@@ -693,6 +694,7 @@ public final class BatteryLimitUtility: DieuthynoUtility {
         } catch BatteryHelperError.helperNotInstalled {
             guard !Task.isCancelled else { return }
             await refreshHelperInstallFlagsAsync()
+            reportHelperRefusalIfStillInstalled()
             stateMachine.syncHardwareState(isInhibited: false)
             isHardwareInhibited = false
         } catch {
@@ -706,6 +708,13 @@ public final class BatteryLimitUtility: DieuthynoUtility {
         }
 
         onStateChange?()
+    }
+
+    /// `helperNotInstalled` with the files still in place means `sudo -n` refused the command,
+    /// for example because the account is not in the `admin` group.
+    private func reportHelperRefusalIfStillInstalled() {
+        guard isHelperInstalled else { return }
+        lastErrorMessage = "macOS did not allow the battery helper to run. Charge Limit needs an administrator account."
     }
 
     private func reconcileHotkey() {

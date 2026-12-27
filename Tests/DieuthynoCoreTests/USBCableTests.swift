@@ -845,4 +845,31 @@ final class USBCableTests: XCTestCase {
         let decoded = try JSONDecoder().decode(USBCableConfiguration.self, from: data)
         XCTAssertEqual(decoded, config)
     }
+
+    func testReservedSpeedCodeIsNotReportedAsUSB2Cable() {
+        let port = USBCablePortInfo(
+            id: "Port-USB-C@1",
+            serviceName: "Port-USB-C@1",
+            displayName: "USB-C Port 1",
+            portKind: .usbC,
+            portNumber: 1,
+            isConnected: true,
+            cableIdentity: USBCableIdentity(
+                vendorID: 0x05AC,
+                productID: 0x0001,
+                cableVDO: USBPDCableVDODecoder.decodeCableVDO(7, isActive: false)
+            ),
+            connectedDeviceNames: ["Disk"]
+        )
+
+        let verdict = USBCableDiagnostics.verdict(for: port, systemPower: .empty)
+        XCTAssertEqual(verdict.headline, "Cable e-marker has unusual fields")
+    }
+
+    func testReservedDFPTypeDoesNotHidePartnerUFPRole() {
+        // UFP = 2 (PDUSB peripheral), DFP = 4 (reserved).
+        let header = USBPDCableVDODecoder.decodeIDHeader((2 << 27) | (4 << 23) | 0x05AC)
+        let partner = USBCablePartnerIdentity(vendorID: 0x05AC, productID: 1, idHeader: header)
+        XCTAssertEqual(partner.roleLabel, "USB Peripheral")
+    }
 }

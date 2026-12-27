@@ -93,6 +93,9 @@ public struct KeepAwakeConfiguration: Equatable, Codable, Sendable {
 
     public var sleepMode: KeepAwakeSleepMode
     public var defaultDuration: KeepAwakeDurationPreset
+    /// Whether `defaultDuration` is the custom preset and should move with it. `nil` in settings
+    /// saved before this was recorded.
+    public var defaultFollowsCustomDuration: Bool?
     public var customDurationMinutes: Int {
         didSet {
             let clamped = Self.clampCustomMinutes(customDurationMinutes)
@@ -194,10 +197,30 @@ public struct KeepAwakeConfiguration: Equatable, Codable, Sendable {
         .minutes(Self.clampCustomMinutes(customDurationMinutes))
     }
 
+    /// Records a default picked by the user. A quick preset stays put when the custom duration
+    /// later happens to pass through the same value.
+    public mutating func selectDefaultDuration(_ preset: KeepAwakeDurationPreset) {
+        defaultDuration = preset
+        defaultFollowsCustomDuration = !KeepAwakeDurationPreset.quickPresets.contains(preset)
+    }
+
+    /// Changes the custom duration, moving the default with it when the default is the custom preset.
+    public mutating func updateCustomDurationMinutes(_ minutes: Int) {
+        let previous = customDurationPreset
+        let follows = defaultDuration == previous
+            && (defaultFollowsCustomDuration ?? !KeepAwakeDurationPreset.quickPresets.contains(previous))
+        customDurationMinutes = minutes
+        if follows {
+            defaultDuration = customDurationPreset
+            defaultFollowsCustomDuration = true
+        }
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.sleepMode = try container.decodeIfPresent(KeepAwakeSleepMode.self, forKey: .sleepMode) ?? .preventDisplaySleep
         self.defaultDuration = try container.decodeIfPresent(KeepAwakeDurationPreset.self, forKey: .defaultDuration) ?? .indefinite
+        self.defaultFollowsCustomDuration = try container.decodeIfPresent(Bool.self, forKey: .defaultFollowsCustomDuration)
         let rawMinutes = try container.decodeIfPresent(Int.self, forKey: .customDurationMinutes) ?? 45
         self.customDurationMinutes = Self.clampCustomMinutes(rawMinutes)
         self.disableOnLowBattery = try container.decodeIfPresent(Bool.self, forKey: .disableOnLowBattery) ?? true

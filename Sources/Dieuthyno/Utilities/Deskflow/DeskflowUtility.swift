@@ -549,6 +549,10 @@ public final class DeskflowUtility: DieuthynoUtility {
                 pendingAutoConnectReevaluation = true
                 return
             }
+        } else if pendingAutoConnectReevaluation {
+            // A status-only pass would record the trigger and drop its action, so leave the
+            // state machine for the re-evaluation that runs when this action finishes.
+            return
         }
 
         let evaluation = autoConnectStateMachine.evaluate(
@@ -663,6 +667,8 @@ public final class DeskflowUtility: DieuthynoUtility {
         // Refresh settings just before starting so CLI flags reflect any recent Deskflow changes.
         let latest = await bridge.refreshSnapshot()
         snapshot = latest
+        // The utility may have been disabled or stopped while the refresh was running.
+        guard !Task.isCancelled, configuration.isEnabled else { return false }
 
         switch configuration.launchMode {
         case .app:

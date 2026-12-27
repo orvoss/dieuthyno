@@ -49,6 +49,12 @@ public struct KeepAwakePopoverView: View {
                 }
             }
         )
+        .onAppear {
+            utility.setPopoverVisible(true)
+        }
+        .onDisappear {
+            utility.setPopoverVisible(false)
+        }
     }
 
     // MARK: - Active Session

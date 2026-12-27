@@ -456,6 +456,15 @@ public struct BluetoothSnapshot: Equatable, Sendable {
         self.lastUpdatedAt = lastUpdatedAt
     }
 
+    /// Ignores `lastUpdatedAt`, which changes on every fetch and would make every refresh look like a change.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.isHardwareAvailable == rhs.isHardwareAvailable
+            && lhs.isPoweredOn == rhs.isPoweredOn
+            && lhs.authorization == rhs.authorization
+            && lhs.controllerAddress == rhs.controllerAddress
+            && lhs.devices == rhs.devices
+    }
+
     public var connectedDevices: [BluetoothDeviceInfo] {
         devices.filter(\.isConnected)
     }

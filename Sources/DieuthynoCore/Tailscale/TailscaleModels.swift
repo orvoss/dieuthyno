@@ -517,6 +517,24 @@ public struct TailscaleStatusSnapshot: Codable, Equatable, Sendable {
         self.refreshedAt = refreshedAt
     }
 
+    /// Ignores `refreshedAt`, which changes on every fetch and would make every poll look like a change.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.cliPath == rhs.cliPath
+            && lhs.appPath == rhs.appPath
+            && lhs.backendState == rhs.backendState
+            && lhs.version == rhs.version
+            && lhs.tailnetName == rhs.tailnetName
+            && lhs.magicDNSSuffix == rhs.magicDNSSuffix
+            && lhs.selfNode == rhs.selfNode
+            && lhs.peers == rhs.peers
+            && lhs.exitNodeID == rhs.exitNodeID
+            && lhs.exitNodeOnline == rhs.exitNodeOnline
+            && lhs.healthWarnings == rhs.healthWarnings
+            && lhs.authURL == rhs.authURL
+            && lhs.daemonReachable == rhs.daemonReachable
+            && lhs.lastError == rhs.lastError
+    }
+
     public static let empty = TailscaleStatusSnapshot()
 
     public var isInstalled: Bool {

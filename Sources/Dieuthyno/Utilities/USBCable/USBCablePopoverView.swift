@@ -427,20 +427,23 @@ public struct USBCablePopoverView: View {
                         .foregroundStyle(.blue)
                 }
 
-                Button {
-                    if expandedPortIDs.contains(port.id) {
-                        expandedPortIDs.remove(port.id)
-                    } else {
-                        expandedPortIDs.insert(port.id)
+                // Nothing to toggle while details are shown for every port.
+                if !utility.configuration.showTechnicalDetails {
+                    Button {
+                        if expandedPortIDs.contains(port.id) {
+                            expandedPortIDs.remove(port.id)
+                        } else {
+                            expandedPortIDs.insert(port.id)
+                        }
+                    } label: {
+                        Image(systemName: showTech ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 18, height: 18)
                     }
-                } label: {
-                    Image(systemName: showTech ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 18, height: 18)
+                    .buttonStyle(.plain)
+                    .help(showTech ? "Hide technical details" : "Show technical details")
                 }
-                .buttonStyle(.plain)
-                .help(showTech ? "Hide technical details" : "Show technical details")
             }
 
             // Plain-English verdict row

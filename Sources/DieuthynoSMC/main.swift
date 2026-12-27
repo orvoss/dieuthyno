@@ -4,7 +4,7 @@ import IOKit
 import ObjectiveC
 import DieuthynoCore
 
-private let helperProtocolVersion = 2
+private let helperProtocolVersion = 3
 
 private struct HelperResponse: Encodable {
     let ok: Bool
@@ -627,7 +627,7 @@ private func run() {
     let parsedCommand: SMCCLICommand
     switch SMCCLIParser.parse(args) {
     case .success(let command):
-        parsedCommand = command
+        parsedCommand = command.normalized
     case .failure(let error):
         fail(message: error.message, code: error.code)
     }
@@ -797,6 +797,7 @@ private func run() {
         var succeededStrategy: ChargeStrategy?
         var sawPrivilegeError = false
         var lastErrorDetail: String?
+        var isStillInhibited = false
 
         for strategy in strategies {
             do {
@@ -808,16 +809,23 @@ private func run() {
                 if succeededStrategy == nil {
                     succeededStrategy = strategy
                 }
-            } catch SMCClientError.notPrivileged {
-                sawPrivilegeError = true
-            } catch SMCClientError.powerUIError(let detail) {
-                lastErrorDetail = detail
             } catch {
-                lastErrorDetail = "\(error)"
+                if case SMCClientError.notPrivileged = error {
+                    sawPrivilegeError = true
+                } else if case SMCClientError.powerUIError(let detail) = error {
+                    lastErrorDetail = detail
+                } else {
+                    lastErrorDetail = "\(error)"
+                }
+                // Another backend clearing does not help if this one is still holding the charge.
+                let status = try? readStatus(smcClient: smcClient, powerUIClient: powerUIClient, strategy: strategy)
+                if status?.inhibited == true {
+                    isStillInhibited = true
+                }
             }
         }
 
-        if let succeededStrategy {
+        if let succeededStrategy, !isStillInhibited {
             emit(
                 HelperResponse(
                     ok: true,

@@ -192,7 +192,10 @@ public enum DeskflowConfigParser {
             if let tls = conf.tlsEnabled {
                 result.tlsEnabled = tls
             }
-            if conf.useExternalConfig {
+            if let flag = conf.explicitUseExternalConfig {
+                result.useExternalConfig = flag
+                result.explicitUseExternalConfig = flag
+            } else if conf.useExternalConfig {
                 result.useExternalConfig = true
             }
             if let externalPath = trimmedNonEmpty(conf.externalConfigPath) {
@@ -220,6 +223,14 @@ public enum DeskflowConfigParser {
         }
 
         return result
+    }
+
+    /// Tilde-expanded external server layout path, only when external config is turned on.
+    public static func enabledExternalConfigPath(in settings: DeskflowParsedSettings) -> String? {
+        guard settings.useExternalConfig, let path = trimmedNonEmpty(settings.externalConfigPath) else {
+            return nil
+        }
+        return (path as NSString).expandingTildeInPath
     }
 
     // MARK: - Headless deskflow-core CLI Argument Builder
@@ -615,6 +626,7 @@ public enum DeskflowConfigParser {
             "externalconfig"
         ]), let parsed = parseBool(useExtString) {
             settings.useExternalConfig = parsed
+            settings.explicitUseExternalConfig = parsed
         }
 
         settings.externalConfigPath = firstNonEmpty(in: values, keys: [

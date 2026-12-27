@@ -290,18 +290,19 @@ public enum TelemetryCalculator {
     public static func formatRate(bytesPerSecond: Double, compact: Bool = false) -> String {
         let rate = bytesPerSecond.isFinite ? max(0.0, bytesPerSecond) : 0.0
 
-        if rate >= 1_000_000_000.0 {
+        // Each unit starts where the one below would round up to 1000.
+        if rate >= (compact ? 999_500_000.0 : 999_950_000.0) {
             let scaled = rate / 1_000_000_000.0
             let number = String(format: "%.1f", locale: posixLocale, scaled)
             return compact ? "\(number)G" : "\(number) GB/s"
         }
-        if rate >= 1_000_000.0 {
+        if rate >= 999_500.0 {
             let scaled = rate / 1_000_000.0
             let decimals = (compact && scaled >= 100.0) ? 0 : 1
             let number = String(format: "%.\(decimals)f", locale: posixLocale, scaled)
             return compact ? "\(number)M" : "\(number) MB/s"
         }
-        if rate >= 1_000.0 {
+        if rate >= 999.5 {
             let scaled = rate / 1_000.0
             let number = String(format: "%.0f", locale: posixLocale, scaled)
             return compact ? "\(number)K" : "\(number) KB/s"

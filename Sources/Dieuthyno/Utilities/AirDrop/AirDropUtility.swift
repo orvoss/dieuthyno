@@ -60,6 +60,8 @@ public final class AirDropUtility: DieuthynoUtility {
     @ObservationIgnored
     private var modeUpdateTask: Task<Void, Never>?
     @ObservationIgnored
+    private var modeUpdateGeneration: Int = 0
+    @ObservationIgnored
     private var actionMessageTask: Task<Void, Never>?
     @ObservationIgnored
     private nonisolated(unsafe) var revertTimerTask: Task<Void, Never>?
@@ -399,15 +401,25 @@ public final class AirDropUtility: DieuthynoUtility {
     private func applyMode(_ mode: AirDropDiscoverableMode, reason: String?, notifyHUD: Bool) {
         isBusy = true
         lastActionMessage = nil
-        modeUpdateTask?.cancel()
+        let superseded = modeUpdateTask
+        superseded?.cancel()
+        modeUpdateGeneration &+= 1
+        let generation = modeUpdateGeneration
 
         modeUpdateTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
-                self.isBusy = false
-                self.modeUpdateTask = nil
-                self.onStateChange?()
+                // A superseded update must not clear the busy state of its replacement.
+                if generation == self.modeUpdateGeneration {
+                    self.isBusy = false
+                    self.modeUpdateTask = nil
+                    self.onStateChange?()
+                }
             }
+
+            // Cancelling does not stop a write already under way, so never run two at once.
+            await superseded?.value
+            guard !Task.isCancelled else { return }
 
             let succeeded = await self.bridge.setDiscoverableMode(mode)
             guard !Task.isCancelled else { return }

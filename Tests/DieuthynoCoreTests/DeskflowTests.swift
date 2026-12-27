@@ -276,6 +276,22 @@ final class DeskflowTests: XCTestCase {
 
     // MARK: - Permission Denied Detection
 
+    func testExplicitExternalConfigOffWinsAndHidesExternalPath() {
+        let plist = DeskflowConfigParser.parse(plistDictionary: [
+            "externalConfig": true,
+            "externalConfigFile": "/tmp/old-layout.conf"
+        ])
+        XCTAssertEqual(DeskflowConfigParser.enabledExternalConfigPath(in: plist), "/tmp/old-layout.conf")
+
+        let conf = DeskflowConfigParser.parseConf("""
+        [server]
+        externalConfig = false
+        """)
+        let merged = DeskflowConfigParser.merge(plist: plist, conf: conf)
+        XCTAssertFalse(merged.useExternalConfig)
+        XCTAssertNil(DeskflowConfigParser.enabledExternalConfigPath(in: merged))
+    }
+
     func testPermissionDeniedErrorDetection() {
         let cocoaDenied = NSError(
             domain: NSCocoaErrorDomain,

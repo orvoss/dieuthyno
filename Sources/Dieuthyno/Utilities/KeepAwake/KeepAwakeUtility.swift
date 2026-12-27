@@ -94,6 +94,8 @@ public final class KeepAwakeUtility: DieuthynoUtility {
     @ObservationIgnored
     private var isMenuBarPinned: Bool?
     @ObservationIgnored
+    private var isPopoverVisible: Bool = false
+    @ObservationIgnored
     private var bundleDisplayNameCache: [String: String] = [:]
     @ObservationIgnored
     private var lastNotifiedRenderedState: RenderedState?
@@ -155,7 +157,9 @@ public final class KeepAwakeUtility: DieuthynoUtility {
             case .powerAdapter:
                 return "Awake while on power"
             }
-        case .activeTimed(_, let remaining):
+        case .activeTimed(let expiresAt, _):
+            // Not the stored remaining time: nothing re-evaluates it while the countdown is hidden.
+            let remaining = max(0, expiresAt.timeIntervalSinceNow)
             return "\(KeepAwakeStateMachine.formatCountdown(seconds: remaining)) remaining"
         case .pausedLowBattery(let percent, _, _):
             return "Paused · Battery at \(percent)%"
@@ -298,6 +302,17 @@ public final class KeepAwakeUtility: DieuthynoUtility {
         guard isMenuBarPinned != pinned else { return }
         isMenuBarPinned = pinned
         reconcileCountdownTask()
+    }
+
+    /// Keeps the countdown in the popover header current while it is on screen.
+    public func setPopoverVisible(_ visible: Bool) {
+        guard isPopoverVisible != visible else { return }
+        isPopoverVisible = visible
+        if visible {
+            evaluateAndApply(notify: false)
+        } else {
+            reconcileCountdownTask()
+        }
     }
 
     public func startSession(preset: KeepAwakeDurationPreset) {
@@ -543,6 +558,9 @@ public final class KeepAwakeUtility: DieuthynoUtility {
     private var shouldSleepUntilExpiryOnly: Bool {
         if case .pausedLowBattery = status {
             return true
+        }
+        if isPopoverVisible {
+            return false
         }
         if !configuration.showStatusInMenuBarWhenPinned {
             return true

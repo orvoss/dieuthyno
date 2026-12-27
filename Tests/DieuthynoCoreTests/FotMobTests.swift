@@ -1244,6 +1244,23 @@ final class FotMobTests: XCTestCase {
             kickoff: kickoff
         )
     }
+
+    func testParseRejectsAnotherTeamsFallbackPayload() {
+        let json = #"{"props":{"pageProps":{"fallback":{"team-100":{"details":{"id":100,"name":"Other Club"}}}}}}"#
+
+        XCTAssertThrowsError(try FotMobParser.parseTeamSnapshot(from: Data(json.utf8), expectedTeamID: 8650)) { error in
+            guard case FotMobError.teamNotFound = error else {
+                XCTFail("Expected teamNotFound, got \(error)")
+                return
+            }
+        }
+    }
+
+    func testRecognisesFotMobWebLinks() {
+        XCTAssertTrue(FotMobDeepLink.isFotMobWebURL(URL(string: "https://www.fotmob.com/matches/5001")!))
+        XCTAssertFalse(FotMobDeepLink.isFotMobWebURL(URL(string: "https://notfotmob.com/matches/5001")!))
+        XCTAssertFalse(FotMobDeepLink.isFotMobWebURL(FotMobWidgetConstants.openURL))
+    }
 }
 
 private struct MockFotMobDataSource: FotMobDataSource {

@@ -324,4 +324,10 @@ final class DisplayControlTests: XCTestCase {
         XCTAssertEqual(bySerial[301], 1)
         XCTAssertEqual(bySerial[302], 0)
     }
+
+    func testProbeKeepsSavedVolumeOfMutedDisplay() {
+        XCTAssertEqual(DisplayControlEngine.probedVolume(reading: 0, saved: 0.6, isMuted: true), 0.6)
+        XCTAssertEqual(DisplayControlEngine.probedVolume(reading: 0.3, saved: 0.6, isMuted: true), 0.3)
+        XCTAssertEqual(DisplayControlEngine.probedVolume(reading: 0, saved: 0.6, isMuted: false), 0)
+    }
 }

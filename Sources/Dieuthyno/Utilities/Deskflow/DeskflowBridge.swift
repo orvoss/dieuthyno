@@ -19,11 +19,27 @@ private final class StderrTailBuffer: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Appends whatever is still unread in the pipe, without blocking if a writer is still open.
+    func drain(_ descriptor: Int32) {
+        let capacity = 4096
+        var bytes = [UInt8](repeating: 0, count: capacity)
+        var pending = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+        var remainingReads = 64
+        while remainingReads > 0, poll(&pending, 1, 0) > 0 {
+            let count = read(descriptor, &bytes, capacity)
+            guard count > 0 else { break }
+            append(Data(bytes[0..<count]))
+            remainingReads -= 1
+        }
+    }
+
     func lastDiagnosticLine() -> String? {
         lock.lock()
         let copy = buffer
         lock.unlock()
-        guard !copy.isEmpty, let text = String(data: copy, encoding: .utf8) else { return nil }
+        guard !copy.isEmpty else { return nil }
+        // Lossy decoding: trimming to `maxBytes` can cut a multi-byte character in half.
+        let text = String(decoding: copy, as: UTF8.self)
         let lines = text
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -288,6 +304,7 @@ public final class DeskflowBridge {
         let box = managedProcessBox
         process.terminationHandler = { [weak self] terminatedProcess in
             stderrPipe.fileHandleForReading.readabilityHandler = nil
+            stderrBuffer.drain(stderrPipe.fileHandleForReading.fileDescriptor)
             let tail = stderrBuffer.lastDiagnosticLine()
             try? stderrPipe.fileHandleForReading.close()
             box.setLastStderr(tail)
@@ -480,8 +497,7 @@ public final class DeskflowBridge {
         let preliminary = DeskflowConfigParser.merge(plist: plistSettings, conf: confSettings)
         var serverConfigCandidates: [URL] = []
 
-        if let externalPath = preliminary.externalConfigPath, !externalPath.isEmpty {
-            let expanded = (externalPath as NSString).expandingTildeInPath
+        if let expanded = DeskflowConfigParser.enabledExternalConfigPath(in: preliminary) {
             serverConfigCandidates.append(URL(fileURLWithPath: expanded, isDirectory: false))
         }
         serverConfigCandidates.append(

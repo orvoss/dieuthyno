@@ -232,6 +232,8 @@ public final class BoringNotchBridge {
 
         switch command.action {
         case .requestSync:
+            // The fetch publishes again through the registry when it finishes.
+            (registry.utility(withID: "fotmob") as? FotMobUtility)?.refreshIfStale()
             publishState(immediate: true)
 
         case .toggleUtility:

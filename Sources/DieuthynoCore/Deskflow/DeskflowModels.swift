@@ -199,6 +199,8 @@ public struct DeskflowParsedSettings: Equatable, Sendable {
     public var configuredPort: Int?
     public var tlsEnabled: Bool?
     public var useExternalConfig: Bool
+    /// The flag as written in the settings source, `nil` when the source does not mention it.
+    public var explicitUseExternalConfig: Bool?
     public var externalConfigPath: String?
     public var layout: DeskflowScreenLayout
 

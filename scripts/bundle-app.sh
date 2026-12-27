@@ -71,6 +71,7 @@ WIDGET_DERIVED_DIR="${BUILD_DIR}/xcode-widget-extension"
 WIDGET_BUILT_APPEX="${WIDGET_DERIVED_DIR}/Build/Products/Release/DieuthynoFotMobWidget.appex"
 WIDGET_APPEX="${APP_BUNDLE}/Contents/PlugIns/DieuthynoFotMobWidget.appex"
 WIDGET_ENTITLEMENTS="${ROOT_DIR}/Resources/FotMobWidget.entitlements"
+APP_ENTITLEMENTS="${ROOT_DIR}/Resources/Dieuthyno.entitlements"
 
 echo "==> Verifying DieuthynoFotMobWidget sources match Xcode project..."
 python3 - "$WIDGET_SOURCES_DIR" "$WIDGET_PBXPROJ" <<'PY'
@@ -192,8 +193,11 @@ if [[ -n "${DIEUTHYNO_CODESIGN_IDENTITY:-}" ]]; then
   if [[ -n "${DIEUTHYNO_CODESIGN_KEYCHAIN:-}" ]]; then
     SIGN_ARGS+=(--keychain "${DIEUTHYNO_CODESIGN_KEYCHAIN}")
   fi
+  APP_SIGN_ARGS=()
   if [[ "${DIEUTHYNO_CODESIGN_IDENTITY}" == "Developer ID Application:"* || "${DIEUTHYNO_CODESIGN_HARDENED:-0}" == "1" ]]; then
     SIGN_ARGS+=(--options runtime --timestamp)
+    # The hardened runtime blocks camera, calendar, location and Apple events without these.
+    APP_SIGN_ARGS=(--entitlements "$APP_ENTITLEMENTS")
   fi
   codesign "${SIGN_ARGS[@]}" "${APP_BUNDLE}/Contents/Helpers/dieuthyno-smc"
   codesign "${SIGN_ARGS[@]}" "${APP_BUNDLE}/Contents/Resources/MediaRemoteAdapterTestClient"
@@ -204,7 +208,7 @@ if [[ -n "${DIEUTHYNO_CODESIGN_IDENTITY:-}" ]]; then
   done
   codesign "${SIGN_ARGS[@]}" --entitlements "$WIDGET_ENTITLEMENTS" "${WIDGET_APPEX}/Contents/MacOS/DieuthynoFotMobWidget"
   codesign "${SIGN_ARGS[@]}" --entitlements "$WIDGET_ENTITLEMENTS" "$WIDGET_APPEX"
-  codesign "${SIGN_ARGS[@]}" "$APP_BUNDLE"
+  codesign "${SIGN_ARGS[@]}" ${APP_SIGN_ARGS[@]+"${APP_SIGN_ARGS[@]}"} "$APP_BUNDLE"
 else
   echo "==> Ad-hoc signing ${APP_BUNDLE}..."
   codesign --force --sign - "${APP_BUNDLE}/Contents/Helpers/dieuthyno-smc"

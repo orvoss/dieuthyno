@@ -159,7 +159,7 @@ final class BatteryHelperManagerTests: XCTestCase {
     // MARK: BatteryHelperManager constants
 
     func testHelperConstants() {
-        XCTAssertEqual(BatteryHelperManager.expectedHelperVersion, 2)
+        XCTAssertEqual(BatteryHelperManager.expectedHelperVersion, 3)
         XCTAssertEqual(
             BatteryHelperManager.installedHelperPath,
             "/Library/PrivilegedHelperTools/com.orvoss.dieuthyno-smc"

@@ -234,6 +234,15 @@ public struct AirDropStatusSnapshot: Equatable, Sendable {
         self.lastUpdatedAt = lastUpdatedAt
     }
 
+    /// Ignores `lastUpdatedAt`, which changes on every read and would make every refresh look like a change.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.mode == rhs.mode
+            && lhs.isRestrictedByPolicy == rhs.isRestrictedByPolicy
+            && lhs.isWiFiPoweredOn == rhs.isWiFiPoweredOn
+            && lhs.isBluetoothPoweredOn == rhs.isBluetoothPoweredOn
+            && lhs.everyoneRevertDeadline == rhs.everyoneRevertDeadline
+    }
+
     /// True when either Wi-Fi or Bluetooth is known to be powered off.
     public var isMissingRequiredRadio: Bool {
         isWiFiPoweredOn == false || isBluetoothPoweredOn == false

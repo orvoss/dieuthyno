@@ -258,4 +258,11 @@ final class AirDropTests: XCTestCase {
         XCTAssertNil(AirDropStateMachine.parseShareableWebURL(from: "ftp://example.com/file"))
         XCTAssertNil(AirDropStateMachine.parseShareableWebURL(from: "https://example.com with spaces"))
     }
+
+    func testSnapshotEqualityIgnoresReadTime() {
+        let first = AirDropStatusSnapshot(mode: .everyone, lastUpdatedAt: Date(timeIntervalSince1970: 1))
+        let later = AirDropStatusSnapshot(mode: .everyone, lastUpdatedAt: Date(timeIntervalSince1970: 2))
+        XCTAssertEqual(first, later)
+        XCTAssertNotEqual(first, AirDropStatusSnapshot(mode: .off, lastUpdatedAt: first.lastUpdatedAt))
+    }
 }

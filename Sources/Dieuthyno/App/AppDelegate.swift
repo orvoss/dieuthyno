@@ -153,7 +153,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         for url in urls {
-            guard let deepLink = FotMobDeepLink.parse(url) else { continue }
+            guard let deepLink = FotMobDeepLink.parse(url) else {
+                if FotMobDeepLink.isFotMobWebURL(url) {
+                    NSWorkspace.shared.open(url)
+                }
+                continue
+            }
             switch deepLink {
             case .settings:
                 statusBarController?.dismissAllPopovers()
