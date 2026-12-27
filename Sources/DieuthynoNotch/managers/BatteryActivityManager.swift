@@ -4,6 +4,7 @@ import DieuthynoCore
 
 /// Manages and monitors battery status changes on the device
 /// - Note: Battery state is read and observed through the shared `PowerHardwareMonitor` (IOKit)
+@MainActor
 class BatteryActivityManager {
 
     static let shared = BatteryActivityManager()
@@ -57,8 +58,11 @@ class BatteryActivityManager {
     }
 
     /// Called when low power mode is enabled or disabled
-    @objc private func lowPowerModeChanged() {
-        notifyBatteryChanges()
+    /// Posted on a global queue, so hop to the main actor before touching any state.
+    @objc nonisolated private func lowPowerModeChanged() {
+        Task { @MainActor [weak self] in
+            self?.notifyBatteryChanges()
+        }
     }
     
     /// Starts monitoring battery changes via the shared `PowerHardwareMonitor` IOPS observer.
@@ -74,7 +78,7 @@ class BatteryActivityManager {
     }
 
     /// Stops monitoring battery changes
-    private func stopMonitoring() {
+    nonisolated private func stopMonitoring() {
         Task { @MainActor in
             PowerHardwareMonitor.shared.unsubscribe(id: BatteryActivityManager.subscriberID)
         }
@@ -148,7 +152,7 @@ class BatteryActivityManager {
         previousBatteryInfo = batteryInfo
 
         // Trigger optional callbacks
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             guard let self = self else { return }
             self.onBatteryLevelChange?(batteryInfo.currentCapacity)
             self.onPowerSourceChange?(batteryInfo.isPluggedIn)
@@ -174,7 +178,8 @@ class BatteryActivityManager {
         isProcessingNotifications = true
         
         let event = notificationQueue.removeFirst()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
             guard let self = self else { return }
             self.notifyObservers(event: event)
             self.isProcessingNotifications = false
@@ -243,11 +248,8 @@ class BatteryActivityManager {
     /// Notifies all observers of a battery event
     /// - Parameter event: The battery event to notify
     private func notifyObservers(event: BatteryEvent) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            for observer in self.observers {
-                observer.handler(event)
-            }
+        for observer in observers {
+            observer.handler(event)
         }
     }
     
