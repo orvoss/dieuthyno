@@ -142,6 +142,7 @@ struct MusicSlotConfigurationView: View {
                                     return NSItemProvider(object: NSString(string: "control:\(control.rawValue)"))
                                 }
                                 .onTapGesture {
+                                    guard !musicControlSlots.contains(control) else { return }
                                     if let idx = musicControlSlots.firstIndex(of: .none) {
                                         updateSlot(control, at: idx)
                                     } else {

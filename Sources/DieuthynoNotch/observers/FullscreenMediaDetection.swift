@@ -17,9 +17,16 @@ final class FullscreenMediaDetector: ObservableObject {
     @Published var fullscreenStatus: [String: Bool] = [:]
     
     private var monitorTask: Task<Void, Never>?
+    private var lastSpaces: [MacroVisionKit.FullScreenMonitor.SpaceInfo] = []
+    private var settingCancellable: AnyCancellable?
     
     private init() {
         startMonitoring()
+        settingCancellable = Defaults.publisher(.hideNotchOption)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refresh()
+            }
     }
     
     deinit {
@@ -30,9 +37,15 @@ final class FullscreenMediaDetector: ObservableObject {
         monitorTask = Task { @MainActor in
             let stream = await FullScreenMonitor.shared.spaceChanges()
             for await spaces in stream {
+                lastSpaces = spaces
                 updateStatus(with: spaces)
             }
         }
+    }
+    
+    /// Recomputes against the last known spaces after the setting or now-playing app changes.
+    func refresh() {
+        updateStatus(with: lastSpaces)
     }
     
     private func updateStatus(with spaces: [MacroVisionKit.FullScreenMonitor.SpaceInfo]) {

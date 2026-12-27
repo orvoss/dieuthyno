@@ -157,6 +157,8 @@ class BoringViewModel: NSObject, ObservableObject {
             return
         }
 
+        webcamManager.refreshAuthorizationStatus()
+
         switch webcamManager.authorizationStatus {
         case .authorized:
             if webcamManager.isSessionRunning {

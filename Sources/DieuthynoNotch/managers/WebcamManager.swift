@@ -47,6 +47,7 @@ class WebcamManager: NSObject, ObservableObject {
     
     private override init() {
         super.init()
+        authorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
         NotificationCenter.default.addObserver(self, selector: #selector(deviceWasDisconnected), name: .AVCaptureDeviceWasDisconnected, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(deviceWasConnected), name: .AVCaptureDeviceWasConnected, object: nil)
         checkCameraAvailability()
@@ -84,6 +85,11 @@ class WebcamManager: NSObject, ObservableObject {
         @unknown default:
             NSLog("Unknown authorization status")
         }
+    }
+    
+    /// Picks up access granted elsewhere (onboarding, System Settings). Main thread only.
+    func refreshAuthorizationStatus() {
+        authorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
     }
     
     /// Requests access to the camera
@@ -224,13 +230,20 @@ class WebcamManager: NSObject, ObservableObject {
     }
 
     @objc private func deviceWasDisconnected(notification: Notification) {
+        guard let device = notification.object as? AVCaptureDevice, device.hasMediaType(.video) else { return }
         NSLog("Camera device was disconnected")
         sessionQueue.async { [weak self] in
             guard let self = self else { return }
-            self.stopSession()
-            DispatchQueue.main.async {
-                self.cameraAvailable = false
+            if let session = self.captureSession {
+                let hasOtherCamera = session.inputs.contains { input in
+                    guard let other = (input as? AVCaptureDeviceInput)?.device else { return false }
+                    return other.uniqueID != device.uniqueID && other.isConnected
+                }
+                if !hasOtherCamera {
+                    self.stopSession()
+                }
             }
+            self.checkCameraAvailability()
         }
     }
 

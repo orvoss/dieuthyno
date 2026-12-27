@@ -56,6 +56,9 @@ final class YouTubeMusicController: MediaControllerProtocol {
     private var updateTask: Task<Void, Never>?
     private var appStateObserver: Task<Void, Never>?
     private var reconnectDelay: TimeInterval = 1.0
+    private var reconnectTask: Task<Void, Never>?
+    private var isInitializing = false
+    private var webSocketGeneration = 0
     
     // MARK: - Initialization
     init(configuration: YouTubeMusicConfiguration = .default) {
@@ -73,6 +76,7 @@ final class YouTubeMusicController: MediaControllerProtocol {
     deinit {
         appStateObserver?.cancel()
         updateTask?.cancel()
+        reconnectTask?.cancel()
         artworkFetchTask?.cancel()
         if let client = webSocketClient {
             Task { await client.disconnect() }
@@ -190,6 +194,7 @@ final class YouTubeMusicController: MediaControllerProtocol {
         await initializeIfAppActive()
     }
     
+    @MainActor
     private func handleAppTerminated(_ notification: Notification) async {
         guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.bundleIdentifier == configuration.bundleIdentifier else {
@@ -198,6 +203,8 @@ final class YouTubeMusicController: MediaControllerProtocol {
         
         // Keep `appStateObserver` alive so we notice when the app is launched again.
         stopPeriodicUpdates()
+        reconnectTask?.cancel()
+        reconnectDelay = configuration.reconnectDelay.lowerBound
         
         let client = webSocketClient
         webSocketClient = nil
@@ -208,8 +215,12 @@ final class YouTubeMusicController: MediaControllerProtocol {
         resetPlaybackState()
     }
     
+    @MainActor
     private func initializeIfAppActive() async {
-        guard isActive() else { return }
+        // A pending reconnect and an app launch can both land here; only one may connect.
+        guard isActive(), webSocketClient == nil, !isInitializing else { return }
+        isInitializing = true
+        defer { isInitializing = false }
         
         do {
             let token = try await authManager.authenticate()
@@ -218,37 +229,46 @@ final class YouTubeMusicController: MediaControllerProtocol {
             await updatePlaybackInfo()
         } catch {
             DieuthynoLog.notch.error("[YouTubeMusicController] Failed to initialize: \(error.localizedDescription, privacy: .public)")
-            await scheduleReconnect()
+            scheduleReconnect()
         }
     }
     
+    @MainActor
     private func setupWebSocketIfPossible(token: String) async {
         guard let wsURL = WebSocketURLBuilder.buildURL(from: configuration.baseURL) else {
             DieuthynoLog.notch.error("[YouTubeMusicController] Failed to build WebSocket URL")
             return
         }
         
+        webSocketGeneration += 1
+        let generation = webSocketGeneration
         let client = YouTubeMusicWebSocketClient(
             onMessage: { [weak self] data in
                 await self?.handleWebSocketMessage(data)
             },
             onDisconnect: { [weak self] in
-                await self?.handleWebSocketDisconnect()
+                await self?.handleWebSocketDisconnect(generation: generation)
             }
         )
         
+        // Stored before connecting so that an immediate failure is not overwritten afterwards.
+        webSocketClient = client
         do {
             try await client.connect(to: wsURL, with: token)
-            webSocketClient = client
-            stopPeriodicUpdates() // WebSocket will provide real-time updates
-            reconnectDelay = configuration.reconnectDelay.lowerBound
+            if webSocketClient === client {
+                stopPeriodicUpdates() // WebSocket will provide real-time updates
+            }
         } catch {
             DieuthynoLog.notch.error("[YouTubeMusicController] WebSocket connection failed: \(error.localizedDescription, privacy: .public)")
-            await scheduleReconnect()
+            webSocketClient = nil
+            scheduleReconnect()
         }
     }
     
     private func handleWebSocketMessage(_ data: Data) async {
+        // connect() does not wait for the upgrade, so only a received message proves the socket works.
+        reconnectDelay = configuration.reconnectDelay.lowerBound
+        
         guard let message = WebSocketMessage(from: data) else {
             if let response = try? JSONDecoder().decode(PlaybackResponse.self, from: data) {
                 await updatePlaybackState(with: response)
@@ -314,18 +334,24 @@ final class YouTubeMusicController: MediaControllerProtocol {
         }
     }
     
-    private func handleWebSocketDisconnect() async {
+    @MainActor
+    private func handleWebSocketDisconnect(generation: Int) async {
+        // Ignore clients that were replaced or deliberately disconnected.
+        guard generation == webSocketGeneration, webSocketClient != nil else { return }
         webSocketClient = nil
         await startPeriodicUpdates() // Fallback to polling
-        await scheduleReconnect()
+        scheduleReconnect()
     }
     
-    private func scheduleReconnect() async {
-        try? await Task.sleep(for: .seconds(reconnectDelay))
-        reconnectDelay = min(reconnectDelay * 2, configuration.reconnectDelay.upperBound)
-        
-        if isActive() {
-            await initializeIfAppActive()
+    @MainActor
+    private func scheduleReconnect() {
+        reconnectTask?.cancel()
+        let delay = reconnectDelay
+        reconnectDelay = min(delay * 2, configuration.reconnectDelay.upperBound)
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            await self?.initializeIfAppActive()
         }
     }
     
@@ -380,7 +406,7 @@ final class YouTubeMusicController: MediaControllerProtocol {
             if endpoint == "/shuffle" {
                 if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let shuffleState = json["state"] as? Bool {
                     playbackState.isShuffled = shuffleState
-                } else {
+                } else if method == "POST" {
                     playbackState.isShuffled = !playbackState.isShuffled
                 }
             } else if endpoint == "/repeat-mode" {

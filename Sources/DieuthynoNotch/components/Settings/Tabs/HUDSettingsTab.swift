@@ -12,6 +12,7 @@ struct HUD: View {
     @Default(.enableGradient) var enableGradient
     @Default(.optionKeyAction) var optionKeyAction
     @Default(.hudReplacement) var hudReplacement
+    @Default(.showOpenNotchHUD) var showOpenNotchHUD
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @State private var accessibilityAuthorized = false
 
@@ -83,7 +84,7 @@ struct HUD: View {
                 Defaults.Toggle(key: .showOpenNotchHUDPercentage) {
                     Text("Show Percentage")
                 }
-                .disabled(!Defaults[.showOpenNotchHUD])
+                .disabled(!showOpenNotchHUD)
             } header: {
                 HStack {
                     Text("Open Notch")

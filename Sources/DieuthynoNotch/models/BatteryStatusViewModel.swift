@@ -7,6 +7,7 @@ import OSLog
 import DieuthynoCore
 
 /// A view model that manages and monitors the battery status of the device
+@MainActor
 class BatteryStatusViewModel: ObservableObject {
 
     private var wasCharging: Bool = false
@@ -132,7 +133,10 @@ class BatteryStatusViewModel: ObservableObject {
     deinit {
         DieuthynoLog.notch.debug("Cleaning up battery monitoring...")
         if let managerBatteryId: Int = managerBatteryId {
-            managerBattery.removeObserver(byId: managerBatteryId)
+            let manager = managerBattery
+            Task { @MainActor in
+                manager.removeObserver(byId: managerBatteryId)
+            }
         }
     }
 

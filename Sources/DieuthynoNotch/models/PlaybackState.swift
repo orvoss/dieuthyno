@@ -46,3 +46,23 @@ extension PlaybackState: Equatable {
             && lhs.isFavorite == rhs.isFavorite
     }
 }
+
+extension PlaybackState {
+    func isSameTrack(as other: PlaybackState) -> Bool {
+        bundleIdentifier == other.bundleIdentifier
+            && title == other.title
+            && artist == other.artist
+            && album == other.album
+    }
+
+    /// MediaRemote never reports favorites, so an update for the same track keeps the fetched one.
+    func carryingFavorite(from previous: PlaybackState) -> PlaybackState {
+        var state = self
+        state.isFavorite = isSameTrack(as: previous) && previous.isFavorite
+        return state
+    }
+}
+
+extension Data {
+    var nonEmpty: Data? { isEmpty ? nil : self }
+}

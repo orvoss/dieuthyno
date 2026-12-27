@@ -47,13 +47,10 @@ final class MediaChecker: Sendable {
                     }
                     return false // Timed out
                 }
-                for try await exited in group {
-                    if exited {
-                        group.cancelAll()
-                        return true
-                    }
-                }
-                throw MediaCheckerError.timeout
+                // Whichever finishes first decides; the timer wins with `false`.
+                let exitedInTime = try await group.next() ?? false
+                group.cancelAll()
+                return exitedInTime
             }
 
             if !didExit {

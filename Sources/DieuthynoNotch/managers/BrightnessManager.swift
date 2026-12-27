@@ -31,12 +31,12 @@ final class BrightnessManager: ObservableObject {
 		Task { @MainActor in
 			let starting = await client.currentScreenBrightness() ?? rawBrightness
 			let target = max(0, min(1, starting + delta))
-			let ok = await client.setScreenBrightness(target)
-			if ok {
-				publish(brightness: target, touchDate: true)
-			} else {
+			guard await client.setScreenBrightness(target) else {
+				// Show no HUD for a level that was not applied.
 				refresh()
+				return
 			}
+			publish(brightness: target, touchDate: true)
 			BoringViewCoordinator.shared.toggleSneakPeek(status: true, type: .brightness, value: CGFloat(target))
 		}
 	}
@@ -92,12 +92,12 @@ final class KeyboardBacklightManager: ObservableObject {
 		Task { @MainActor in
 			let starting = await client.currentKeyboardBrightness() ?? rawBrightness
 			let target = max(0, min(1, starting + delta))
-			let ok = await client.setKeyboardBrightness(target)
-			if ok {
-				publish(brightness: target, touchDate: true)
-			} else {
+			guard await client.setKeyboardBrightness(target) else {
+				// Show no HUD for a level that was not applied.
 				refresh()
+				return
 			}
+			publish(brightness: target, touchDate: true)
 			BoringViewCoordinator.shared.toggleSneakPeek(
 				status: true,
 				type: .backlight,

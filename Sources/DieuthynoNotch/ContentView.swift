@@ -52,6 +52,15 @@ struct ContentView: View {
 
     private let extendedHoverPadding: CGFloat = 30
     private let zeroHeightHoverPadding: CGFloat = 10
+    @Default(.extendHoverArea) var extendHoverArea
+
+    /// Space below the notch that still counts as hovering it.
+    private var hoverBottomPadding: CGFloat {
+        if extendHoverArea && vm.notchState == .closed {
+            return extendedHoverPadding
+        }
+        return vm.effectiveClosedNotchHeight == 0 ? zeroHeightHoverPadding : 0
+    }
 
     private var topCornerRadius: CGFloat {
        ((vm.notchState == .open) && Defaults[.cornerRadiusScaling])
@@ -240,10 +249,7 @@ struct ContentView: View {
                         color: ((vm.notchState == .open || isHovering) && Defaults[.enableShadow])
                             ? .black.opacity(0.7) : .clear, radius: Defaults[.cornerRadiusScaling] ? 6 : 4
                     )
-                    .padding(
-                        .bottom,
-                        vm.effectiveClosedNotchHeight == 0 ? 10 : 0
-                    )
+                    .padding(.bottom, hoverBottomPadding)
                 
                 let interactiveLayout = mainLayout
                     .frame(
@@ -484,6 +490,8 @@ struct ContentView: View {
                                           VolumeManager.shared.setAbsolute(Float32(newVal))
                                       case .brightness:
                                           BrightnessManager.shared.setAbsolute(value: Float32(newVal))
+                                      case .backlight:
+                                          KeyboardBacklightManager.shared.setAbsolute(value: Float32(newVal))
                                       default:
                                           break
                                       }

@@ -116,6 +116,11 @@ struct AudioSpectrumView: NSViewRepresentable {
     func updateNSView(_ nsView: AudioSpectrum, context: Context) {
         nsView.setPlaying(isPlaying)
     }
+
+    static func dismantleNSView(_ nsView: AudioSpectrum, coordinator: ()) {
+        // The run loop keeps the repeating timer alive until it is invalidated.
+        nsView.setPlaying(false)
+    }
 }
 
 #Preview {
