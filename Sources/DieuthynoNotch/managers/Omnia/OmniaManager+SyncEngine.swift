@@ -604,17 +604,7 @@ extension OmniaManager {
     }
 
     private func sortAndTrimTimeline(_ room: inout RoomState) {
-        room.timelineOrder.sort { lhs, rhs in
-            (room.eventsByID[lhs]?.originServerTs ?? 0) < (room.eventsByID[rhs]?.originServerTs ?? 0)
-        }
-        if room.timelineOrder.count > Self.maxCachedEventsPerRoom {
-            let overflow = room.timelineOrder.count - Self.maxCachedEventsPerRoom
-            let dropped = room.timelineOrder.prefix(overflow)
-            for droppedID in dropped {
-                room.eventsByID.removeValue(forKey: droppedID)
-            }
-            room.timelineOrder.removeFirst(overflow)
-        }
+        room.sortAndTrimTimeline()
         pruneAuxiliaryMaps(&room)
         capMembers(&room)
     }
@@ -712,11 +702,9 @@ extension OmniaManager {
                 } else if let txnID = event.transactionID,
                           let idx = room.localEchoes.firstIndex(where: { $0.txnID == txnID }) {
                     room.localEchoes.remove(at: idx)
-                } else {
-                    let body = event.content["body"]?.stringValue ?? ""
-                    if let idx = room.localEchoes.firstIndex(where: { $0.assignedEventID == nil && $0.body == body }) {
-                        room.localEchoes.remove(at: idx)
-                    }
+                } else if !alreadyKnown,
+                          let idx = room.localEchoes.firstIndex(where: { $0.mayBeConfirmed(by: event) }) {
+                    room.localEchoes.remove(at: idx)
                 }
                 return false
             }
@@ -833,6 +821,10 @@ extension OmniaManager {
             // The composer of the previous chat goes away with its view: never leave `isComposing` stuck.
             if isComposing { endComposing() }
             activeMessageWindow = Self.defaultMessageWindow
+            // History loaded for the previous chat can be dropped again.
+            for roomID in selectedChat?.memberRoomIDs ?? [] {
+                rooms[roomID]?.timelineLimit = Self.maxCachedEventsPerRoom
+            }
             selectedChatID = chatID
         }
         if sendError != nil { sendError = nil }
@@ -931,10 +923,13 @@ extension OmniaManager {
                 return room.eventsByID[id] != nil
             }
             applyHistoryPage(page, to: &room, myUserID: creds.userID)
-            room.prevBatch = page.end
-            if page.end == nil { room.hasReachedStart = true }
-            if reachedKnownEvent || page.end == nil || page.events.isEmpty {
-                room.needsBackfill = false
+            // If another limited sync opened a newer gap meanwhile, keep its token and flag and fill that next.
+            if room.prevBatch == token {
+                room.prevBatch = page.end
+                if page.end == nil { room.hasReachedStart = true }
+                if reachedKnownEvent || page.end == nil || page.events.isEmpty {
+                    room.needsBackfill = false
+                }
             }
             rooms[roomID] = room
             didApply = true
@@ -971,25 +966,35 @@ extension OmniaManager {
 
         var fetchedAny = false
         for roomID in chat.memberRoomIDs {
-            guard let room = rooms[roomID], !room.hasReachedStart,
-                  room.prevBatch != nil || !room.timelineOrder.isEmpty else { continue }
-            // Without a token (restored from the cache) the first page is the newest one, which also yields a token.
-            let token = room.prevBatch
-            guard let page = try? await OmniaMatrixService.fetchMessagesPage(
-                credentials: creds,
-                roomID: roomID,
-                from: token,
-                limit: token == nil ? 60 : Self.messageWindowStep
-            ) else {
-                showSendError("Couldn't load earlier messages")
-                continue
+            // Without a token (restored from the cache, or trimmed) the first page is the newest one, so pages
+            // can hold only events we already have. Keep going until something new turns up.
+            for pageIndex in 0..<Self.maxEarlierPagesPerLoad {
+                guard let room = rooms[roomID], !room.hasReachedStart,
+                      room.prevBatch != nil || !room.timelineOrder.isEmpty else { break }
+                let token = room.prevBatch
+                guard let page = try? await OmniaMatrixService.fetchMessagesPage(
+                    credentials: creds,
+                    roomID: roomID,
+                    from: token,
+                    limit: token == nil || pageIndex > 0 ? 100 : Self.messageWindowStep
+                ) else {
+                    showSendError("Couldn't load earlier messages")
+                    break
+                }
+                guard isCurrentSession(creds), var updated = rooms[roomID] else { return }
+                // A limited sync may have set a newer token meanwhile; that one must survive.
+                if updated.prevBatch == token {
+                    updated.prevBatch = page.end
+                    if page.end == nil { updated.hasReachedStart = true }
+                }
+                let knownCount = updated.timelineOrder.count
+                // Leave room for new messages too, so they don't push the loaded ones out.
+                updated.timelineLimit = max(updated.timelineLimit, knownCount + page.events.count + 100)
+                applyHistoryPage(page, to: &updated, myUserID: creds.userID)
+                rooms[roomID] = updated
+                fetchedAny = true
+                if updated.timelineOrder.count > knownCount { break }
             }
-            guard isCurrentSession(creds), var updated = rooms[roomID] else { return }
-            updated.prevBatch = page.end
-            if page.end == nil { updated.hasReachedStart = true }
-            applyHistoryPage(page, to: &updated, myUserID: creds.userID)
-            rooms[roomID] = updated
-            fetchedAny = true
         }
 
         guard isCurrentSession(creds) else { return }

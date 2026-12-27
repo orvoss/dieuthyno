@@ -306,6 +306,7 @@ struct OmniaView: View {
                 accentColor: NSColor(manager.accentColor),
                 fontSize: 11,
                 focusToken: searchFocusToken,
+                focusesOnAppear: true,
                 onEscape: { closeSearch() },
                 onFocusChange: { focused in
                     if focused {
@@ -632,7 +633,36 @@ struct OmniaView: View {
         }
     }
 
+    /// Set when the list is empty because of the search or folder rather than the filter.
+    private var emptyListReason: (symbol: String, text: String)? {
+        if !manager.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return ("magnifyingglass", "No matching chats")
+        }
+        if manager.selectedFolderID != nil, manager.activeFilter == .all {
+            return ("folder", "No chats in this folder")
+        }
+        return nil
+    }
+
+    @ViewBuilder
     private var emptyListState: some View {
+        if let reason = emptyListReason {
+            VStack(spacing: 6) {
+                Image(systemName: reason.symbol)
+                    .font(.system(size: 18))
+                    .foregroundStyle(.white.opacity(0.3))
+                Text(reason.text)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.bottom, 16)
+        } else {
+            emptyFilterState
+        }
+    }
+
+    private var emptyFilterState: some View {
         VStack(spacing: 6) {
             switch manager.activeFilter {
             case .unread:
@@ -644,6 +674,7 @@ struct OmniaView: View {
                     .foregroundStyle(.white.opacity(0.6))
                 Button {
                     manager.activeFilter = .all
+                    manager.selectedFolderID = nil
                 } label: {
                     Text("Show all chats")
                         .font(.system(size: 10, weight: .semibold))
@@ -678,23 +709,24 @@ struct OmniaView: View {
 
     private func handleDrop(_ providers: [NSItemProvider], onto chat: OmniaChat) -> Bool {
         let typeID = UTType.fileURL.identifier
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(typeID) }) else {
-            return false
-        }
+        let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(typeID) }
+        guard !fileProviders.isEmpty else { return false }
         vm.dropEvent = true
         let target = manager
-        provider.loadItem(forTypeIdentifier: typeID, options: nil) { item, _ in
-            var fileURL: URL?
-            if let data = item as? Data {
-                fileURL = URL(dataRepresentation: data, relativeTo: nil)
-            } else if let url = item as? URL {
-                fileURL = url
-            } else if let url = item as? NSURL {
-                fileURL = url as URL
-            }
-            guard let fileURL else { return }
-            Task { @MainActor in
-                await target.sendFile(to: chat, fileURL: fileURL)
+        for provider in fileProviders {
+            provider.loadItem(forTypeIdentifier: typeID, options: nil) { item, _ in
+                var fileURL: URL?
+                if let data = item as? Data {
+                    fileURL = URL(dataRepresentation: data, relativeTo: nil)
+                } else if let url = item as? URL {
+                    fileURL = url
+                } else if let url = item as? NSURL {
+                    fileURL = url as URL
+                }
+                guard let fileURL else { return }
+                Task { @MainActor in
+                    await target.sendFile(to: chat, fileURL: fileURL)
+                }
             }
         }
         return true

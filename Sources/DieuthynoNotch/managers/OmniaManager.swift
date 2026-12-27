@@ -231,6 +231,13 @@ final class OmniaManager: ObservableObject {
         var fileURL: URL? = nil
         /// `true` when `fileURL` is a temporary file we created (pasted image), deleted once done.
         var isTemporaryFile: Bool = false
+
+        /// Whether `event`, which carries none of our IDs, can be the server's copy of this unconfirmed echo.
+        /// An older message with the same text is a different message; a minute allows for clock differences.
+        func mayBeConfirmed(by event: MatrixRawEvent) -> Bool {
+            guard assignedEventID == nil, body == event.content["body"]?.stringValue ?? "" else { return false }
+            return Double(event.originServerTs ?? 0) / 1000 >= timestamp.timeIntervalSince1970 - 60
+        }
     }
 
     struct RoomState {
@@ -277,6 +284,28 @@ final class OmniaManager: ObservableObject {
         /// A limited sync dropped events between our last known event and the newest chunk.
         var needsBackfill: Bool = false
 
+        /// Events kept in memory. Grows while the user pages back, so loaded history isn't dropped again.
+        var timelineLimit: Int = OmniaManager.maxCachedEventsPerRoom
+
+        /// Sorts `timelineOrder` and drops the oldest events over `timelineLimit`.
+        mutating func sortAndTrimTimeline() {
+            timelineOrder = timelineOrder.sorted {
+                (eventsByID[$0]?.originServerTs ?? 0) < (eventsByID[$1]?.originServerTs ?? 0)
+            }
+            let overflow = timelineOrder.count - timelineLimit
+            guard overflow > 0 else { return }
+            for droppedID in timelineOrder.prefix(overflow) {
+                eventsByID.removeValue(forKey: droppedID)
+            }
+            timelineOrder.removeFirst(overflow)
+            // The token points before the events just dropped, so paging back from it would skip them.
+            // Restart from the newest page instead. During a gap fill the token belongs to the gap.
+            if !needsBackfill {
+                prevBatch = nil
+                hasReachedStart = false
+            }
+        }
+
         /// Members that are currently in the room. Left, kicked and banned users stay in `members`
         /// only so older messages keep their sender's display name.
         var activeMemberIDs: [String] {
@@ -295,6 +324,8 @@ final class OmniaManager: ObservableObject {
     var hasSyncedWithServerSinceLaunch: Bool = false
 
     var rooms: [String: RoomState] = [:]
+    /// The running read-modify-write per account data type; see `updateAccountData`.
+    var accountDataUpdates: [String: Task<Void, Never>] = [:]
     var directRoomIDs: Set<String> = []
     var inFlightAvatars: Set<String> = []
     var inFlightMedia: Set<String> = []
@@ -310,6 +341,8 @@ final class OmniaManager: ObservableObject {
 
     static let defaultMessageWindow = 30
     static let messageWindowStep = 30
+    /// Pages fetched per "Load earlier messages" while they only contain events we already have.
+    static let maxEarlierPagesPerLoad = 10
     /// How many messages of the selected chat are shown (grows with "Load earlier messages").
     var activeMessageWindow = OmniaManager.defaultMessageWindow
     var hasMoreLocalMessages = false
@@ -347,7 +380,7 @@ final class OmniaManager: ObservableObject {
 
     let omniaBundleID = "au.dominicrichards.omnia"
     /// Kept in memory per room (older ones are dropped; "Load earlier messages" can fetch them again).
-    static let maxCachedEventsPerRoom = 400
+    nonisolated static let maxCachedEventsPerRoom = 400
     static let maxPersistedEventsPerRoom = 10
     static let maxMembersPerRoom = 300
     static let maxTrackedReactionTargets = 400
