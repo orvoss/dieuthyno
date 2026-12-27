@@ -263,6 +263,26 @@ final class QuickNoteTests: XCTestCase {
         XCTAssertTrue(loaded.hasSuffix("A"))
     }
 
+    func testLoadOrThrowRejectsTextThatWouldBeDamagedBySaving() throws {
+        let url = tempDirectory.appendingPathComponent("latin1.txt")
+        try Data([0x63, 0x61, 0x66, 0xE9]).write(to: url) // "café" in Latin-1
+
+        XCTAssertThrowsError(try QuickNoteStore(fileURL: url).loadOrThrow()) { error in
+            XCTAssertEqual(error as? QuickNoteStoreError, .notUTF8)
+        }
+    }
+
+    func testLoadOrThrowKeepsByteOrderMark() throws {
+        let url = tempDirectory.appendingPathComponent("bom.txt")
+        let original = Data([0xEF, 0xBB, 0xBF, 0x68, 0x69])
+        try original.write(to: url)
+        let store = QuickNoteStore(fileURL: url)
+
+        try store.save(try store.loadOrThrow())
+
+        XCTAssertEqual(try Data(contentsOf: url), original)
+    }
+
     func testModificationDateIsRecentAfterSave() throws {
         let store = QuickNoteStore(fileURL: tempDirectory.appendingPathComponent("note.md"))
 

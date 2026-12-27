@@ -160,7 +160,7 @@ final class TailscaleBridge: Sendable {
         }
         let result = await runCLI(
             executablePath: cliPath,
-            arguments: ["up", "--timeout=10s"],
+            arguments: TailscaleStatusParser.connectArguments,
             timeoutSeconds: 15
         )
         if result.exitCode == 0 && !result.timedOut {

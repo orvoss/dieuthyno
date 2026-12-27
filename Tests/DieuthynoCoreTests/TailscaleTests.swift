@@ -209,6 +209,9 @@ final class TailscaleTests: XCTestCase {
     }
 
     func testCLIArgumentBuilders() {
+        // Any flag here makes the CLI refuse to connect once an exit node has been used.
+        XCTAssertEqual(TailscaleStatusParser.connectArguments, ["up"])
+
         XCTAssertEqual(
             TailscaleStatusParser.exitNodeArguments(target: "100.64.0.99", allowLANAccess: true),
             ["set", "--exit-node=100.64.0.99", "--exit-node-allow-lan-access=true"]

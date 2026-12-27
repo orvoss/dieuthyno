@@ -52,6 +52,16 @@ struct Appearance: View {
     @State private var name: String = ""
     @State private var url: String = ""
     @State private var speed: CGFloat = 1.0
+
+    /// Nil until the "Add new visualizer" sheet has a URL that can be loaded.
+    private var newVisualizerURL: URL? {
+        guard let parsed = URL(string: url.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = parsed.scheme?.lowercased(),
+              ["http", "https", "file"].contains(scheme)
+        else { return nil }
+        return parsed
+    }
+
     var body: some View {
         Form {
             Section {
@@ -223,10 +233,11 @@ struct Appearance: View {
                             }
 
                             Button {
+                                guard let newVisualizerURL else { return }
                                 let visualizer: CustomVisualizer = .init(
                                     UUID: UUID(),
                                     name: name,
-                                    url: URL(string: url)!,
+                                    url: newVisualizerURL,
                                     speed: speed
                                 )
 
@@ -240,6 +251,7 @@ struct Appearance: View {
                                     .frame(maxWidth: .infinity, alignment: .center)
                             }
                             .buttonStyle(BorderedProminentButtonStyle())
+                            .disabled(newVisualizerURL == nil)
                         }
                     }
                     .textFieldStyle(RoundedBorderTextFieldStyle())

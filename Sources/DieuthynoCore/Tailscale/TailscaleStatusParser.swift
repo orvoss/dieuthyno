@@ -212,6 +212,10 @@ public enum TailscaleStatusParser {
         }
     }
 
+    /// Arguments for connecting. `up` must stay bare: with any flag, even `--timeout`, the CLI refuses to
+    /// connect unless every non-default setting (such as exit node LAN access) is passed again.
+    public static let connectArguments = ["up"]
+
     /// Builds arguments for `tailscale set` to select or clear an exit node.
     public static func exitNodeArguments(
         target: String?,
