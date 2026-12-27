@@ -97,7 +97,7 @@ class CalendarService: CalendarServiceProviding {
 
     func events(from start: Date, to end: Date, calendars ids: [String]) async -> [EventModel] {
         let allCalendars = await self.calendars()
-        let filteredCalendars = allCalendars.filter { ids.isEmpty || ids.contains($0.id) }
+        let filteredCalendars = allCalendars.filter { ids.contains($0.id) }
         let ekCalendars = filteredCalendars.compactMap { calendarModel in
             store.calendars(for: .event).first { $0.calendarIdentifier == calendarModel.id } ??
             store.calendars(for: .reminder).first { $0.calendarIdentifier == calendarModel.id }
@@ -446,11 +446,13 @@ private extension EKEvent {
     }
 
     var shouldBeAllDay: Bool {
-        guard !isAllDay else { return true }
-        let calendar = Calendar.current
-        let startOfDay = calendar.startOfDay(for: startDate)
-        let endOfDay = calendar.dateInterval(of: .day, for: endDate)?.end
-        return startDate == startOfDay && endDate == endOfDay
+        isAllDay || Calendar.current.isMidnightToMidnight(from: startDate, to: endDate)
+    }
+}
+
+extension Calendar {
+    func isMidnightToMidnight(from start: Date, to end: Date) -> Bool {
+        end > start && start == startOfDay(for: start) && end == startOfDay(for: end)
     }
 }
 

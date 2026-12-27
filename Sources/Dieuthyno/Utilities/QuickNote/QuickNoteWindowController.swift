@@ -178,7 +178,9 @@ final class QuickNoteWindowController: NSObject, NSWindowDelegate, NSTextViewDel
 
     /// Live editor text when the panel exists, otherwise the file on disk.
     func currentText() -> String {
-        textView?.string ?? store.load()
+        // A hidden panel keeps its old text, so pick up outside edits first.
+        if !isVisible { syncFromDiskIfClean() }
+        return textView?.string ?? store.load()
     }
 
     func apply(configuration newConfiguration: QuickNoteConfiguration) {
@@ -254,6 +256,8 @@ final class QuickNoteWindowController: NSObject, NSWindowDelegate, NSTextViewDel
         previousApp = nil
         capturePreviousApp()
         syncFromDiskIfClean()
+        // Rewrites the note if its file was deleted while it was hidden.
+        if let textView, textView.string != lastSavedText { scheduleAutosave() }
         applyFrame(to: panel)
 
         activateAndFocus(panel)
@@ -344,7 +348,8 @@ final class QuickNoteWindowController: NSObject, NSWindowDelegate, NSTextViewDel
         isApplyingFrame = true
         panel.setFrame(Self.nsRect(target), display: true)
         isApplyingFrame = false
-        lastReportedFrame = target
+        // The origin moved to keep the top-left corner, so remember the new one.
+        reportGeometryNow()
         updateTextViewMinHeight()
     }
 

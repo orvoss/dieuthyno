@@ -35,6 +35,8 @@ public struct MaccyPreferencesSnapshot: Equatable, Sendable {
     /// Maccy's popup shortcut as stored in its preferences, or `nil` when it was not found
     /// (Maccy then uses its factory default).
     public var popupShortcut: GlobalHotkey?
+    /// The popup shortcut was cleared in Maccy, so there is none to press.
+    public var isPopupShortcutDisabled: Bool
     public var showInStatusBar: Bool
     public var ignoreEvents: Bool
     public var pasteByDefault: Bool
@@ -45,8 +47,10 @@ public struct MaccyPreferencesSnapshot: Equatable, Sendable {
         showInStatusBar: Bool = true,
         ignoreEvents: Bool = false,
         pasteByDefault: Bool = false,
-        removeFormattingByDefault: Bool = false
+        removeFormattingByDefault: Bool = false,
+        isPopupShortcutDisabled: Bool = false
     ) {
+        self.isPopupShortcutDisabled = isPopupShortcutDisabled
         self.popupShortcut = popupShortcut
         self.showInStatusBar = showInStatusBar
         self.ignoreEvents = ignoreEvents
@@ -90,7 +94,9 @@ public enum MaccyDefaultsParser {
             showInStatusBar: boolValue(preferences[showInStatusBarKey]) ?? true,
             ignoreEvents: boolValue(preferences[ignoreEventsKey]) ?? false,
             pasteByDefault: boolValue(preferences[pasteByDefaultKey]) ?? false,
-            removeFormattingByDefault: boolValue(preferences[removeFormattingByDefaultKey]) ?? false
+            removeFormattingByDefault: boolValue(preferences[removeFormattingByDefaultKey]) ?? false,
+            // KeyboardShortcuts stores `false` for a shortcut the user removed.
+            isPopupShortcutDisabled: (preferences[popupShortcutKey] as? Bool) == false
         )
     }
 

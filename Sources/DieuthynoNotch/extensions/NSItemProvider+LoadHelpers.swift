@@ -101,6 +101,11 @@ extension NSItemProvider {
         return nil
     }
 
+    /// A bare path must be checked first: `URL(string:)` accepts it as a URL without a scheme.
+    static func url(fromDroppedString string: String) -> URL? {
+        string.hasPrefix("/") ? URL(fileURLWithPath: string) : URL(string: string)
+    }
+
     /// Loads a file URL from the provider for the given type identifier.
     func loadFileURL(typeIdentifier: String) async -> URL? {
         await withCheckedContinuation { (cont: CheckedContinuation<URL?, Never>) in
@@ -117,12 +122,7 @@ extension NSItemProvider {
                 } else if let data = item as? Data {
                     // Some providers hand out a UTF-8 file URL string, others a bookmark. Prefer parsing string first.
                     if let string = String(data: data, encoding: .utf8) {
-                        if let url = URL(string: string) {
-                            resolvedURL = url
-                        } else if string.hasPrefix("/") {
-                            // Plain file system path
-                            resolvedURL = URL(fileURLWithPath: string)
-                        }
+                        resolvedURL = NSItemProvider.url(fromDroppedString: string)
                     }
                     if resolvedURL == nil {
                         // Fallback: try treating the data as a bookmark
@@ -130,11 +130,7 @@ extension NSItemProvider {
                         resolvedURL = bookmark.resolveURL()
                     }
                 } else if let string = item as? String {
-                    if let url = URL(string: string) {
-                        resolvedURL = url
-                    } else if string.hasPrefix("/") {
-                        resolvedURL = URL(fileURLWithPath: string)
-                    }
+                    resolvedURL = NSItemProvider.url(fromDroppedString: string)
                 }
                 cont.resume(returning: resolvedURL)
             }
@@ -153,24 +149,10 @@ extension NSItemProvider {
                 if let url = item as? URL {
                     cont.resume(returning: url)
                 } else if let data = item as? Data {
-                    if let string = String(data: data, encoding: .utf8) {
-                        if let url = URL(string: string) {
-                            cont.resume(returning: url)
-                            return
-                        } else if string.hasPrefix("/") {
-                            cont.resume(returning: URL(fileURLWithPath: string))
-                            return
-                        }
-                    }
-                    cont.resume(returning: nil)
+                    let string = String(data: data, encoding: .utf8)
+                    cont.resume(returning: string.flatMap { NSItemProvider.url(fromDroppedString: $0) })
                 } else if let string = item as? String {
-                    if let url = URL(string: string) {
-                        cont.resume(returning: url)
-                    } else if string.hasPrefix("/") {
-                        cont.resume(returning: URL(fileURLWithPath: string))
-                    } else {
-                        cont.resume(returning: nil)
-                    }
+                    cont.resume(returning: NSItemProvider.url(fromDroppedString: string))
                 } else {
                     cont.resume(returning: nil)
                 }

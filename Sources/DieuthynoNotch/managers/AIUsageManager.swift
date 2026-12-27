@@ -270,13 +270,25 @@ final class AIUsageManager: ObservableObject {
             .max(by: { $0.criticalUsedPercent < $1.criticalUsedPercent })
     }
 
+    /// Accounts the closed-notch bar shows before collapsing the rest into "+N".
+    nonisolated static let closedNotchBarLimit = 4
+
     /// All valid accounts for the closed-notch bar, or none if nothing passes the min-percent gate.
+    /// A pinned account that would overflow takes the last visible place.
     nonisolated static func closedNotchBarProviders(
         valid: [AIProviderUsage],
-        pinned: String,
+        pinned rawPinned: String,
         minPercent: Double
     ) -> [AIProviderUsage] {
-        closedNotchProvider(valid: valid, pinned: pinned, minPercent: minPercent) != nil ? valid : []
+        guard closedNotchProvider(valid: valid, pinned: rawPinned, minPercent: minPercent) != nil else { return [] }
+        let pinned = normalizedPin(rawPinned)
+        var ordered = valid
+        if let index = ordered.firstIndex(where: { $0.id.lowercased() == pinned || $0.kind.canonicalID == pinned }),
+           index >= closedNotchBarLimit {
+            let provider = ordered.remove(at: index)
+            ordered.insert(provider, at: closedNotchBarLimit - 1)
+        }
+        return ordered
     }
 
     nonisolated static func closedNotchWingProviders(

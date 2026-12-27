@@ -565,7 +565,9 @@ struct MaccyView: View {
                     manager.refresh(force: true)
                     return nil
                 }
-                if let digit = Int(chars), (1...9).contains(digit) {
+                // Shift turns "1" into "!" on most layouts, so fall back to the unmodified key.
+                let digit = Int(chars) ?? event.characters(byApplyingModifiers: []).flatMap { Int($0) }
+                if let digit, (1...9).contains(digit) {
                     let visible = manager.filteredItems
                     if digit - 1 < visible.count {
                         let item = visible[digit - 1]

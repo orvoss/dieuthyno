@@ -103,10 +103,11 @@ final class SharingLifecycleDelegate: NSObject, NSSharingServiceDelegate, NSShar
 		startTimeoutFallback()
 	}
 	
-	private func startTimeoutFallback() {
+	/// The short default only covers a service that never starts sharing.
+	private func startTimeoutFallback(after delay: Duration = .seconds(2)) {
 		timeoutTask?.cancel()
 		timeoutTask = Task { @MainActor [weak self] in
-			try? await Task.sleep(for: .seconds(2))
+			try? await Task.sleep(for: delay)
 			guard let self = self, !Task.isCancelled else { return }
 			if !self.finished {
 				self.finishIfNeeded()
@@ -144,6 +145,8 @@ final class SharingLifecycleDelegate: NSObject, NSSharingServiceDelegate, NSShar
 			onBegin()
 		}
 		serviceInProgress = true
+		// Sharing is under way; didShare or didFail ends it. Keep a long fallback in case neither arrives.
+		startTimeoutFallback(after: .seconds(600))
 	}
 
 	func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {

@@ -113,7 +113,7 @@ public enum ProtonPassFuzzySearch {
         guard let url = URL(string: candidate), var host = url.host, !host.isEmpty else {
             return nil
         }
-        if host.hasPrefix("www.") {
+        if host.lowercased().hasPrefix("www.") {
             host = String(host.dropFirst(4))
         }
         return host
@@ -364,14 +364,24 @@ public enum ProtonPassFuzzySearch {
     /// Main registrable label of a host (`app.slack.com` -> `slack`, `login.example.co.uk` -> `example`).
     public static func primaryDomainLabel(_ host: String) -> String? {
         var h = host.lowercased()
+        // An IP address has no registrable name.
+        let octets = h.split(separator: ".", omittingEmptySubsequences: false)
+        if h.contains(":") || (octets.count == 4 && octets.allSatisfy { UInt8($0) != nil }) { return nil }
+        let secondLevelTLDs: Set<String> = ["co", "com", "org", "net", "gov", "edu", "ac"]
         for prefix in ["app.", "auth.", "login.", "accounts.", "account.", "id.", "sso.", "my.", "web."] where h.hasPrefix(prefix) {
-            h = String(h.dropFirst(prefix.count))
+            let rest = h.dropFirst(prefix.count)
+            let labels = rest.split(separator: ".").map(String.init)
+            // Keep the label when it is the name itself (`web.de`, `my.com.au`).
+            let isBareSuffix = labels.count < 2
+                || (labels.count == 2 && labels[1].count == 2 && secondLevelTLDs.contains(labels[0]))
+            if !isBareSuffix {
+                h = String(rest)
+            }
             break
         }
         let parts = h.split(separator: ".").map(String.init)
         guard !parts.isEmpty else { return nil }
         if parts.count == 1 { return parts[0] }
-        let secondLevelTLDs: Set<String> = ["co", "com", "org", "net", "gov", "edu", "ac"]
         if parts.count >= 3, let last = parts.last, last.count == 2, secondLevelTLDs.contains(parts[parts.count - 2]) {
             return parts[parts.count - 3]
         }

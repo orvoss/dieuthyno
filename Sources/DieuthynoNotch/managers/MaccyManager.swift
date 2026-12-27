@@ -49,6 +49,7 @@ final class MaccyManager: ObservableObject {
     private var directoryWatcher: DispatchSourceFileSystemObject?
     private var watchedDirectoryFD: Int32 = -1
     private var watchedDirectoryPath: String?
+    private var walWatcher: DispatchSourceFileSystemObject?
     private var isTabActive: Bool = false
     private var cancellables = Set<AnyCancellable>()
 
@@ -176,6 +177,10 @@ final class MaccyManager: ObservableObject {
 
             switch outcome {
             case .success(let payload):
+                // Row IDs are only unique within one database.
+                if self.detectedDatabasePath != payload.url.path {
+                    self.imageCache.removeAllObjects()
+                }
                 self.detectedDatabasePath = payload.url.path
                 self.detectedSource = payload.source
                 self.errorMessage = nil
@@ -204,6 +209,7 @@ final class MaccyManager: ObservableObject {
 
     private func startWatchingDirectoryIfPossible() {
         guard let dbPath = detectedDatabasePath else { return }
+        defer { watchWriteAheadLog(dbPath: dbPath) }
         let dirPath = URL(fileURLWithPath: dbPath).deletingLastPathComponent().path
         if watchedDirectoryPath == dirPath, directoryWatcher != nil {
             return
@@ -232,7 +238,35 @@ final class MaccyManager: ObservableObject {
         source.resume()
     }
 
+    /// Appends to an existing WAL file don't change the directory, so it needs its own watcher.
+    /// Re-armed after every load because SQLite may delete and recreate the file.
+    private func watchWriteAheadLog(dbPath: String) {
+        walWatcher?.cancel()
+        walWatcher = nil
+
+        let fd = open(dbPath + "-wal", O_EVTONLY)
+        guard fd >= 0 else { return }
+
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .extend, .delete, .rename],
+            queue: DispatchQueue.global(qos: .utility)
+        )
+        source.setEventHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.scheduleDebouncedRefresh()
+            }
+        }
+        source.setCancelHandler {
+            close(fd)
+        }
+        walWatcher = source
+        source.resume()
+    }
+
     private func stopWatchingDirectory() {
+        walWatcher?.cancel()
+        walWatcher = nil
         watcherDebounceTask?.cancel()
         watcherDebounceTask = nil
         directoryWatcher?.cancel()
@@ -258,28 +292,20 @@ final class MaccyManager: ObservableObject {
         pasteAfterCopy: Bool? = nil,
         closeNotch: (() -> Void)? = nil
     ) {
+        let asPlainText = Self.copiesAsPlainText(item, requested: plainTextOnly)
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
 
-        if plainTextOnly {
+        if asPlainText {
             let text = item.plainText ?? item.displayTitle
             pasteboard.setString(text, forType: .string)
-        } else if !item.contents.isEmpty {
-            let pbItem = NSPasteboardItem()
-            var wroteAny = false
-            for content in item.contents {
-                // Skip transient/internal Maccy markers when re-copying.
-                if content.type.hasPrefix("org.p0deje.Maccy") { continue }
-                pbItem.setData(content.value, forType: NSPasteboard.PasteboardType(content.type))
-                wroteAny = true
-            }
-            if wroteAny {
-                pasteboard.writeObjects([pbItem])
-            } else {
-                pasteboard.setString(item.plainText ?? item.displayTitle, forType: .string)
-            }
         } else {
-            pasteboard.setString(item.plainText ?? item.displayTitle, forType: .string)
+            let pbItems = Self.pasteboardItems(for: item.contents)
+            if pbItems.isEmpty {
+                pasteboard.setString(item.plainText ?? item.displayTitle, forType: .string)
+            } else {
+                pasteboard.writeObjects(pbItems)
+            }
         }
 
         if Defaults[.enableHaptics] {
@@ -299,7 +325,7 @@ final class MaccyManager: ObservableObject {
         let shouldPaste = pasteAfterCopy ?? Defaults[.maccyPasteOnSelect]
         let shouldClose = shouldPaste || Defaults[.maccyCloseOnCopy]
 
-        showToast(plainTextOnly ? "Copied as plain text" : (shouldPaste ? "Pasting…" : "Copied to clipboard"))
+        showToast(asPlainText ? "Copied as plain text" : (shouldPaste ? "Pasting…" : "Copied to clipboard"))
 
         if shouldClose {
             closeNotch?()
@@ -311,6 +337,32 @@ final class MaccyManager: ObservableObject {
                 Self.synthesizeCommandV()
             }
         }
+    }
+
+    /// An image without any text has no plain form, so it is copied as the image.
+    nonisolated static func copiesAsPlainText(_ item: MaccyClipboardItem, requested: Bool) -> Bool {
+        requested && (item.plainText != nil || item.kind != .image)
+    }
+
+    /// A pasteboard item holds one value per type, so every file after the first needs its own item.
+    nonisolated static func pasteboardItems(for contents: [MaccyContent]) -> [NSPasteboardItem] {
+        var items: [NSPasteboardItem] = []
+        var hasFileURL = false
+        for content in contents {
+            // Skip transient/internal Maccy markers when re-copying.
+            if content.type.hasPrefix("org.p0deje.Maccy") { continue }
+            let isFileURL = content.type == "public.file-url"
+            let needsNewItem = items.isEmpty || (isFileURL && hasFileURL)
+            if needsNewItem {
+                items.append(NSPasteboardItem())
+            }
+            let target = isFileURL ? items[items.count - 1] : items[0]
+            target.setData(content.value, forType: NSPasteboard.PasteboardType(content.type))
+            if isFileURL {
+                hasFileURL = true
+            }
+        }
+        return items
     }
 
     func sendToShelf(_ item: MaccyClipboardItem) {

@@ -737,7 +737,7 @@ struct AIUsageClosedNotchView: View {
             pinned: pinnedProvider,
             minPercent: minPercent
         )
-        let items = Array(allItems.prefix(4))
+        let items = Array(allItems.prefix(AIUsageManager.closedNotchBarLimit))
         let overflow = max(0, allItems.count - items.count)
         if !items.isEmpty {
             let duplicateKinds = Set(
@@ -846,6 +846,18 @@ struct AIUsageClosedNotchView: View {
                         Text("\(Int(sDisplay.rounded()))%")
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                             .foregroundStyle(sColor)
+                        // A nearly exhausted third window must not be hidden behind the first two.
+                        if let third = critWindow, third == provider.tertiary {
+                            Text("·")
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.32))
+                            Text(shortWindowLabel(third, fallback: "7d"))
+                                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.5))
+                            Text("\(Int((showRemaining ? third.remainingPercent : third.clampedUsedPercent).rounded()))%")
+                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(AIProviderUsage.barColor(for: third.clampedUsedPercent, accent: accent))
+                        }
                     }
                     .fixedSize()
                 } else {

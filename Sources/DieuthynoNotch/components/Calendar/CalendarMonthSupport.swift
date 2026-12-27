@@ -274,10 +274,15 @@ struct CalendarEventDraft: Equatable {
     /// Moves the draft to another calendar day while preserving time-of-day and duration.
     mutating func moveToDay(_ newDay: Date, calendar: Calendar = .current) {
         let targetDayStart = calendar.startOfDay(for: newDay)
-        let currentDayStart = calendar.startOfDay(for: startDate)
-        let timeOffset = startDate.timeIntervalSince(currentDayStart)
         let duration = max(0, endDate.timeIntervalSince(startDate))
-        let newStart = targetDayStart.addingTimeInterval(timeOffset)
+        // Keep the clock time: the elapsed offset differs from it on DST change days.
+        let time = calendar.dateComponents([.hour, .minute, .second], from: startDate)
+        let newStart = calendar.date(
+            bySettingHour: time.hour ?? 0,
+            minute: time.minute ?? 0,
+            second: time.second ?? 0,
+            of: targetDayStart
+        ) ?? targetDayStart
         startDate = newStart
         endDate = newStart.addingTimeInterval(duration)
     }

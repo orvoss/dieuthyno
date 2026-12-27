@@ -145,6 +145,9 @@ extension EventModel {
         let date: String
         if hasRecurrenceRules {
             let formatter = DateFormatter()
+            // The URL must not follow the user's calendar or 12-hour settings.
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = Calendar(identifier: .gregorian)
             formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZ"
             if !isAllDay {
                 formatter.timeZone = .init(secondsFromGMT: 0)
