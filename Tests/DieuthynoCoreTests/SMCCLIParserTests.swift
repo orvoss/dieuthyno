@@ -82,6 +82,12 @@ final class SMCCLIParserTests: XCTestCase {
         XCTAssertEqual(error.message, "Unknown command '80'.")
     }
 
+    func testFullLimitRunsAsAllow() {
+        XCTAssertEqual(SMCCLICommand.limit(limitPercent: 100).normalized, .allow)
+        XCTAssertEqual(SMCCLICommand.limit(limitPercent: 99).normalized, .limit(limitPercent: 99))
+        XCTAssertEqual(SMCCLICommand.status.normalized, .status)
+    }
+
     // MARK: - --limit failures
 
     func testLimitMissingValueFails() throws {

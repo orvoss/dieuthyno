@@ -8,6 +8,12 @@ public enum SMCCLICommand: Equatable, Sendable {
     case inhibit(limitPercent: Int)
     case limit(limitPercent: Int)
     case allow
+
+    /// A 100% limit means "no limit". Backends without a charge target would inhibit instead,
+    /// so it has to run as `--allow`.
+    public var normalized: SMCCLICommand {
+        self == .limit(limitPercent: BatteryLimitConfiguration.maxLimitPercent) ? .allow : self
+    }
 }
 
 /// Validation failure returned by `SMCCLIParser.parse(_:)`.

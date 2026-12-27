@@ -43,7 +43,7 @@ public enum BatteryHelperError: LocalizedError, Sendable {
 /// `/etc/sudoers.d/dieuthyno-smc` rule that permits only the whitelisted battery charge-control flags
 /// without repeated password prompts.
 public final class BatteryHelperManager: Sendable {
-    public static let expectedHelperVersion = 2
+    public static let expectedHelperVersion = 3
     public static let installedHelperPath = "/Library/PrivilegedHelperTools/com.orvoss.dieuthyno-smc"
     /// Previous install location, removed on install/uninstall.
     public static let legacyInstalledHelperPath = "/usr/local/libexec/dieuthyno-smc"
