@@ -52,9 +52,9 @@ public final class AirDropUtility: DieuthynoUtility {
     @ObservationIgnored
     private let bridge = AirDropBridge()
     @ObservationIgnored
-    private let cycleHotkeyManager = GlobalHotkeyManager()
+    private let cycleHotkeyManager = GlobalHotkeyManager(property: "cycleHotkeyManager")
     @ObservationIgnored
-    private let sendHotkeyManager = GlobalHotkeyManager()
+    private let sendHotkeyManager = GlobalHotkeyManager(property: "sendHotkeyManager")
     @ObservationIgnored
     private var isStarted: Bool = false
     @ObservationIgnored

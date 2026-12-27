@@ -46,7 +46,9 @@ public final class GlobalHotkeyManager {
         self.hotKeyID = Self.nextHotKeyID
         Self.nextHotKeyID &+= 1
         self.ownerName = ownerName ?? Self.derivedOwnerName(fromFile: file)
-        self.actionName = actionName ?? Self.derivedActionName(fromProperty: property)
+        // In a stored-property initializer `#function` is the enclosing type name, not the property name.
+        self.actionName = actionName
+            ?? (property == Self.fileStem(of: file) ? "Toggle Shortcut" : Self.derivedActionName(fromProperty: property))
         self.bindingID = bindingID ?? "hotkey.\(Self.fileStem(of: file)).\(property)"
         Self.ensureSharedEventHandlerInstalled()
         Self.registeredManagers[hotKeyID] = WeakBox(self)
@@ -159,7 +161,9 @@ public final class GlobalHotkeyManager {
 
     @discardableResult
     public func register(_ hotkey: GlobalHotkey?) -> Bool {
-        if hotkey == registeredHotkey {
+        // A failed registration leaves a binding behind with no registered hotkey; clearing must drop it.
+        if hotkey == registeredHotkey,
+           hotkey != nil || ShortcutRegistry.shared.bindings[bindingID] == nil {
             return true
         }
 

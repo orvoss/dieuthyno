@@ -487,7 +487,8 @@ public final class AppUpdateManager {
 
                 try? await Task.sleep(for: .milliseconds(150))
                 NSApplication.shared.terminate(nil)
-            } catch is CancellationError {
+            } catch let error where error is CancellationError || Task.isCancelled {
+                // A cancelled URLSession download surfaces as URLError.cancelled, not CancellationError.
                 DieuthynoLog.updater.info("Update install cancelled")
                 do {
                     try FileManager.default.removeItem(at: stagingDir)
