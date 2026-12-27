@@ -25,6 +25,7 @@ class MusicManager: ObservableObject {
 
     // Helper to check if macOS has removed support for NowPlayingController
     public private(set) var isNowPlayingDeprecated: Bool = false
+    private(set) var deprecationCheck: Task<Void, Never>?
     private let mediaChecker = MediaChecker()
 
     // Active controller
@@ -58,6 +59,9 @@ class MusicManager: ObservableObject {
 
     private var artworkData: Data? = nil
     private var artworkUpdateGeneration: UInt64 = 0
+    private var lyricsGeneration: UInt64 = 0
+    /// Last volume the controller sent; a repeat must not undo `syncVolumeFromActiveApp`.
+    private var lastReportedVolume: Double?
 
     // Store last values at the time artwork was changed
     private var lastArtworkTitle: String = "I'm Handsome"
@@ -81,7 +85,7 @@ class MusicManager: ObservableObject {
             .store(in: &cancellables)
 
         // Initialize deprecation check asynchronously
-        Task { @MainActor in
+        deprecationCheck = Task { @MainActor in
             do {
                 self.isNowPlayingDeprecated = try await self.mediaChecker.checkDeprecationStatus()
                 DieuthynoLog.notch.debug("Deprecation check completed: \(String(describing: self.isNowPlayingDeprecated), privacy: .public)")
@@ -176,6 +180,7 @@ class MusicManager: ObservableObject {
         activeController = controller
         
         self.canFavoriteTrack = controller.supportsFavorite
+        self.lastReportedVolume = nil
 
         // Get current state from active controller
         forceUpdate()
@@ -224,13 +229,11 @@ class MusicManager: ObservableObject {
             }
             self.artworkData = state.artwork
 
-            if artworkChanged || state.artwork == nil {
-                // Update last artwork change values
-                self.lastArtworkTitle = state.title
-                self.lastArtworkArtist = state.artist
-                self.lastArtworkAlbum = state.album
-                self.lastArtworkBundleIdentifier = state.bundleIdentifier
-            }
+            // Recorded even when the artwork is reused, so the same change is not seen again.
+            self.lastArtworkTitle = state.title
+            self.lastArtworkArtist = state.artist
+            self.lastArtworkAlbum = state.album
+            self.lastArtworkBundleIdentifier = state.bundleIdentifier
 
             // Only update sneak peek if there's actual content and something changed
             if !state.title.isEmpty && state.isPlaying {
@@ -246,7 +249,8 @@ class MusicManager: ObservableObject {
         let playbackRateChanged = state.playbackRate != self.playbackRate
         let shuffleChanged = state.isShuffled != self.isShuffled
         let repeatModeChanged = state.repeatMode != self.repeatMode
-        let volumeChanged = state.volume != self.volume
+        let volumeChanged = state.volume != self.lastReportedVolume && state.volume != self.volume
+        self.lastReportedVolume = state.volume
         
         if state.title != self.songTitle {
             self.songTitle = state.title
@@ -280,6 +284,8 @@ class MusicManager: ObservableObject {
             self.bundleIdentifier = state.bundleIdentifier
             // Update volume control support from active controller
             self.volumeControlSupported = activeController?.supportsVolumeControl ?? false
+            self.canFavoriteTrack = activeController?.supportsFavorite ?? false
+            FullscreenMediaDetector.shared.refresh()
         }
 
         if repeatModeChanged {
@@ -346,26 +352,29 @@ class MusicManager: ObservableObject {
     }
 
     // MARK: - Lyrics
+    @MainActor
     private func fetchLyricsIfAvailable(bundleIdentifier: String?, title: String, artist: String) {
+        // Requests started for an earlier track must not write their results any more.
+        lyricsGeneration &+= 1
+        let generation = lyricsGeneration
+        currentLyrics = ""
+        syncedLyrics = []
+
         guard Defaults[.enableLyrics], !title.isEmpty else {
-            DispatchQueue.main.async {
-                self.isFetchingLyrics = false
-                self.currentLyrics = ""
-            }
+            isFetchingLyrics = false
             return
         }
+        isFetchingLyrics = true
 
         // Prefer native Apple Music lyrics when available
         if let bundleIdentifier = bundleIdentifier, bundleIdentifier.contains("com.apple.Music") {
             Task { @MainActor in
                 let runningApps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music")
                 guard !runningApps.isEmpty else {
-                    await self.fetchLyricsFromWeb(title: title, artist: artist)
+                    await self.fetchLyricsFromWeb(title: title, artist: artist, generation: generation)
                     return
                 }
 
-                self.isFetchingLyrics = true
-                self.currentLyrics = ""
                 do {
                     let script = """
                     tell application \"Music\"
@@ -389,52 +398,51 @@ class MusicManager: ObservableObject {
                         end if
                     end tell
                     """
-                    if let result = try await AppleScriptHelper.execute(script), let lyricsString = result.stringValue, !lyricsString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if let result = try await AppleScriptHelper.execute(script), generation == self.lyricsGeneration, let lyricsString = result.stringValue, !lyricsString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         self.currentLyrics = lyricsString.trimmingCharacters(in: .whitespacesAndNewlines)
                         self.isFetchingLyrics = false
-                        self.syncedLyrics = []
                         return
                     }
                 } catch {
                     // fall through to web lookup
                 }
-                await self.fetchLyricsFromWeb(title: title, artist: artist)
+                await self.fetchLyricsFromWeb(title: title, artist: artist, generation: generation)
             }
         } else {
             Task { @MainActor in
-                self.isFetchingLyrics = true
-                self.currentLyrics = ""
-                await self.fetchLyricsFromWeb(title: title, artist: artist)
+                await self.fetchLyricsFromWeb(title: title, artist: artist, generation: generation)
             }
         }
     }
 
-    private func normalizedQuery(_ string: String) -> String {
+    nonisolated private static func normalizedQuery(_ string: String) -> String {
         string
             .folding(options: .diacriticInsensitive, locale: .current)
             .replacingOccurrences(of: "\u{FFFD}", with: "")
     }
 
-    @MainActor
-    private func fetchLyricsFromWeb(title: String, artist: String) async {
-        let cleanTitle = normalizedQuery(title)
-        let cleanArtist = normalizedQuery(artist)
-        guard let encodedTitle = cleanTitle.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let encodedArtist = cleanArtist.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
-            self.currentLyrics = ""
-            self.isFetchingLyrics = false
-            return
+    /// LRCLIB simple search (no auth): https://lrclib.net/api/search?track_name=...&artist_name=...
+    nonisolated static func lyricsSearchURL(title: String, artist: String) -> URL? {
+        // `.urlQueryAllowed` keeps the characters that separate or alter query parameters.
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+"))
+        guard let encodedTitle = normalizedQuery(title).addingPercentEncoding(withAllowedCharacters: allowed),
+              let encodedArtist = normalizedQuery(artist).addingPercentEncoding(withAllowedCharacters: allowed) else {
+            return nil
         }
+        return URL(string: "https://lrclib.net/api/search?track_name=\(encodedTitle)&artist_name=\(encodedArtist)")
+    }
 
-        // LRCLIB simple search (no auth): https://lrclib.net/api/search?track_name=...&artist_name=...
-        let urlString = "https://lrclib.net/api/search?track_name=\(encodedTitle)&artist_name=\(encodedArtist)"
-        guard let url = URL(string: urlString) else {
+    @MainActor
+    private func fetchLyricsFromWeb(title: String, artist: String, generation: UInt64) async {
+        guard generation == lyricsGeneration else { return }
+        guard let url = Self.lyricsSearchURL(title: title, artist: artist) else {
             self.currentLyrics = ""
             self.isFetchingLyrics = false
             return
         }
         do {
             let (data, response) = try await URLSession.shared.data(from: url)
+            guard generation == lyricsGeneration else { return }
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                 self.currentLyrics = ""
                 self.isFetchingLyrics = false
@@ -459,6 +467,7 @@ class MusicManager: ObservableObject {
                 self.syncedLyrics = []
             }
         } catch {
+            guard generation == lyricsGeneration else { return }
             self.currentLyrics = ""
             self.isFetchingLyrics = false
             self.syncedLyrics = []
@@ -663,6 +672,8 @@ class MusicManager: ObservableObject {
     
     func setVolume(to level: Double) {
         if let controller = activeController {
+            // The controller's answer applies even if it repeats an earlier value.
+            lastReportedVolume = nil
             Task {
                 await controller.setVolume(level)
             }

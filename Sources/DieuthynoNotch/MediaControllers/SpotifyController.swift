@@ -134,9 +134,11 @@ class SpotifyController: MediaControllerProtocol {
 
     playbackState = state
 
+        // Any fetch still running belongs to the previous update and would restore its track.
+        artworkFetchTask?.cancel()
+
         if !artworkURL.isEmpty, let url = URL(string: artworkURL) {
             guard artworkURL != lastArtworkURL || state.artwork == nil else { return }
-            artworkFetchTask?.cancel()
 
             let currentState = state
 
@@ -145,7 +147,7 @@ class SpotifyController: MediaControllerProtocol {
                     let data = try await ImageService.shared.fetchImageData(from: url)
 
                     await MainActor.run { [weak self] in
-                        guard let self = self else { return }
+                        guard let self = self, !Task.isCancelled else { return }
                         var updatedState = currentState
                         updatedState.artwork = data
                         self.playbackState = updatedState
@@ -154,6 +156,7 @@ class SpotifyController: MediaControllerProtocol {
                     }
                 } catch {
                     await MainActor.run { [weak self] in
+                        guard !Task.isCancelled else { return }
                         self?.artworkFetchTask = nil
                     }
                 }

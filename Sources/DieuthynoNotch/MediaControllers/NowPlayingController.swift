@@ -261,7 +261,7 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.unpinDedicatedController()
-                    self.playbackState = NowPlayingMetadataCleaner.clean(self.rawMediaRemoteState)
+                    self.publishMediaRemoteState(self.rawMediaRemoteState)
                 }
             }
 
@@ -424,6 +424,8 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
         
         await MainActor.run {
             playbackState.volume = clampedLevel
+            // MediaRemote reports no volume, so later updates must carry this value forward.
+            rawMediaRemoteState.volume = clampedLevel
         }
     }
     
@@ -449,20 +451,14 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
 
         do {
             try process.run()
+            // The read loop must not hold `self`, or deinit (which ends the helper) never runs.
             streamTask = Task { [weak self] in
-                await self?.processJSONStream()
+                await pipeHandler.readJSONLines(as: NowPlayingUpdate.self) { [weak self] update in
+                    await self?.handleAdapterUpdate(update)
+                }
             }
         } catch {
             assertionFailure("Failed to launch mediaremote-adapter.pl: \(error)")
-        }
-    }
-
-    // MARK: - Async Stream Processing
-    private func processJSONStream() async {
-        guard let pipeHandler = self.pipeHandler else { return }
-        
-        await pipeHandler.readJSONLines(as: NowPlayingUpdate.self) { [weak self] update in
-            await self?.handleAdapterUpdate(update)
         }
     }
 
@@ -539,7 +535,8 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
                 payload.bundleIdentifier ??
                 (diff ? previous.bundleIdentifier : "")
             )
-            newState.volume = payload.volume ?? (diff ? previous.volume : 0.5)
+            newState.volume = payload.volume
+                ?? (newState.bundleIdentifier == previous.bundleIdentifier ? previous.volume : 0.5)
 
             self.rawMediaRemoteState = newState
             return newState
@@ -549,7 +546,7 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
         guard Defaults[.prioritizeMusicAppsOverBrowsers] else {
             await MainActor.run {
                 self.unpinDedicatedController()
-                self.playbackState = NowPlayingMetadataCleaner.clean(mergedMediaRemoteState)
+                self.publishMediaRemoteState(mergedMediaRemoteState)
             }
             return
         }
@@ -559,7 +556,7 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
         guard NowPlayingMediaPriority.isBrowser(mergedMediaRemoteState.bundleIdentifier) else {
             await MainActor.run {
                 self.unpinDedicatedController()
-                self.playbackState = NowPlayingMetadataCleaner.clean(mergedMediaRemoteState)
+                self.publishMediaRemoteState(mergedMediaRemoteState)
             }
             return
         }
@@ -603,7 +600,17 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
         // No dedicated music app is playing — allow the browser (e.g. YouTube) to take over.
         await MainActor.run {
             self.unpinDedicatedController()
-            self.playbackState = NowPlayingMetadataCleaner.clean(mergedMediaRemoteState)
+            self.publishMediaRemoteState(mergedMediaRemoteState)
+        }
+    }
+
+    @MainActor
+    private func publishMediaRemoteState(_ state: PlaybackState) {
+        let next = NowPlayingMetadataCleaner.clean(state).carryingFavorite(from: playbackState)
+        let trackChanged = !next.isSameTrack(as: playbackState)
+        playbackState = next
+        if trackChanged {
+            Task { [weak self] in await self?.fetchFavoriteStateIfSupported() }
         }
     }
 
@@ -708,7 +715,7 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
         guard pinnedBundleIdentifier == bundleIdentifier else { return }
         unpinDedicatedController()
         if rawMediaRemoteState.isPlaying {
-            playbackState = NowPlayingMetadataCleaner.clean(rawMediaRemoteState)
+            publishMediaRemoteState(rawMediaRemoteState)
         } else {
             var stopped = playbackState
             stopped.isPlaying = false
@@ -716,8 +723,10 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
         }
     }
     
+     @MainActor
      private func fetchFavoriteStateIfSupported() async {
-         let bundleID = playbackState.bundleIdentifier
+         let track = playbackState
+         let bundleID = track.bundleIdentifier
         
          if bundleID == "com.apple.Music" {
              let runningApps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music")
@@ -732,7 +741,8 @@ final class NowPlayingController: ObservableObject, MediaControllerProtocol {
                  end try
              end tell
              """
-             if let result = try? await AppleScriptHelper.execute(script) {
+             if let result = try? await AppleScriptHelper.execute(script),
+                playbackState.isSameTrack(as: track) {
                  var updated = self.playbackState
                  updated.isFavorite = result.booleanValue
                  self.playbackState = updated
