@@ -305,6 +305,8 @@ public struct WindowRestoreStore: Equatable, Sendable {
         public let key: String
         public let originalFrame: WindowRect
         public var lastSnappedFrame: WindowRect
+        /// Frame the window really took, when the app did not accept `lastSnappedFrame` exactly.
+        public var actualSnappedFrame: WindowRect?
     }
 
     public let maxEntries: Int
@@ -322,8 +324,10 @@ public struct WindowRestoreStore: Equatable, Sendable {
     public mutating func recordSnap(windowKey: String, currentFrame: WindowRect, targetFrame: WindowRect) {
         if let index = entries.firstIndex(where: { $0.key == windowKey }) {
             var existing = entries.remove(at: index)
-            if existing.lastSnappedFrame.approxEqual(to: currentFrame, tolerance: 8.0) {
+            if existing.lastSnappedFrame.approxEqual(to: currentFrame, tolerance: 8.0)
+                || existing.actualSnappedFrame?.approxEqual(to: currentFrame, tolerance: 8.0) == true {
                 existing.lastSnappedFrame = targetFrame
+                existing.actualSnappedFrame = nil
                 entries.append(existing)
             } else {
                 entries.append(Entry(key: windowKey, originalFrame: currentFrame, lastSnappedFrame: targetFrame))
@@ -334,6 +338,12 @@ public struct WindowRestoreStore: Equatable, Sendable {
                 entries.removeFirst(entries.count - maxEntries)
             }
         }
+    }
+
+    /// Records the frame read back after a snap (apps may enforce minimum sizes or size increments).
+    public mutating func recordActualFrame(_ frame: WindowRect, for windowKey: String) {
+        guard let index = entries.firstIndex(where: { $0.key == windowKey }) else { return }
+        entries[index].actualSnappedFrame = frame
     }
 
     /// Pops and returns the original pre-snap frame for `windowKey`.

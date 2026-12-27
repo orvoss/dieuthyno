@@ -236,6 +236,7 @@ public final class WindowSnapUtility: DieuthynoUtility {
 
         restoreStore.recordSnap(windowKey: key, currentFrame: currentFrame, targetFrame: targetFrame)
         if windowController.setFrame(targetFrame, on: window) {
+            recordActualFrame(of: window, key: key)
             lastActionLabel = action.displayName
             onActionPerformed?(action)
             onStateChange?()
@@ -298,10 +299,16 @@ public final class WindowSnapUtility: DieuthynoUtility {
         let key = windowController.windowKey(for: window, pid: pid)
         restoreStore.recordSnap(windowKey: key, currentFrame: initialFrame, targetFrame: targetRect)
         if windowController.setFrame(targetRect, on: window) {
+            recordActualFrame(of: window, key: key)
             lastActionLabel = action.displayName
             onActionPerformed?(action)
             onStateChange?()
         }
+    }
+
+    private func recordActualFrame(of window: AXUIElement, key: String) {
+        guard let actual = windowController.frame(of: window) else { return }
+        restoreStore.recordActualFrame(actual, for: key)
     }
 
     private func resolveTargetApplication() -> (pid: pid_t, bundleID: String?)? {

@@ -108,6 +108,33 @@ public final class AccessibilityWindowController {
         return (window: window, pid: pid, bundleID: app?.bundleIdentifier)
     }
 
+    /// WindowServer ID and bounds of the frontmost normal window at a Quartz point. Unlike the AX
+    /// calls it does not wait on the target app.
+    public nonisolated func windowBounds(at quartzPoint: CGPoint) -> (id: CGWindowID, frame: WindowRect)? {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        for info in infoList {
+            guard (info[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                  let boundsDictionary = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDictionary as CFDictionary),
+                  bounds.contains(quartzPoint)
+            else {
+                continue
+            }
+            let frame = WindowRect(
+                x: Double(bounds.origin.x),
+                y: Double(bounds.origin.y),
+                width: Double(bounds.size.width),
+                height: Double(bounds.size.height)
+            )
+            return (id: id, frame: frame)
+        }
+        return nil
+    }
+
     /// Returns `true` when `window` is currently in native macOS full-screen mode.
     public nonisolated func isFullScreen(_ window: AXUIElement) -> Bool {
         applyShortMessagingTimeout(window)
@@ -198,7 +225,7 @@ public final class AccessibilityWindowController {
         AXUIElementSetMessagingTimeout(element, Self.axMessagingTimeout)
     }
 
-    private nonisolated static func windowID(for element: AXUIElement) -> CGWindowID? {
+    nonisolated static func windowID(for element: AXUIElement) -> CGWindowID? {
         guard let fn = axUIElementGetWindow else { return nil }
         var wid: CGWindowID = 0
         let status: Int32 = withExtendedLifetime(element) {

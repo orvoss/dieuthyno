@@ -118,6 +118,10 @@ public final class WindowSnapEventTap {
     private var resolveInFlightGeneration: UInt64?
     private var pollInFlightGeneration: UInt64?
     private var latestDragPointer = WindowPoint(x: 0, y: 0)
+    /// Window bounds read at mouse-down, before the drag can move anything.
+    private var pressBoundsTask: Task<(id: CGWindowID, frame: WindowRect)?, Never>?
+    /// Pre-drag frame of the watched window, used as the frame `Restore` returns to.
+    private var dragRestoreFrame: WindowRect?
 
     public init(configuration: WindowSnapConfiguration, windowController: AccessibilityWindowController) {
         self.configuration = configuration
@@ -219,6 +223,10 @@ public final class WindowSnapEventTap {
                 cancelActiveGesture()
                 activeGesture = .pendingWindowDrag(startPointer: pointer)
                 lastEdgeCheckUptime = 0
+                let controller = windowController
+                pressBoundsTask = Task.detached(priority: .userInitiated) {
+                    controller.windowBounds(at: location)
+                }
             }
             return .passThrough
 
@@ -317,14 +325,19 @@ public final class WindowSnapEventTap {
                 endGesture()
                 return .passThrough
 
-            case .watchingWindowDrag(let window, let pid, _, let initialFrame, let didMove, _, let zone, let targetRect):
+            case .watchingWindowDrag(let window, let pid, _, let initialFrame, let didMove, _, _, _):
+                let restoreFrame = dragRestoreFrame ?? initialFrame
                 endGesture()
                 onEdgePreviewChanged?(nil, windowController.primaryScreenHeight())
-                if didMove, let zone, let targetRect {
+                // Decide from the release point: the last throttled poll may be older than it.
+                if didMove,
+                   let snap = edgeSnapTarget(pointer: pointer, currentFrame: initialFrame),
+                   let zone = snap.zone,
+                   let targetRect = snap.rect {
                     // The commit performs several AX calls; run it after the tap callback returns.
                     let windowBox = AXElementBox(element: window)
                     Task { @MainActor [weak self] in
-                        self?.onEdgeSnapCommitted?(windowBox.element, pid, zone, initialFrame, targetRect)
+                        self?.onEdgeSnapCommitted?(windowBox.element, pid, zone, restoreFrame, targetRect)
                     }
                 }
                 return .passThrough
@@ -451,6 +464,7 @@ public final class WindowSnapEventTap {
     private func endGesture() {
         gestureGeneration &+= 1
         activeGesture = nil
+        dragRestoreFrame = nil
     }
 
     /// Resolves the dragged window off the event-tap callback (AX IPC can stall on hung apps).
@@ -471,21 +485,28 @@ public final class WindowSnapEventTap {
         let pid = frontApp.processIdentifier
         let bundleID = frontApp.bundleIdentifier
         let controller = windowController
+        let pressBounds = pressBoundsTask
         Task.detached(priority: .userInitiated) { [weak self] in
             var windowBox: AXElementBox?
             var frame: WindowRect?
+            var restoreFrame: WindowRect?
+            let press = await pressBounds?.value
             if let window = controller.focusedWindow(for: pid),
                !controller.isFullScreen(window),
                let windowFrame = controller.frame(of: window) {
                 windowBox = AXElementBox(element: window)
                 frame = windowFrame
+                if let press, AccessibilityWindowController.windowID(for: window) == press.id {
+                    restoreFrame = press.frame
+                }
             }
             await self?.finishResolveWindowForDrag(
                 generation: generation,
                 pid: pid,
                 bundleID: bundleID,
                 window: windowBox,
-                initialFrame: frame
+                initialFrame: frame,
+                restoreFrame: restoreFrame
             )
         }
     }
@@ -495,7 +516,8 @@ public final class WindowSnapEventTap {
         pid: pid_t,
         bundleID: String?,
         window: AXElementBox?,
-        initialFrame: WindowRect?
+        initialFrame: WindowRect?,
+        restoreFrame: WindowRect?
     ) {
         guard generation == gestureGeneration else { return }
         resolveInFlightGeneration = nil
@@ -508,6 +530,7 @@ public final class WindowSnapEventTap {
         }
 
         lastEdgeCheckUptime = ProcessInfo.processInfo.systemUptime
+        dragRestoreFrame = restoreFrame
         activeGesture = .watchingWindowDrag(
             window: window.element,
             pid: pid,
@@ -602,28 +625,11 @@ public final class WindowSnapEventTap {
             }
         }
 
-        let displays = windowController.availableDisplays()
-        guard let display = WindowSnapLayoutEngine.displayContaining(point: pointer, in: displays) else {
+        guard let snap = edgeSnapTarget(pointer: pointer, currentFrame: liveFrame) else {
             return
         }
-
-        let zone = WindowSnapLayoutEngine.edgeSnapZone(
-            cursor: pointer,
-            in: display,
-            threshold: configuration.edgeSnapThreshold
-        )
-
-        var targetRect: WindowRect?
-        if let zone {
-            targetRect = WindowSnapLayoutEngine.targetFrame(
-                for: zone,
-                currentFrame: liveFrame,
-                display: display,
-                allDisplays: displays,
-                windowGap: configuration.windowGap,
-                screenEdgeGap: configuration.screenEdgeGap
-            )
-        }
+        let zone = snap.zone
+        let targetRect = snap.rect
 
         activeGesture = .watchingWindowDrag(
             window: window,
@@ -640,6 +646,36 @@ public final class WindowSnapEventTap {
             let preview = configuration.showSnapPreviewOverlay ? targetRect : nil
             onEdgePreviewChanged?(preview, windowController.primaryScreenHeight())
         }
+    }
+
+    /// Edge zone and target frame for `pointer`; `nil` when it is on no display.
+    private func edgeSnapTarget(
+        pointer: WindowPoint,
+        currentFrame: WindowRect
+    ) -> (zone: WindowSnapAction?, rect: WindowRect?)? {
+        let displays = windowController.availableDisplays()
+        guard let display = WindowSnapLayoutEngine.displayContaining(point: pointer, in: displays) else {
+            return nil
+        }
+
+        let zone = WindowSnapLayoutEngine.edgeSnapZone(
+            cursor: pointer,
+            in: display,
+            threshold: configuration.edgeSnapThreshold
+        )
+
+        var targetRect: WindowRect?
+        if let zone {
+            targetRect = WindowSnapLayoutEngine.targetFrame(
+                for: zone,
+                currentFrame: currentFrame,
+                display: display,
+                allDisplays: displays,
+                windowGap: configuration.windowGap,
+                screenEdgeGap: configuration.screenEdgeGap
+            )
+        }
+        return (zone: zone, rect: targetRect)
     }
 
     private func cancelActiveGesture() {
