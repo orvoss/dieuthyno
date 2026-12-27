@@ -1244,19 +1244,6 @@ final class FotMobTests: XCTestCase {
             kickoff: kickoff
         )
     }
-}
-
-private struct MockFotMobDataSource: FotMobDataSource {
-    let teamPayload: Data
-    let searchPayload: Data
-
-    func fetchTeamData(teamID: Int) async throws -> Data {
-        teamPayload
-    }
-
-    func searchTeams(query: String) async throws -> Data {
-        searchPayload
-    }
 
     func testParseRejectsAnotherTeamsFallbackPayload() {
         let json = #"{"props":{"pageProps":{"fallback":{"team-100":{"details":{"id":100,"name":"Other Club"}}}}}}"#
@@ -1273,5 +1260,18 @@ private struct MockFotMobDataSource: FotMobDataSource {
         XCTAssertTrue(FotMobDeepLink.isFotMobWebURL(URL(string: "https://www.fotmob.com/matches/5001")!))
         XCTAssertFalse(FotMobDeepLink.isFotMobWebURL(URL(string: "https://notfotmob.com/matches/5001")!))
         XCTAssertFalse(FotMobDeepLink.isFotMobWebURL(FotMobWidgetConstants.openURL))
+    }
+}
+
+private struct MockFotMobDataSource: FotMobDataSource {
+    let teamPayload: Data
+    let searchPayload: Data
+
+    func fetchTeamData(teamID: Int) async throws -> Data {
+        teamPayload
+    }
+
+    func searchTeams(query: String) async throws -> Data {
+        searchPayload
     }
 }
