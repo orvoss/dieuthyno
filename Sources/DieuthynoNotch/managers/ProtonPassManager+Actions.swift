@@ -87,17 +87,31 @@ extension ProtonPassManager {
 
         totpCopyTask = Task { [weak self] in
             guard let self else { return }
-            let codes = try? await self.cli.fetchTOTPCodes(cliPath: cliPath, shareId: item.shareId, itemId: item.itemId)
+            let result: Result<[String: String], Error>
+            do {
+                result = .success(
+                    try await self.cli.fetchTOTPCodes(cliPath: cliPath, shareId: item.shareId, itemId: item.itemId)
+                )
+            } catch {
+                result = .failure(error)
+            }
             // Only write to the clipboard if nothing changed while the CLI was working.
-            guard let codes,
-                  !Task.isCancelled,
+            guard !Task.isCancelled,
                   generation == self.totpCopyGeneration,
                   epoch == self.sessionEpoch,
                   self.currentSelectionID == item.id else { return }
             self.totpCopyTask = nil
-            self.storeFallbackTOTPCodes(codes, item: item, extraField: field)
-            if let cached = self.fallbackTOTP(for: item.id, fieldId: field.id) {
-                self.performCopy(value: cached.code, fieldId: field.id, concealed: true, item: item, viaShortcut: viaShortcut)
+            switch result {
+            case .success(let codes):
+                self.storeFallbackTOTPCodes(codes, item: item, extraField: field)
+                if let cached = self.fallbackTOTP(for: item.id, fieldId: field.id) {
+                    self.performCopy(value: cached.code, fieldId: field.id, concealed: true, item: item, viaShortcut: viaShortcut)
+                } else {
+                    self.setActionStatus(.failure, "Code not copied: pass-cli returned no code for this field.")
+                }
+            case .failure(let error):
+                if let cliError = error as? ProtonPassCLIError, self.handleAuthError(cliError) { return }
+                self.setActionStatus(.failure, "Code not copied: \(error.localizedDescription)")
             }
         }
     }
@@ -324,44 +338,60 @@ extension ProtonPassManager {
 
     /// Runs one mutating CLI call, reports the outcome (unsupported subcommands get a friendly message),
     /// then refreshes the vault list. `operation` may return text (an alias address) shown in the toast.
+    ///
+    /// Actions never cancel each other: they queue in the CLI layer and all of them run. The banner follows
+    /// the newest one, except that a failure is always shown. `onFinish` is called once with the outcome.
     func performMutation(
         progress: String,
         success: String,
         invalidateItemID: String? = nil,
         copyResultToClipboard: Bool = false,
+        onFinish: ((Bool) -> Void)? = nil,
         operation: @escaping @Sendable (ProtonPassCLIService, String) async throws -> String?
     ) {
         guard let cliPath = detectedCLIPath else {
             setActionStatus(.failure, "pass-cli was not found.")
+            onFinish?(false)
             return
         }
 
-        mutationTask?.cancel()
         mutationGeneration &+= 1
         let generation = mutationGeneration
         let epoch = sessionEpoch
         setActionStatus(.progress, progress)
 
         let service = cli
-        mutationTask = Task { [weak self] in
-            guard let self else { return }
+        mutationTasks[generation] = Task { [weak self] in
+            var succeeded = false
+            defer {
+                self?.mutationTasks[generation] = nil
+                onFinish?(succeeded)
+            }
             do {
                 let detail = try await operation(service, cliPath)
-                guard !Task.isCancelled, generation == self.mutationGeneration, epoch == self.sessionEpoch else { return }
+                guard let self, !Task.isCancelled, epoch == self.sessionEpoch else { return }
+                succeeded = true
                 if let invalidateItemID {
                     self.detailsCache.removeValue(forKey: invalidateItemID)
                 }
-                if copyResultToClipboard, let detail {
-                    _ = self.writeToPasteboard(detail, concealed: false)
+                var message = success
+                if let detail {
+                    if copyResultToClipboard {
+                        _ = self.writeToPasteboard(detail, concealed: false)
+                        message += " and copied"
+                    }
+                    message += ": \(detail)"
                 }
-                self.setActionStatus(.success, detail.map { "\(success): \($0)" } ?? success)
+                // A failure shown now came from an earlier action that this one was queued behind; keep it.
+                if generation == self.mutationGeneration, self.actionStatus?.kind != .failure {
+                    self.setActionStatus(.success, message)
+                }
                 self.refresh(force: false)
             } catch is CancellationError {
-                if generation == self.mutationGeneration, self.actionStatus?.kind == .progress {
-                    self.actionStatus = nil
-                }
+                guard let self, generation == self.mutationGeneration, self.actionStatus?.kind == .progress else { return }
+                self.actionStatus = nil
             } catch {
-                guard !Task.isCancelled, generation == self.mutationGeneration, epoch == self.sessionEpoch else { return }
+                guard let self, !Task.isCancelled, epoch == self.sessionEpoch else { return }
                 if let cliError = error as? ProtonPassCLIError, self.handleAuthError(cliError) {
                     return
                 }
@@ -376,14 +406,16 @@ extension ProtonPassManager {
         username: String,
         email: String,
         password: String,
-        url: String
+        url: String,
+        onFinish: ((Bool) -> Void)? = nil
     ) {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else {
             setActionStatus(.failure, "Enter a title.")
+            onFinish?(false)
             return
         }
-        performMutation(progress: "Creating login...", success: "Login created") { service, cliPath in
+        performMutation(progress: "Creating login...", success: "Login created", onFinish: onFinish) { service, cliPath in
             try await service.createLogin(
                 cliPath: cliPath,
                 shareId: shareId,
@@ -397,32 +429,35 @@ extension ProtonPassManager {
         }
     }
 
-    func createNote(shareId: String, title: String, note: String) {
+    func createNote(shareId: String, title: String, note: String, onFinish: ((Bool) -> Void)? = nil) {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else {
             setActionStatus(.failure, "Enter a title.")
+            onFinish?(false)
             return
         }
-        performMutation(progress: "Creating note...", success: "Note created") { service, cliPath in
+        performMutation(progress: "Creating note...", success: "Note created", onFinish: onFinish) { service, cliPath in
             try await service.createNote(cliPath: cliPath, shareId: shareId, title: cleanTitle, note: note)
             return nil
         }
     }
 
     /// Creates a Hide-My-Email alias; the address is copied to the clipboard when pass-cli reports it.
-    func createAlias(shareId: String, prefix: String, title: String) {
+    func createAlias(shareId: String, prefix: String, title: String, onFinish: ((Bool) -> Void)? = nil) {
         let cleanPrefix = prefix.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789._-")
         guard !cleanPrefix.isEmpty, cleanPrefix.count <= 40,
               cleanPrefix.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
             setActionStatus(.failure, "Use letters, digits, dots, dashes or underscores (max 40).")
+            onFinish?(false)
             return
         }
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         performMutation(
             progress: "Creating alias...",
-            success: "Alias created (copied)",
-            copyResultToClipboard: true
+            success: "Alias created",
+            copyResultToClipboard: true,
+            onFinish: onFinish
         ) { service, cliPath in
             try await service.createAlias(
                 cliPath: cliPath,
@@ -434,11 +469,18 @@ extension ProtonPassManager {
     }
 
     /// Edits non-secret fields (title, and username / email for logins).
-    func updateItem(_ item: ProtonPassItem, title: String, username: String, email: String) {
+    func updateItem(
+        _ item: ProtonPassItem,
+        title: String,
+        username: String,
+        email: String,
+        onFinish: ((Bool) -> Void)? = nil
+    ) {
         var fields: [String: String] = [:]
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else {
             setActionStatus(.failure, "Enter a title.")
+            onFinish?(false)
             return
         }
         if cleanTitle != item.title { fields["title"] = cleanTitle }
@@ -450,12 +492,13 @@ extension ProtonPassManager {
         }
         guard !fields.isEmpty else {
             setActionStatus(.success, "Nothing to change")
+            onFinish?(true)
             return
         }
         let shareId = item.shareId
         let itemId = item.itemId
         let updates = fields
-        performMutation(progress: "Saving...", success: "Saved", invalidateItemID: item.id) { service, cliPath in
+        performMutation(progress: "Saving...", success: "Saved", invalidateItemID: item.id, onFinish: onFinish) { service, cliPath in
             try await service.updateItemFields(cliPath: cliPath, shareId: shareId, itemId: itemId, fields: updates)
             return nil
         }

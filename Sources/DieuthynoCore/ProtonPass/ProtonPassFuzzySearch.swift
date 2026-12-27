@@ -89,7 +89,7 @@ public enum ProtonPassFuzzySearch {
     /// Lowercased names of web browsers. A browser's *name* says nothing about which login the user wants,
     /// but the host of its active tab does (see `browserHostBoost`).
     public static let knownBrowserNames: Set<String> = [
-        "safari", "google chrome", "chrome", "arc", "firefox", "brave browser", "brave",
+        "safari", "safari technology preview", "google chrome", "chrome", "arc", "firefox", "brave browser", "brave",
         "microsoft edge", "edge", "orion", "zen", "zen browser", "vivaldi", "opera",
         "chromium", "helium", "dia",
     ]

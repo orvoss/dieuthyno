@@ -114,13 +114,18 @@ final class ProtonPassManager: ObservableObject {
 
     // Selection & Detail
     @Published var selectedItemId: String?
-    @Published var detailsCache: [String: ProtonPassItemDetail] = [:]
+    @Published var detailsCache: [String: ProtonPassItemDetail] = [:] {
+        didSet { updateSecretEviction() }
+    }
     @Published var fallbackTOTPCodes: [String: CachedFallbackTOTP] = [:]
     @Published var revealedFieldIDs: Set<String> = [] {
         didSet { refreshNotchState() }
     }
     @Published var copiedFieldId: String?
     @Published var detailErrorMessage: String?
+
+    /// Why the last sign-out failed. The session is still valid while this is set.
+    @Published var signOutError: String?
 
     // Write actions (create / edit / pin / trash ...)
     @Published var actionStatus: ProtonPassActionStatus?
@@ -152,7 +157,8 @@ final class ProtonPassManager: ObservableObject {
     var unlockTask: Task<Void, Never>?
     var logoutTask: Task<Void, Never>?
     var lockTask: Task<Void, Never>?
-    var mutationTask: Task<Void, Never>?
+    /// Every write action that hasn't finished, by generation. They run one after another.
+    var mutationTasks: [UInt64: Task<Void, Never>] = [:]
     var tabOpenTask: Task<Void, Never>?
     var cacheLoadTask: Task<Void, Never>?
     var totpCopyTask: Task<Void, Never>?
@@ -164,6 +170,7 @@ final class ProtonPassManager: ObservableObject {
     var keepOpenTask: Task<Void, Never>?
     var closedSelectionRetentionTask: Task<Void, Never>?
     var prefetchTask: Task<Void, Never>?
+    var secretEvictionTask: Task<Void, Never>?
 
     // Generation counters: a cancelled task must never clear state that a newer replacement owns.
     var refreshGeneration: UInt64 = 0
@@ -197,6 +204,9 @@ final class ProtonPassManager: ObservableObject {
 
     /// Refresh vaults automatically if older than 5 minutes when tab opens.
     let cacheTTL: TimeInterval = 300
+
+    /// How long decrypted details stay in memory once the tab is no longer on screen.
+    var secretRetention: Duration = .seconds(120)
 
     /// Window during which a successful biometric check is reused.
     let biometricGraceSeconds: TimeInterval = 60
@@ -372,6 +382,7 @@ final class ProtonPassManager: ObservableObject {
     func handleTabOpened() {
         isTabActive = true
         wasProtonPassActiveSinceLastClose = true
+        updateSecretEviction()
         refreshNotchState()
 
         closedSelectionRetentionTask?.cancel()
@@ -444,12 +455,31 @@ final class ProtonPassManager: ObservableObject {
         if !revealedFieldIDs.isEmpty {
             revealedFieldIDs.removeAll()
         }
+        updateSecretEviction()
         refreshNotchState()
     }
 
+    /// Drops decrypted details once the tab has been off screen for `secretRetention`. Also runs whenever
+    /// `detailsCache` changes, so secrets loaded by a background refresh are covered too.
+    func updateSecretEviction() {
+        guard !isTabActive, !detailsCache.isEmpty else {
+            secretEvictionTask?.cancel()
+            secretEvictionTask = nil
+            return
+        }
+        guard secretEvictionTask == nil else { return }
+        secretEvictionTask = Task { [weak self, secretRetention] in
+            try? await Task.sleep(for: secretRetention)
+            guard let self, !Task.isCancelled else { return }
+            self.secretEvictionTask = nil
+            self.fallbackTOTPCodes = [:]
+            self.detailsCache = [:]
+        }
+    }
+
     /// Called on every notch close. Hides any revealed secrets immediately and resets the search filter
-    /// after a short grace period; decrypted item details stay in memory while unlocked and are wiped on
-    /// screen sleep, explicit lock or sign-out.
+    /// after a short grace period. Decrypted item details are dropped after `secretRetention`, and wiped at
+    /// once on screen sleep, explicit lock or sign-out.
     func handleNotchClosed() {
         let wasActive = wasProtonPassActiveSinceLastClose
         wasProtonPassActiveSinceLastClose = false
@@ -460,6 +490,7 @@ final class ProtonPassManager: ObservableObject {
         if !revealedFieldIDs.isEmpty {
             revealedFieldIDs.removeAll()
         }
+        updateSecretEviction()
         refreshNotchState()
 
         if wasActive {
@@ -521,8 +552,8 @@ final class ProtonPassManager: ObservableObject {
 
         unlockTask?.cancel()
         unlockTask = nil
-        mutationTask?.cancel()
-        mutationTask = nil
+        mutationTasks.values.forEach { $0.cancel() }
+        mutationTasks = [:]
         mutationGeneration &+= 1
         browserHostTask?.cancel()
         browserHostTask = nil

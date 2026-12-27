@@ -329,12 +329,24 @@ extension ProtonPassManager {
         }
     }
 
-    func logout() {
+    /// Signs out of pass-cli. If that fails the session is still valid, so nothing is cleared and
+    /// `signOutError` is set. `force` removes the local session even when Proton can't be reached.
+    func logout(force: Bool = false) {
         guard let cliPath = detectedCLIPath else { return }
+        signOutError = nil
         logoutTask?.cancel()
         logoutTask = Task { [weak self] in
             guard let self else { return }
-            _ = try? await self.cli.logout(cliPath: cliPath, force: false)
+            do {
+                try await self.cli.logout(cliPath: cliPath, force: force)
+            } catch is CancellationError {
+                return
+            } catch ProtonPassCLIError.notAuthenticated(_) {
+                // Already signed out.
+            } catch {
+                self.signOutError = error.localizedDescription
+                return
+            }
             self.wipeAllCachedData()
             self.clearOfflineCache()
             self.isAppLocked = false
