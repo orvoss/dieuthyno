@@ -474,12 +474,16 @@ public final class DisplayControlUtility: DieuthynoUtility {
                     externalDisplays[index].maxContrastRaw = max(1, c.maxValue)
                     externalDisplays[index].contrast = c.normalizedFraction
                 }
-                if result.supportsAudioVolume, let v = result.volume {
-                    externalDisplays[index].maxVolumeRaw = max(1, v.maxValue)
-                    externalDisplays[index].volume = v.normalizedFraction
-                }
                 if let muted = DisplayControlEngine.isMuted(fromAudioMuteReply: result.audioMute) {
                     externalDisplays[index].isMuted = muted
+                }
+                if result.supportsAudioVolume, let v = result.volume {
+                    externalDisplays[index].maxVolumeRaw = max(1, v.maxValue)
+                    externalDisplays[index].volume = DisplayControlEngine.probedVolume(
+                        reading: v.normalizedFraction,
+                        saved: externalDisplays[index].volume,
+                        isMuted: externalDisplays[index].isMuted
+                    )
                 }
             } else {
                 externalDisplays[index].controlMode = configuration.enableSoftwareDimmingFallback ? .softwareGamma : .unavailable

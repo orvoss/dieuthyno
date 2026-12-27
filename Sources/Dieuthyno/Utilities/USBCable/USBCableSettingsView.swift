@@ -108,7 +108,7 @@ public struct USBCableSettingsView: View {
     private var hardwareSection: some View {
         Section("Hardware Status") {
             LabeledContent("Architecture") {
-                Text(utility.latestSnapshot?.isAppleSilicon == false ? "Intel (Limited)" : "Apple Silicon")
+                Text(utility.latestSnapshot.map { $0.isAppleSilicon ? "Apple Silicon" : "Intel (Limited)" } ?? "Not sampled yet")
                     .foregroundStyle(.secondary)
             }
 
@@ -137,7 +137,8 @@ public struct USBCableSettingsView: View {
         case .error:
             return .red
         case .active:
-            return (utility.latestSnapshot?.primaryLivePowerWatts ?? 0) >= 0.5 ? .green : .accentColor
+            let isCharging = utility.latestSnapshot?.activeChargingPort != nil
+            return isCharging || (utility.latestSnapshot?.primaryLivePowerWatts ?? 0) >= 0.5 ? .green : .accentColor
         }
     }
 }

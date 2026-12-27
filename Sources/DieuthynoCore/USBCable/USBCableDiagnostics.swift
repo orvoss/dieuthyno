@@ -109,7 +109,12 @@ public enum USBCableDiagnostics {
         }
 
         if let vdo = port.cableIdentity?.cableVDO {
-            if vdo.speed == .usb20 && !port.connectedDeviceNames.isEmpty {
+            // A reserved speed code also decodes as `.usb20`, but says nothing about the real speed.
+            let isSpeedReserved = vdo.warnings.contains { warning in
+                if case .reservedSpeedEncoding = warning { return true }
+                return false
+            }
+            if vdo.speed == .usb20 && !isSpeedReserved && !port.connectedDeviceNames.isEmpty {
                 return USBCableVerdict(
                     severity: .warning,
                     headline: "USB 2.0 cable limiting data speed",

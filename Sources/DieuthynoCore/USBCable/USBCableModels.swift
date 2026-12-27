@@ -669,7 +669,8 @@ public struct USBCablePartnerIdentity: Codable, Equatable, Hashable, Sendable {
     }
 
     public var roleLabel: String? {
-        if let dfp = idHeader?.dfpProductType, dfp != .undefined {
+        // Reserved codes have no role of their own, so they must not hide the UFP one.
+        if let dfp = idHeader?.dfpProductType, [.pdusbHub, .host, .powerBrick].contains(dfp) {
             return dfp.displayName
         }
         if let ufp = idHeader?.ufpProductType, ufp != .undefined {

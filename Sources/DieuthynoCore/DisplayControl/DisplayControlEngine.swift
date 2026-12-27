@@ -78,6 +78,12 @@ public enum DisplayControlEngine {
     }
 
     /// Decodes MCCS VCP `0x8D` (Audio Mute) reply: `1` = muted, `2` = unmuted.
+    /// The volume to keep after a probe. Muting writes 0 to the hardware, so a zero reading from a
+    /// muted display is not the level to restore on unmute.
+    public static func probedVolume(reading: Double, saved: Double, isMuted: Bool) -> Double {
+        isMuted && reading <= 0.005 ? saved : reading
+    }
+
     public static func isMuted(fromAudioMuteReply muteReply: DDCReadReply?) -> Bool? {
         guard let muteReply else { return nil }
         switch muteReply.currentValue {

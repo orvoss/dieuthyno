@@ -715,6 +715,11 @@ public enum FotMobParser {
             guard let resolved = teamValue as? [String: Any] else {
                 throw FotMobError.decodingError("Unexpected team payload in FotMob page data.")
             }
+            // Never show another club's data under the requested team.
+            if let expectedTeamID, expectedTeamID > 0,
+               let foundID = extractDetailsID(from: resolved), foundID != expectedTeamID {
+                throw FotMobError.teamNotFound
+            }
             return resolved
         }
 

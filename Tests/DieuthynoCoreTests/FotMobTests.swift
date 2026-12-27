@@ -1257,4 +1257,15 @@ private struct MockFotMobDataSource: FotMobDataSource {
     func searchTeams(query: String) async throws -> Data {
         searchPayload
     }
+
+    func testParseRejectsAnotherTeamsFallbackPayload() {
+        let json = #"{"props":{"pageProps":{"fallback":{"team-100":{"details":{"id":100,"name":"Other Club"}}}}}}"#
+
+        XCTAssertThrowsError(try FotMobParser.parseTeamSnapshot(from: Data(json.utf8), expectedTeamID: 8650)) { error in
+            guard case FotMobError.teamNotFound = error else {
+                XCTFail("Expected teamNotFound, got \(error)")
+                return
+            }
+        }
+    }
 }

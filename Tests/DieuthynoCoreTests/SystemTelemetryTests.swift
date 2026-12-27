@@ -480,4 +480,12 @@ final class SystemTelemetryTests: XCTestCase {
             XCTAssertFalse(unit.symbol.isEmpty)
         }
     }
+
+    func testRatePromotesInsteadOfPrintingOneThousand() {
+        XCTAssertEqual(TelemetryCalculator.formatRate(bytesPerSecond: 999.6), "1 KB/s")
+        XCTAssertEqual(TelemetryCalculator.formatRate(bytesPerSecond: 999_600), "1.0 MB/s")
+        XCTAssertEqual(TelemetryCalculator.formatRate(bytesPerSecond: 999_600, compact: true), "1.0M")
+        XCTAssertEqual(TelemetryCalculator.formatRate(bytesPerSecond: 999_960_000), "1.0 GB/s")
+        XCTAssertEqual(TelemetryCalculator.formatRate(bytesPerSecond: 999_400), "999 KB/s")
+    }
 }
