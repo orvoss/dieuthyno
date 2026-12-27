@@ -314,4 +314,20 @@ final class KeepAwakeTests: XCTestCase {
             "1h20m"
         )
     }
+
+    func testCustomDurationDoesNotDragAQuickPresetDefault() {
+        var config = KeepAwakeConfiguration(customDurationMinutes: 55)
+        config.selectDefaultDuration(.minutes(60))
+        config.updateCustomDurationMinutes(60)
+        config.updateCustomDurationMinutes(65)
+        XCTAssertEqual(config.defaultDuration, .minutes(60))
+    }
+
+    func testCustomDefaultKeepsFollowingThroughAQuickPresetValue() {
+        var config = KeepAwakeConfiguration(customDurationMinutes: 55)
+        config.selectDefaultDuration(.minutes(55))
+        config.updateCustomDurationMinutes(60)
+        config.updateCustomDurationMinutes(65)
+        XCTAssertEqual(config.defaultDuration, .minutes(65))
+    }
 }

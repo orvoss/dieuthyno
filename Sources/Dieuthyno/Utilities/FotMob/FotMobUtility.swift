@@ -311,6 +311,12 @@ public final class FotMobUtility: DieuthynoUtility {
         restartPolling(immediate: true)
     }
 
+    /// One-off fetch for a surface that shows `statusLine` while nothing is polling.
+    public func refreshIfStale() {
+        guard isStarted, pollingTask == nil, !isSystemAsleep, isSnapshotStale() else { return }
+        refreshNow()
+    }
+
     public func selectTeam(id: Int, name: String? = nil, shortName: String? = nil) {
         guard id > 0 else { return }
         var updated = configuration
@@ -456,6 +462,9 @@ public final class FotMobUtility: DieuthynoUtility {
         if !newValue.isEnabled {
             stopPolling()
             stopDisplayTick()
+            if newValue.selectedTeamID != oldValue.selectedTeamID {
+                discardTeamData(keepingTeamID: newValue.selectedTeamID)
+            }
             syncWidgetState(reloadTimeline: true)
             onStateChange?()
             return
@@ -471,26 +480,15 @@ public final class FotMobUtility: DieuthynoUtility {
             stopPolling()
             lastErrorMessage = nil
             consecutiveFailures = 0
-            menuBarCrestImage = nil
-            menuBarCrestTeamID = nil
-            crestTemplateTask?.cancel()
-            crestTemplateTask = nil
+            discardTeamData(keepingTeamID: newValue.selectedTeamID)
 
             if let newID = newValue.selectedTeamID, newID > 0 {
-                if snapshot?.team.id != newID {
-                    snapshot = nil
-                    isUsingCachedData = false
-                    clearPersistedSnapshot()
-                }
                 reconcileDisplayTick()
                 reconcileMenuBarCrestIcon()
                 // Fetch once immediately so Settings/popover populate the newly selected team,
                 // then continue background polling only if visible or pinned with text.
                 restartPolling(immediate: true)
             } else {
-                snapshot = nil
-                isUsingCachedData = false
-                clearPersistedSnapshot()
                 stopDisplayTick()
             }
             syncWidgetState(reloadTimeline: true)
@@ -510,6 +508,19 @@ public final class FotMobUtility: DieuthynoUtility {
 
         syncWidgetState(reloadTimeline: true)
         onStateChange?()
+    }
+
+    /// Drops the crest and, unless it belongs to `teamID`, the cached snapshot.
+    private func discardTeamData(keepingTeamID teamID: Int?) {
+        menuBarCrestImage = nil
+        menuBarCrestTeamID = nil
+        crestTemplateTask?.cancel()
+        crestTemplateTask = nil
+        if teamID == nil || snapshot?.team.id != teamID {
+            snapshot = nil
+            isUsingCachedData = false
+            clearPersistedSnapshot()
+        }
     }
 
     private func restartPolling(immediate: Bool) {

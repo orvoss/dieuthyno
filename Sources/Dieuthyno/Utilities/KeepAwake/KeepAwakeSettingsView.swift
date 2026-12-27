@@ -58,7 +58,7 @@ public struct KeepAwakeSettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Picker("Default Quick-Toggle Duration", selection: $utility.configuration.defaultDuration) {
+            Picker("Default Quick-Toggle Duration", selection: defaultDurationBinding) {
                 ForEach(defaultDurationOptions, id: \.self) { preset in
                     Text(preset.displayLabel).tag(preset)
                 }
@@ -130,16 +130,23 @@ public struct KeepAwakeSettingsView: View {
         }
     }
 
+    private var defaultDurationBinding: Binding<KeepAwakeDurationPreset> {
+        Binding(
+            get: { utility.configuration.defaultDuration },
+            set: { preset in
+                var updated = utility.configuration
+                updated.selectDefaultDuration(preset)
+                utility.configuration = updated
+            }
+        )
+    }
+
     private var customDurationMinutesBinding: Binding<Int> {
         Binding(
             get: { utility.configuration.customDurationMinutes },
             set: { newMinutes in
                 var updated = utility.configuration
-                let previousCustomPreset = updated.customDurationPreset
-                updated.customDurationMinutes = newMinutes
-                if updated.defaultDuration == previousCustomPreset {
-                    updated.defaultDuration = updated.customDurationPreset
-                }
+                updated.updateCustomDurationMinutes(newMinutes)
                 utility.configuration = updated
             }
         )
