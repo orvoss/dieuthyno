@@ -282,6 +282,20 @@ public struct MouseFixConfiguration: Equatable, Codable, Sendable {
         }
     }
 
+    /// The first button and trigger pair that no binding row uses, or `nil` when all are taken.
+    /// Extra buttons come before Middle so a new row does not take over the native middle click.
+    public func firstUnusedBindingSlot() -> (button: MouseButton, trigger: MouseButtonTrigger)? {
+        let buttons: [MouseButton] = [.button4, .button5, .button6, .button7, .middle]
+        for trigger in MouseButtonTrigger.allCases {
+            for button in buttons where button != dragToScrollButton {
+                if !buttonBindings.contains(where: { $0.button == button && $0.trigger == trigger }) {
+                    return (button: button, trigger: trigger)
+                }
+            }
+        }
+        return nil
+    }
+
     public func hasAnyBinding(for button: MouseButton) -> Bool {
         guard buttonRemappingEnabled else { return false }
         if dragToScrollButton == button {

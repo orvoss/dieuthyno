@@ -60,7 +60,7 @@ public final class MouseFixUtility: DieuthynoUtility {
     @ObservationIgnored
     private let deviceMonitor = MouseDeviceMonitor()
     @ObservationIgnored
-    private let pointerController = MousePointerController()
+    private let pointerController: MousePointerController
     @ObservationIgnored
     private let hotkeyManager = GlobalHotkeyManager()
     @ObservationIgnored
@@ -120,6 +120,7 @@ public final class MouseFixUtility: DieuthynoUtility {
             category: "MouseFix"
         )
         self.store = store
+        self.pointerController = MousePointerController(defaults: defaults)
         let initialConfig = store.load(default: MouseFixConfiguration())
         self.configuration = initialConfig
         self.eventTap = MouseFixEventTap(configuration: initialConfig)
@@ -209,13 +210,20 @@ public final class MouseFixUtility: DieuthynoUtility {
     // MARK: - Binding & Config Mutation Helpers
 
     public func addBinding(
-        button: MouseButton = .button4,
-        trigger: MouseButtonTrigger = .click,
+        button: MouseButton? = nil,
+        trigger: MouseButtonTrigger? = nil,
         action: MouseAction = .navigateBack
     ) {
         var updated = configuration
+        // A row on an already used button and trigger would be shadowed and never fire.
+        let slot = updated.firstUnusedBindingSlot()
         updated.buttonBindings.append(
-            MouseButtonBinding(button: button, trigger: trigger, action: action, isEnabled: true)
+            MouseButtonBinding(
+                button: button ?? slot?.button ?? .button4,
+                trigger: trigger ?? slot?.trigger ?? .click,
+                action: action,
+                isEnabled: true
+            )
         )
         configuration = updated
     }

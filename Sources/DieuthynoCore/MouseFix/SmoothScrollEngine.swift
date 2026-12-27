@@ -272,8 +272,12 @@ public struct SmoothScrollEngine: Sendable {
     }
 
     /// Converts accumulated drag velocity into smooth coasting momentum when the drag button is released.
-    public mutating func endDragScroll(configuration: MouseFixConfiguration) {
-        let speed = hypot(dragVelocityX, dragVelocityY)
+    public mutating func endDragScroll(
+        configuration: MouseFixConfiguration,
+        pointerWasStationary: Bool = false
+    ) {
+        // Velocity is only updated by movement, so it is stale once the pointer has stopped.
+        let speed = pointerWasStationary ? 0 : hypot(dragVelocityX, dragVelocityY)
         guard configuration.smoothnessPreset != .off, speed > 90.0 else {
             dragVelocityX = 0
             dragVelocityY = 0

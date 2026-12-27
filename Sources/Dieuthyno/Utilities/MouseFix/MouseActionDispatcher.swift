@@ -233,6 +233,10 @@ public final class MouseActionDispatcher {
         fallbackKeyCode: CGKeyCode,
         fallbackFlags: CGEventFlags
     ) {
+        // A disabled shortcut is not consumed by macOS; posting it would type into the frontmost app.
+        let hotkeys = UserDefaults(suiteName: "com.apple.symbolichotkeys")?.dictionary(forKey: "AppleSymbolicHotKeys")
+        guard !Self.isSymbolicHotkeyDisabled(id: id, in: hotkeys) else { return }
+
         if let resolved = Self.readSymbolicHotkey(id: id) {
             postKeyCombo(keyCode: resolved.keyCode, flags: resolved.flags)
         } else {
@@ -255,6 +259,11 @@ public final class MouseActionDispatcher {
         }
         event.setIntegerValueField(.eventSourceUserData, value: DieuthynoSyntheticEvent.tag)
         event.post(tap: .cgSessionEventTap)
+    }
+
+    static func isSymbolicHotkeyDisabled(id: String, in hotkeys: [String: Any]?) -> Bool {
+        let entry = hotkeys?[id] as? [String: Any]
+        return (entry?["enabled"] as? Bool) == false
     }
 
     private static func readSymbolicHotkey(id: String) -> (keyCode: CGKeyCode, flags: CGEventFlags)? {
