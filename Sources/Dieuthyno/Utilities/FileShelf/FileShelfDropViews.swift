@@ -447,10 +447,11 @@ final class ShelfEmptyDropView: NSView {
         }
     }
 
-    private static func centeredScaleTransform(scale: CGFloat, midX: CGFloat, midY: CGFloat) -> CATransform3D {
-        let toOrigin = CATransform3DMakeTranslation(-midX, -midY, 0)
-        let scaled = CATransform3DScale(toOrigin, scale, scale, 1)
-        return CATransform3DTranslate(scaled, midX, midY, 0)
+    static func centeredScaleTransform(scale: CGFloat, midX: CGFloat, midY: CGFloat) -> CATransform3D {
+        // Each call prepends, so this reads last-applied first.
+        let fromOrigin = CATransform3DMakeTranslation(midX, midY, 0)
+        let scaled = CATransform3DScale(fromOrigin, scale, scale, 1)
+        return CATransform3DTranslate(scaled, -midX, -midY, 0)
     }
 }
 

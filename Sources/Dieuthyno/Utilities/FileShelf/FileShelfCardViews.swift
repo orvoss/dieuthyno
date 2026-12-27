@@ -10,6 +10,8 @@ final class ShelfPreviewCardLayerView: NSView {
     private let imageContainer = NSView()
     private let imageView = NSImageView()
 
+    private var isFramed = false
+
     var rotationDegrees: CGFloat = 0 {
         didSet { applyTransform() }
     }
@@ -49,8 +51,13 @@ final class ShelfPreviewCardLayerView: NSView {
 
     func setImage(_ image: NSImage, framed: Bool) {
         imageView.image = image
+        isFramed = framed
+        updateFrameColors()
+    }
+
+    private func updateFrameColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            if framed {
+            if isFramed {
                 imageContainer.layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.28).cgColor
                 imageContainer.layer?.borderWidth = 0.75
                 imageContainer.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
@@ -71,6 +78,7 @@ final class ShelfPreviewCardLayerView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateShadow()
+        updateFrameColors()
     }
 
     private func updateShadow() {

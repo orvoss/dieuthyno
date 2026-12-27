@@ -268,18 +268,24 @@ final class FileShelfStagingManager {
             return
         }
 
-        let expectedCount = receivers.reduce(0) { $0 + max(1, $1.fileNames.count) }
+        // `fileNames` is only filled in once `receivePromisedFiles` has been called, so the expected
+        // count grows as the receivers are started.
         final class BatchCollector: @unchecked Sendable {
             let lock = NSLock()
-            var remaining: Int
+            var expected = 0
+            var received = 0
+            var allStarted = false
             var urls: [URL] = []
             var didComplete = false
 
-            init(remaining: Int) {
-                self.remaining = remaining
+            /// Call with `lock` held. Returns the URLs the first time the batch is complete.
+            func takeCompletedURLs() -> [URL]? {
+                guard allStarted, received >= expected, !didComplete else { return nil }
+                didComplete = true
+                return urls
             }
         }
-        let collector = BatchCollector(remaining: expectedCount)
+        let collector = BatchCollector()
 
         for receiver in receivers {
             receiver.receivePromisedFiles(
@@ -287,16 +293,12 @@ final class FileShelfStagingManager {
                 options: [:],
                 operationQueue: promiseOperationQueue
             ) { fileURL, error in
-                var completedURLs: [URL]?
                 collector.lock.lock()
                 if error == nil {
                     collector.urls.append(fileURL.standardizedFileURL)
                 }
-                collector.remaining -= 1
-                if collector.remaining <= 0 && !collector.didComplete {
-                    collector.didComplete = true
-                    completedURLs = collector.urls
-                }
+                collector.received += 1
+                let completedURLs = collector.takeCompletedURLs()
                 collector.lock.unlock()
 
                 if let completedURLs {
@@ -304,6 +306,19 @@ final class FileShelfStagingManager {
                         onBatchComplete(completedURLs)
                     }
                 }
+            }
+            collector.lock.lock()
+            collector.expected += max(1, receiver.fileNames.count)
+            collector.lock.unlock()
+        }
+
+        collector.lock.lock()
+        collector.allStarted = true
+        let completedURLs = collector.takeCompletedURLs()
+        collector.lock.unlock()
+        if let completedURLs {
+            Task { @MainActor in
+                onBatchComplete(completedURLs)
             }
         }
     }

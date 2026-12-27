@@ -58,6 +58,25 @@ final class ImageProcessingService {
     
     /// Removes the background from an image using Vision framework
     func removeBackground(from url: URL) async throws -> URL? {
+        // Vision, Core Image and PNG encoding are all synchronous; keep them off the main actor.
+        let finalData = try await Task.detached(priority: .userInitiated) {
+            try ImageProcessingService.backgroundRemovedPNG(from: url)
+        }.value
+        
+        // Create temporary file
+        let originalName = url.deletingPathExtension().lastPathComponent
+        let newName = "\(originalName)_no_bg.png"
+        
+        guard let tempURL = await TemporaryFileStorageService.shared.createTempFile(
+            for: .data(finalData, suggestedName: newName)
+        ) else {
+            throw ImageProcessingError.saveFailed
+        }
+        
+        return tempURL
+    }
+    
+    private nonisolated static func backgroundRemovedPNG(from url: URL) throws -> Data {
         guard let inputImage = NSImage(contentsOf: url) else {
             throw ImageProcessingError.invalidImage
         }
@@ -77,13 +96,9 @@ final class ImageProcessingService {
         
         let mask = try result.generateScaledMaskForImage(forInstances: result.allInstances, from: handler)
         
-        let output = try await applyMask(mask, to: cgImage)
+        let output = try applyMask(mask, to: cgImage)
         
         let processedImage = NSImage(cgImage: output, size: inputImage.size)
-        
-        // Create temporary file
-        let originalName = url.deletingPathExtension().lastPathComponent
-        let newName = "\(originalName)_no_bg.png"
         
         guard let pngData = processedImage.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: pngData),
@@ -91,16 +106,10 @@ final class ImageProcessingService {
             throw ImageProcessingError.saveFailed
         }
         
-        guard let tempURL = await TemporaryFileStorageService.shared.createTempFile(
-            for: .data(finalData, suggestedName: newName)
-        ) else {
-            throw ImageProcessingError.saveFailed
-        }
-        
-        return tempURL
+        return finalData
     }
     
-    private func applyMask(_ mask: CVPixelBuffer, to image: CGImage) async throws -> CGImage {
+    private nonisolated static func applyMask(_ mask: CVPixelBuffer, to image: CGImage) throws -> CGImage {
         let ciImage = CIImage(cgImage: image)
         let maskImage = CIImage(cvPixelBuffer: mask)
         

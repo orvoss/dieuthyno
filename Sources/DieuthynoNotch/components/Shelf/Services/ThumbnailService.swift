@@ -28,7 +28,7 @@ actor ThumbnailService {
     private init() {}
     
     func thumbnail(for url: URL, size: CGSize) async -> NSImage? {
-        let cacheKey = "\(url.path)_\(size.width)x\(size.height)"
+        let cacheKey = Self.cacheKey(for: url, size: size)
         
         if let cached = cache.object(forKey: cacheKey as NSString) {
             return cached
@@ -54,6 +54,14 @@ actor ThumbnailService {
         return await task.value
     }
     
+    /// Includes the modification date, so a file rewritten at the same path gets a new thumbnail.
+    static func cacheKey(for url: URL, size: CGSize) -> String {
+        // Read through FileManager: URL caches its resource values.
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let modified = (attributes?[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0
+        return "\(url.path)_\(modified)_\(size.width)x\(size.height)"
+    }
+
     func clearCache() {
         cache.removeAllObjects()
         cachedKeysByPath.removeAll()
