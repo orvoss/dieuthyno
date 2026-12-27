@@ -79,6 +79,15 @@ struct ShelfItem: Identifiable, Codable, Equatable, Sendable {
         }
     }
     
+    /// Full content of a text or link item; `displayName` is shortened. Nil for files.
+    var stringContent: String? {
+        switch kind {
+        case .file: return nil
+        case .text(let string): return string
+        case .link(let url): return url.absoluteString
+        }
+    }
+
     var fileURL: URL? {
         guard case .file = kind else { return nil }
         return ShelfStateViewModel.shared.resolveFileURL(for: self)

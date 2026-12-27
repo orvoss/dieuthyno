@@ -65,7 +65,7 @@ class TemporaryFileStorageService {
         
         switch type {
         case .data(let data, let suggestedName):
-            let filename = suggestedName ?? ".dat"
+            let filename = suggestedName ?? "File.dat"
             let dirURL = tempDir.appendingPathComponent(uuid, isDirectory: true)
             let fileURL = dirURL.appendingPathComponent(filename)
             
@@ -190,14 +190,24 @@ class TemporaryFileStorageService {
             }
         }
 
-        // Multi-item: copy items into working dir (so their relative structure is preserved), zip, then remove copies.
+        // Multi-item: copy items into their own folder (so an item named like the archive can't collide with it),
+        // zip, then remove the copies.
+        let contentsDir = workingDir.appendingPathComponent("contents", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: contentsDir, withIntermediateDirectories: true)
+        } catch {
+            DieuthynoLog.notch.error("Failed to create zip contents directory: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        defer { try? FileManager.default.removeItem(at: contentsDir) }
+
         for src in urls {
-            let dest = workingDir.appendingPathComponent(src.lastPathComponent)
+            let dest = contentsDir.appendingPathComponent(src.lastPathComponent)
             do {
                 if FileManager.default.fileExists(atPath: dest.path) {
                     // Avoid collision by appending a suffix
                     let unique = "\(UUID().uuidString)_\(src.lastPathComponent)"
-                    try FileManager.default.copyItem(at: src, to: workingDir.appendingPathComponent(unique))
+                    try FileManager.default.copyItem(at: src, to: contentsDir.appendingPathComponent(unique))
                 } else {
                     try FileManager.default.copyItem(at: src, to: dest)
                 }
@@ -209,23 +219,7 @@ class TemporaryFileStorageService {
         let archiveName = suggestedName ?? "Archive.zip"
         let archiveURL = workingDir.appendingPathComponent(archiveName)
         let args = ["-r", "-q", archiveURL.path, "."]
-        let ok = runZip(arguments: args, currentDirectory: workingDir)
-        if ok {
-            // Remove the copied (uncompressed) items so the temp folder contains only the archive
-            do {
-                let contents = try FileManager.default.contentsOfDirectory(at: workingDir, includingPropertiesForKeys: nil)
-                for file in contents {
-                    if file.standardizedFileURL != archiveURL.standardizedFileURL {
-                        try FileManager.default.removeItem(at: file)
-                    }
-                }
-            } catch {
-                DieuthynoLog.notch.error("Failed to cleanup working directory after zip: \(error.localizedDescription, privacy: .public)")
-            }
-            return archiveURL
-        } else {
-            return nil
-        }
+        return runZip(arguments: args, currentDirectory: contentsDir) ? archiveURL : nil
     }
     
     // MARK: - Content Creation Helpers

@@ -446,6 +446,35 @@ final class FileShelfTests: XCTestCase {
         XCTAssertNil(store.items[0].expiresAt)
     }
 
+    func testApplyExpirationPolicyLeavesNotchFilesWithoutExpiry() {
+        var store = FileShelfStore(items: [
+            ShelfItem(fileURL: URL(fileURLWithPath: "/Users/alice/own.txt")),
+            ShelfItem(fileURL: URL(fileURLWithPath: "/Users/alice/notch.txt"))
+        ])
+
+        store.applyExpirationPolicy(autoExpireMinutes: 30, neverExpiringPaths: ["/Users/alice/notch.txt"])
+
+        XCTAssertNotNil(store.items[0].expiresAt)
+        XCTAssertNil(store.items[1].expiresAt)
+    }
+
+    func testDecodeReadableItemsKeepsItemsNextToAnInvalidOne() throws {
+        let good = ShelfItem(fileURL: URL(fileURLWithPath: "/Users/alice/a.txt"))
+        let bad = ShelfItem(fileURL: URL(fileURLWithPath: "/Users/alice/b.txt"), kind: .textSnippet)
+        let json = String(decoding: try FileShelfStore(items: [good, bad]).encodeJSON(), as: UTF8.self)
+        let data = Data(json.replacingOccurrences(of: "textSnippet", with: "fromTheFuture").utf8)
+
+        XCTAssertThrowsError(try FileShelfStore.decodeJSON(data))
+        XCTAssertEqual(FileShelfStore.decodeReadableItems(data).items.map(\.id), [good.id])
+        XCTAssertTrue(FileShelfStore.decodeReadableItems(Data("junk".utf8)).isEmpty)
+    }
+
+    func testFormatByteCountRollsOverInsteadOfShowingAThousand() {
+        XCTAssertEqual(ShelfItem.formatByteCount(999), "999 B")
+        XCTAssertEqual(ShelfItem.formatByteCount(999_400), "999 KB")
+        XCTAssertEqual(ShelfItem.formatByteCount(999_700), "1.0 MB")
+    }
+
     // MARK: - DragShakeDetector
 
     func testHorizontalShakeTriggersOnThirdReversal() {

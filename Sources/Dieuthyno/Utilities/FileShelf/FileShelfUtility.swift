@@ -825,7 +825,10 @@ public final class FileShelfUtility: DieuthynoUtility {
 
     private func startSharedShelfSync() {
         // Push what this shelf already has (persisted items), then pull what the notch shelf has.
+        // While disabled, only record it: a file removed from the notch shelf must not be pushed back.
+        suppressSharedShelfMirroring = !configuration.isEnabled
         mirrorToSharedShelf()
+        suppressSharedShelfMirroring = false
         if sharedShelfObserver == nil {
             sharedShelfObserver = sharedShelf.observeChanges(excluding: sharedSourceID) { [weak self] in
                 self?.reconcileFromSharedShelf()
@@ -934,7 +937,14 @@ public final class FileShelfUtility: DieuthynoUtility {
         }
 
         if newValue.autoExpireMinutes != oldValue.autoExpireMinutes {
-            store.applyExpirationPolicy(autoExpireMinutes: newValue.autoExpireMinutes)
+            // Expiring a file that came from the notch shelf would remove it from there as well.
+            let notchPaths = sharedShelf.entries
+                .filter { $0.source != .floatingShelf }
+                .compactMap(\.normalizedFilePath)
+            store.applyExpirationPolicy(
+                autoExpireMinutes: newValue.autoExpireMinutes,
+                neverExpiringPaths: Set(notchPaths)
+            )
             persistItemsToDisk()
             pruneUnavailableAndExpiredItems()
         }
@@ -1004,10 +1014,12 @@ public final class FileShelfUtility: DieuthynoUtility {
             return
         }
 
-        if let data = try? Data(contentsOf: persistenceURL),
-           let decoded = try? FileShelfStore.decodeJSON(data)
-        {
-            store = decoded
+        if FileManager.default.fileExists(atPath: persistenceURL.path) {
+            do {
+                store = try FileShelfStore.decodeJSON(Data(contentsOf: persistenceURL))
+            } catch {
+                recoverFromUnreadablePersistence(error)
+            }
             let expiredPlan = store.pruneExpired(now: Date())
             let missingPlan = store.pruneMissingFiles { url in
                 FileManager.default.fileExists(atPath: url.path)
@@ -1027,6 +1039,23 @@ public final class FileShelfUtility: DieuthynoUtility {
         items = store.items
         displayEntries = store.displayEntries
         windowController.update(entries: displayEntries, allItems: items)
+    }
+
+    /// Keeps a copy of the unreadable file and rebuilds the shelf from its readable items plus everything in the
+    /// staging folder, which would otherwise be deleted as orphaned.
+    private func recoverFromUnreadablePersistence(_ error: Error) {
+        DieuthynoLog.shelf.error("File Shelf items are unreadable, recovering: \(error.localizedDescription, privacy: .public)")
+        store = (try? Data(contentsOf: persistenceURL)).map(FileShelfStore.decodeReadableItems) ?? FileShelfStore()
+        store.addItems(
+            stagingManager.recoverStagedItems(
+                excludingPaths: Set(store.items.map(\.normalizedFilePath)),
+                autoExpireMinutes: configuration.autoExpireMinutes
+            )
+        )
+
+        let backupURL = persistenceURL.appendingPathExtension("corrupt")
+        try? FileManager.default.removeItem(at: backupURL)
+        try? FileManager.default.moveItem(at: persistenceURL, to: backupURL)
     }
 
     private func persistItemsToDisk() {
