@@ -911,6 +911,22 @@ final class ProtonPassFuzzySearchTests: XCTestCase {
         XCTAssertEqual(Search.primaryDomainLabel("uni.ac.nz"), "uni")
     }
 
+    func testPrimaryDomainLabelKeepsANameThatLooksLikeAPrefix() {
+        XCTAssertEqual(Search.primaryDomainLabel("web.de"), "web")
+        XCTAssertEqual(Search.primaryDomainLabel("id.me"), "id")
+        XCTAssertEqual(Search.primaryDomainLabel("my.com.au"), "my")
+    }
+
+    func testPrimaryDomainLabelIgnoresIPAddresses() {
+        XCTAssertNil(Search.primaryDomainLabel("192.168.1.1"))
+        XCTAssertNil(Search.primaryDomainLabel("10.0.1.20"))
+        XCTAssertNil(Search.primaryDomainLabel("fe80::1"))
+    }
+
+    func testExtractHostStripsUpperCaseWWW() {
+        XCTAssertEqual(Search.extractHost(from: "WWW.Example.com")?.lowercased(), "example.com")
+    }
+
     func testPrimaryDomainLabelOfBareHostAndEmpty() {
         XCTAssertEqual(Search.primaryDomainLabel("localhost"), "localhost")
         XCTAssertNil(Search.primaryDomainLabel(""))

@@ -901,12 +901,26 @@ final class ProtonPassCLIService: @unchecked Sendable {
     }
 
     func fetchTOTPCodes(cliPath: String, shareId: String, itemId: String) async throws -> [String: String] {
-        let data = try await runCLI(
-            cliPath: cliPath,
-            arguments: ["item", "totp", "--share-id=\(shareId)", "--item-id=\(itemId)", "--output", "json"],
-            timeoutSeconds: 15
-        )
+        let data = try await Self.withinOneTOTPWindow {
+            try await runCLI(
+                cliPath: cliPath,
+                arguments: ["item", "totp", "--share-id=\(shareId)", "--item-id=\(itemId)", "--output", "json"],
+                timeoutSeconds: 15
+            )
+        }
         return ProtonPassJSONParser.parseTOTPCodes(from: data)
+    }
+
+    /// Callers date a code's expiry from when they receive it, so a call that straddled a 30 s boundary
+    /// (and may hold the previous window's code) is repeated.
+    static func withinOneTOTPWindow<T>(
+        now: () -> Date = { Date() },
+        _ operation: () async throws -> T
+    ) async rethrows -> T {
+        let startWindow = Int(now().timeIntervalSince1970) / 30
+        let result = try await operation()
+        guard Int(now().timeIntervalSince1970) / 30 != startWindow else { return result }
+        return try await operation()
     }
 
     func unlockSession(cliPath: String, code: String) async throws {
