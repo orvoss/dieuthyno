@@ -659,12 +659,9 @@ public final class StatusBarController: NSObject {
         let orderedUtilities = preferences
             .orderedHubEntries(from: registry.entries, includeHidden: true)
             .map(\.utility)
-        let enabledUtilities = orderedUtilities.filter {
-            $0.isEnabled && !preferences.isUtilityHiddenInHub($0.id)
-        }
-        let disabledUtilities = orderedUtilities.filter {
-            !$0.isEnabled || preferences.isUtilityHiddenInHub($0.id)
-        }
+        // Hiding a utility only removes it from the hub grid; it is still enabled.
+        let enabledUtilities = orderedUtilities.filter { $0.isEnabled }
+        let disabledUtilities = orderedUtilities.filter { !$0.isEnabled }
 
         for utility in enabledUtilities {
             menu.addItem(makeQuickToggleMenuItem(for: utility))

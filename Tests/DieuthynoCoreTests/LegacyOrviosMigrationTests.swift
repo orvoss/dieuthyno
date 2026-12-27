@@ -16,10 +16,7 @@ final class LegacyOrviosMigrationTests: XCTestCase {
             LegacyOrviosMigration.mappedKey(for: "orvios.notch.didMigrateLegacyDefaults.v1"),
             "dieuthyno.notch.didMigrateLegacyDefaults.v1"
         )
-        XCTAssertEqual(
-            LegacyOrviosMigration.mappedKey(for: "enableOrviosIntegration"),
-            "enableDieuthynoIntegration"
-        )
+        XCTAssertNil(LegacyOrviosMigration.mappedKey(for: "enableOrviosIntegration"))
         XCTAssertEqual(
             LegacyOrviosMigration.mappedKey(for: "showOrviosInHeader"),
             "showDieuthynoInHeader"
@@ -130,7 +127,7 @@ final class LegacyOrviosMigrationTests: XCTestCase {
             currentCacheURL: currentCache
         )
 
-        XCTAssertEqual(result.defaultsMigrated, 7)
+        XCTAssertEqual(result.defaultsMigrated, 6)
         XCTAssertEqual(result.filesMigrated, 2)
         XCTAssertTrue(result.cacheMigrated)
 
@@ -138,7 +135,7 @@ final class LegacyOrviosMigrationTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "dieuthyno.preferences.menuBarIcon"), "stack")
         XCTAssertEqual(defaults.string(forKey: "dieuthyno.preferences.tileClickBehavior"), "quickToggle")
         XCTAssertEqual(defaults.data(forKey: "dieuthyno.utility.fotmob.configuration"), Data("{}".utf8))
-        XCTAssertEqual(defaults.object(forKey: "enableDieuthynoIntegration") as? Bool, false)
+        XCTAssertNil(defaults.persistentDomain(forName: suiteName)?["enableDieuthynoIntegration"])
         XCTAssertEqual(defaults.object(forKey: "showDieuthynoInHeader") as? Bool, false)
         XCTAssertEqual(defaults.string(forKey: "NSWindow Frame DieuthynoSettingsWindow"), "10 20 800 600")
         XCTAssertEqual(defaults.integer(forKey: "NSStatusItem Preferred Position dieuthyno.menuBarHider.toggle"), 123)
@@ -187,5 +184,59 @@ final class LegacyOrviosMigrationTests: XCTestCase {
         XCTAssertEqual(secondResult, LegacyOrviosMigration.MigrationResult(defaultsMigrated: 0, filesMigrated: 0, cacheMigrated: false))
         XCTAssertFalse(FileManager.default.fileExists(atPath: migratedSessionURL.path))
         XCTAssertNil(defaults.object(forKey: "anotherKey"))
+    }
+
+    func testFailedFileCopyIsRetriedWithoutReapplyingDefaults() throws {
+        let suiteName = "com.orvoss.dieuthyno.test.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dieuthyno-orvios-retry-\(UUID().uuidString)", isDirectory: true)
+        let legacy = tempRoot.appendingPathComponent("orvios", isDirectory: true)
+        let current = tempRoot.appendingPathComponent("dieuthyno", isDirectory: true)
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        try Data("note".utf8).write(to: legacy.appendingPathComponent("quick-note.md"))
+        // A regular file where the destination directory belongs makes the copy fail.
+        try Data().write(to: current)
+
+        func run() -> LegacyOrviosMigration.MigrationResult {
+            LegacyOrviosMigration.migrate(
+                sourceDomain: ["orvios.preferences.menuBarIcon": "diamond"],
+                into: defaults,
+                targetDomainName: suiteName,
+                legacyAppSupportURL: legacy,
+                currentAppSupportURL: current,
+                legacyCacheURL: nil,
+                currentCacheURL: nil
+            )
+        }
+
+        XCTAssertEqual(run().filesMigrated, 0)
+        XCTAssertNil(defaults.persistentDomain(forName: suiteName)?[LegacyOrviosMigration.migrationFlagKey])
+
+        try FileManager.default.removeItem(at: current)
+        defaults.removeObject(forKey: "dieuthyno.preferences.menuBarIcon")
+        let retry = run()
+
+        XCTAssertEqual(retry.filesMigrated, 1)
+        XCTAssertEqual(retry.defaultsMigrated, 0)
+        XCTAssertNil(defaults.persistentDomain(forName: suiteName)?["dieuthyno.preferences.menuBarIcon"])
+        XCTAssertEqual(
+            defaults.persistentDomain(forName: suiteName)?[LegacyOrviosMigration.migrationFlagKey] as? Bool,
+            true
+        )
+    }
+
+    func testStrandedIntegrationOptOutIsCleared() throws {
+        let suiteName = "com.orvoss.dieuthyno.test.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(false, forKey: "enableDieuthynoIntegration")
+
+        LegacyOrviosMigration.clearStrandedIntegrationOptOut(in: defaults)
+
+        XCTAssertNil(defaults.persistentDomain(forName: suiteName)?["enableDieuthynoIntegration"])
     }
 }

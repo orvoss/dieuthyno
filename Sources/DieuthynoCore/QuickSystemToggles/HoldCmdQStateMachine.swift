@@ -76,6 +76,11 @@ public struct HoldCmdQStateMachine: Equatable, Sendable {
         uptime: Double,
         configuration: QuickSystemTogglesConfiguration
     ) -> HoldCmdQDecision {
+        // After a committed quit another app comes to the front; the still-held keys must not reach it.
+        if isRepeat, case .triggered = phase {
+            return .alreadyTriggered
+        }
+
         guard Self.shouldGuardApp(bundleIdentifier: bundleIdentifier, configuration: configuration),
               let rawBundleID = bundleIdentifier
         else {
@@ -120,10 +125,7 @@ public struct HoldCmdQStateMachine: Equatable, Sendable {
                 progress: progress(atUptime: uptime)
             )
 
-        case .triggered(let triggeredBundleID):
-            if isRepeat && triggeredBundleID == normalizedBundleID {
-                return .alreadyTriggered
-            }
+        case .triggered:
             phase = .holding(
                 bundleID: normalizedBundleID,
                 appName: resolvedName,

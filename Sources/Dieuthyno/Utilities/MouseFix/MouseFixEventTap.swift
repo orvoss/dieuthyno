@@ -638,9 +638,20 @@ public final class MouseFixEventTap {
         }
 
         if decision.endDragScroll {
-            scrollEngine.endDragScroll(configuration: configuration)
+            scrollEngine.endDragScroll(
+                configuration: configuration,
+                pointerWasStationary: decision.dragScrollWasStationary
+            )
             if scrollEngine.isAnimating {
                 startAnimationTimerIfNeeded()
+            }
+        }
+
+        if let preceding = decision.precedingAction {
+            let point = CGPoint(x: preceding.location.x, y: preceding.location.y)
+            dispatcher.perform(preceding.action, at: point, flags: activeButtonFlags)
+            Task { @MainActor [weak self] in
+                self?.onActionTriggered?(preceding.action)
             }
         }
 

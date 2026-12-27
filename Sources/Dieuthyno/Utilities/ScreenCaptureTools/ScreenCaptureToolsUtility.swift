@@ -82,9 +82,9 @@ public final class ScreenCaptureToolsUtility: DieuthynoUtility {
     @ObservationIgnored
     private let colorHistoryPersistence: CodableDefaultsStore<ColorHistoryStore>
     @ObservationIgnored
-    private let ocrHotkeyManager = GlobalHotkeyManager()
+    private let ocrHotkeyManager = GlobalHotkeyManager(property: "ocrHotkeyManager")
     @ObservationIgnored
-    private let colorPickerHotkeyManager = GlobalHotkeyManager()
+    private let colorPickerHotkeyManager = GlobalHotkeyManager(property: "colorPickerHotkeyManager")
     @ObservationIgnored
     private let overlayController = RegionSelectionOverlayController()
     @ObservationIgnored

@@ -101,6 +101,27 @@ final class GlobalHotkeyManagerTests: XCTestCase {
         XCTAssertEqual(manager.actionName, "Shortcut")
     }
 
+    func testTypeNameFromStoredPropertyInitializerReadsAsToggleShortcut() {
+        let manager = GlobalHotkeyManager(
+            bindingID: uniqueBindingID(),
+            file: "DieuthynoApp/ForceClickUtility.swift",
+            property: "ForceClickUtility"
+        )
+        XCTAssertEqual(manager.actionName, "Toggle Shortcut")
+    }
+
+    func testRegisteringNilDropsBindingLeftByFailedRegistration() {
+        let id = uniqueBindingID()
+        let manager = GlobalHotkeyManager(ownerName: "Sample", actionName: "Toggle", bindingID: id)
+        defer { ShortcutRegistry.shared.removeBinding(id: id) }
+        // The state after a failed Carbon registration: published binding, nothing registered.
+        ShortcutRegistry.shared.setBinding(id: id, ownerName: "Sample", actionName: "Toggle", shortcut: sampleHotkey)
+
+        XCTAssertTrue(manager.register(nil))
+
+        XCTAssertNil(ShortcutRegistry.shared.bindings[id])
+    }
+
     // MARK: Recording suspension
 
     func testRecordingSuspensionNestingRefcount() {

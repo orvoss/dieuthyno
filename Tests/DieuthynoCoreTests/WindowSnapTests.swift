@@ -247,3 +247,18 @@ final class WindowSnapTests: XCTestCase {
         XCTAssertEqual(decoded, config)
     }
 }
+
+final class WindowRestoreActualFrameTests: XCTestCase {
+    func testRestoreKeepsOriginalWhenAppTakesADifferentSize() {
+        var store = WindowRestoreStore()
+        let original = WindowRect(x: 200, y: 150, width: 900, height: 600)
+        let requested = WindowRect(x: 0, y: 0, width: 640, height: 800)
+        let actual = WindowRect(x: 0, y: 0, width: 800, height: 800)
+
+        store.recordSnap(windowKey: "w", currentFrame: original, targetFrame: requested)
+        store.recordActualFrame(actual, for: "w")
+        store.recordSnap(windowKey: "w", currentFrame: actual, targetFrame: requested)
+
+        XCTAssertEqual(store.popOriginalFrame(for: "w"), original)
+    }
+}

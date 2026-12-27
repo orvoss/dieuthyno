@@ -13,6 +13,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var boringNotchBridge: BoringNotchBridge?
     private var statusBarController: StatusBarController?
     private var settingsWindowController: SettingsWindowController?
+    /// Deep links delivered before launch finished (cold launch from the widget).
+    private var pendingURLs: [URL] = []
 
     public override init() {
         LegacyOrviosMigration.migrateIfNeeded()
@@ -117,6 +119,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         bridge.start()
         statusBarController?.updateStatusIcon()
 
+        if !pendingURLs.isEmpty {
+            let urls = pendingURLs
+            pendingURLs = []
+            DispatchQueue.main.async { [weak self] in
+                self?.application(NSApp, open: urls)
+            }
+            return
+        }
+
         // On first launch (or whenever an enabled utility needs permission), reveal the utility bar
         // so the user immediately sees the icon hub and one-click permission setup.
         if registry.needsAttention {
@@ -137,6 +148,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func application(_ application: NSApplication, open urls: [URL]) {
+        guard statusBarController != nil else {
+            pendingURLs.append(contentsOf: urls)
+            return
+        }
         for url in urls {
             guard let deepLink = FotMobDeepLink.parse(url) else { continue }
             switch deepLink {

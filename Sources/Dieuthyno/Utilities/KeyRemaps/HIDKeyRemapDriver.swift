@@ -588,35 +588,7 @@ public final class HIDKeyRemapDriver: @unchecked Sendable {
             return []
         }
 
-        // `hidutil property --get UserKeyMapping` outputs either `(null)` or an OpenStep plist array.
-        let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != "(null)" else {
-            return []
-        }
-
-        guard let data = trimmed.data(using: .utf8),
-              let plist = try? PropertyListSerialization.propertyList(
-                  from: data,
-                  options: [],
-                  format: nil
-              ) as? [[String: Any]]
-        else {
-            return []
-        }
-
-        var dicts: [[String: UInt64]] = []
-        for entry in plist {
-            guard let src = (entry[HIDKeyMappingCompiler.hidMappingSourceKey] as? NSNumber)?.uint64Value,
-                  let dst = (entry[HIDKeyMappingCompiler.hidMappingDestinationKey] as? NSNumber)?.uint64Value
-            else {
-                continue
-            }
-            dicts.append([
-                HIDKeyMappingCompiler.hidMappingSourceKey: src,
-                HIDKeyMappingCompiler.hidMappingDestinationKey: dst
-            ])
-        }
-        return HIDKeyMappingCompiler.parseMappings(from: dicts)
+        return HIDKeyMappingCompiler.parseHidutilOutput(output)
     }
 
     private func runHidutil(arguments: [String]) -> (output: String, exitStatus: Int32) {

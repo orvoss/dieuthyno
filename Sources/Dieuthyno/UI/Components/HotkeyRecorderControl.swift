@@ -195,8 +195,10 @@ public struct HotkeyRecorderControl: View {
                             ShortcutRegistry.shared.conflicts(for: candidate, excluding: excludingBindingID).map(\.id)
                         )
                     }
-                    shortcut = candidate
+                    // End the recording suspension before assigning, so registration runs now and
+                    // its failure reaches the utility.
                     stopRecording()
+                    shortcut = candidate
                     return
                 }
 

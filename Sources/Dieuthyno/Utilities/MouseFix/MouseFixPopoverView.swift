@@ -143,7 +143,7 @@ public struct MouseFixPopoverView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text(String(format: "%.2g×", utility.configuration.scrollSpeedMultiplier))
+                    Text(String(format: "%.3g×", utility.configuration.scrollSpeedMultiplier))
                         .font(.system(size: 11, weight: .medium, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)

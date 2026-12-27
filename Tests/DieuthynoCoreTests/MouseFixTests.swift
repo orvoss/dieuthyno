@@ -744,3 +744,83 @@ final class MouseFixTests: XCTestCase {
         XCTAssertNotNil(secondUp.scheduleDoubleClickTimer)
     }
 }
+
+final class MouseFixGestureRegressionTests: XCTestCase {
+    func testPendingBoundClickRunsWhenAnotherButtonIsPressed() {
+        let config = MouseFixConfiguration(buttonBindings: [
+            MouseButtonBinding(button: .middle, trigger: .click, action: .missionControl),
+            MouseButtonBinding(button: .middle, trigger: .doubleClick, action: .smartZoom),
+            MouseButtonBinding(button: .button4, trigger: .click, action: .navigateBack)
+        ])
+        var machine = MouseButtonGestureStateMachine()
+        let point = PointerPoint(x: 100, y: 100)
+        func process(_ event: MouseButtonInputEvent) -> MouseButtonDecision {
+            machine.process(event: event, configuration: config, frontmostBundleIdentifier: nil)
+        }
+
+        _ = process(.buttonDown(button: .middle, location: point, timestamp: 1.0))
+        _ = process(.buttonUp(button: .middle, location: point, timestamp: 1.05))
+        let decision = process(.buttonDown(button: .button4, location: point, timestamp: 1.1))
+
+        XCTAssertEqual(decision.precedingAction?.action, .missionControl)
+        XCTAssertEqual(decision.performAction, .navigateBack)
+    }
+
+    func testDragScrollDoesNotCoastAfterPointerStopped() {
+        let config = MouseFixConfiguration(smoothnessPreset: .regular, dragToScrollButton: .button6)
+        var machine = MouseButtonGestureStateMachine()
+        func process(_ event: MouseButtonInputEvent) -> MouseButtonDecision {
+            machine.process(event: event, configuration: config, frontmostBundleIdentifier: nil)
+        }
+
+        _ = process(.buttonDown(button: .button6, location: PointerPoint(x: 0, y: 0), timestamp: 1.0))
+        _ = process(.buttonDragged(button: .button6, location: PointerPoint(x: 0, y: 40), timestamp: 1.02))
+        let up = process(.buttonUp(button: .button6, location: PointerPoint(x: 0, y: 40), timestamp: 1.5))
+        XCTAssertTrue(up.dragScrollWasStationary)
+
+        var engine = SmoothScrollEngine()
+        _ = engine.ingestDragScroll(deltaX: 0, deltaY: 40, dt: 1.0 / 60.0, configuration: config)
+        engine.endDragScroll(configuration: config, pointerWasStationary: up.dragScrollWasStationary)
+        XCTAssertEqual(engine.remainingY, 0)
+    }
+
+    func testFirstUnusedBindingSlotIsNotShadowedByDefaults() throws {
+        let config = MouseFixConfiguration()
+        let slot = try XCTUnwrap(config.firstUnusedBindingSlot())
+
+        XCTAssertNil(config.binding(for: slot.button, trigger: slot.trigger))
+        XCTAssertNotEqual(slot.button, .middle)
+    }
+}
+
+final class PointerSnapshotStoreTests: XCTestCase {
+    func testPendingSnapshotIsReusedUntilCleared() throws {
+        let suiteName = "com.orvoss.dieuthyno.test.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // The linear preference did not exist before Mouse Fix wrote it.
+        let original = PointerSettingsSnapshot(
+            mouseAcceleration: 0.875,
+            linearPreferenceExisted: false,
+            linearPreferenceValue: false
+        )
+        let applied = PointerSettingsSnapshot(
+            mouseAcceleration: 2.0,
+            linearPreferenceExisted: true,
+            linearPreferenceValue: true
+        )
+
+        let firstRun = PointerSnapshotStore(defaults: defaults)
+        XCTAssertNil(firstRun.pending)
+        XCTAssertEqual(firstRun.pendingOrCapture { original }, original)
+
+        // Next launch after a crash: the system now holds Mouse Fix's values.
+        let secondRun = PointerSnapshotStore(defaults: defaults)
+        XCTAssertEqual(secondRun.pendingOrCapture { applied }, original)
+
+        secondRun.clear()
+        XCTAssertNil(secondRun.pending)
+        XCTAssertEqual(secondRun.pendingOrCapture { applied }, applied)
+    }
+}

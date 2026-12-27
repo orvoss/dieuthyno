@@ -163,12 +163,13 @@ public final class KeyRemapsUtility: DieuthynoUtility {
 
         self.hyperEventTap.onTapRunningChanged = { [weak self] running in
             guard let self else { return }
+            let changed = self.isHyperTapRunning != running
             self.isHyperTapRunning = running
-            if !running && self.isStarted && !self.isReconcilingRuntime
+            if changed && self.isStarted && !self.isReconcilingRuntime
                 && self.configuration.isEnabled && self.configuration.capsLockPreset == .hyperKey {
-                // Immediately strip CapsLock → F18 hardware mapping so Caps Lock never gets stuck
-                // emitting dead F18 when the Hyper event tap dies mid-session.
-                self.applyHardwareMappings(includeHyperHardwareMapping: false)
+                // Strip CapsLock → F18 as soon as the Hyper event tap dies mid-session so Caps Lock
+                // never emits a dead F18, and put it back when the tap recovers.
+                self.applyHardwareMappings(includeHyperHardwareMapping: running)
             }
             self.onStateChange?()
         }

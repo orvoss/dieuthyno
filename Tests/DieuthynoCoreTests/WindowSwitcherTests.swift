@@ -341,6 +341,35 @@ final class WindowSwitcherTests: XCTestCase {
 
     // MARK: - Window Enumeration Reconciliation & Deduplication
 
+    func testReconcilerDoesNotResurrectRejectedAXWindowOnInactiveSpaceOnly() {
+        let frame = WindowRect(x: 0, y: 25, width: 1200, height: 800)
+        let app = RunningAppSnapshot(
+            pid: 800,
+            bundleID: "com.apple.Safari",
+            appName: "Safari",
+            axQuerySucceeded: true,
+            axWindows: [
+                // Fails the subrole filter
+                RawAXWindowInfo(axIndex: 0, directWindowID: 401, role: "AXWindow", subrole: "AXUnknown", title: "", frame: frame),
+                // Fails the size filter
+                RawAXWindowInfo(axIndex: 1, directWindowID: 402, title: "", frame: WindowRect(x: 0, y: 0, width: 20, height: 20))
+            ]
+        )
+
+        // Without the claim, both would pass the CoreGraphics fallback: large and only on Space 2.
+        let reconciled = WindowEnumerationReconciler.reconcile(
+            apps: [app],
+            cgWindows: [
+                RawCGWindowInfo(windowID: 401, pid: 800, title: "Panel", bounds: frame, isOnScreen: false, zOrderIndex: 0),
+                RawCGWindowInfo(windowID: 402, pid: 800, title: "Helper", bounds: WindowRect(x: 40, y: 60, width: 600, height: 400), isOnScreen: false, zOrderIndex: 1)
+            ],
+            spaceTopology: WindowSpaceTopology(activeSpaceIDs: [1], inactiveUserSpaceIDs: [2]),
+            spacesForWindow: { _ in [2] }
+        )
+
+        XCTAssertTrue(reconciled.isEmpty)
+    }
+
     func testReconcilerDoesNotResurrectRejectedAXWindowsOrHiddenCGDuplicates() {
         let browserFrame = WindowRect(x: 0, y: 25, width: 1440, height: 875)
         let toolbarFrame = WindowRect(x: 0, y: 0, width: 1440, height: 64)

@@ -10,18 +10,14 @@ import DieuthynoCore
 /// and restores them cleanly whenever `.systemDefault` is selected or Mouse Fix is disabled.
 @MainActor
 public final class MousePointerController {
-    public struct SystemPointerSnapshot: Equatable {
-        public let mouseAcceleration: Double?
-        public let linearPreferenceExisted: Bool
-        public let linearPreferenceValue: Bool
-    }
-
     public private(set) var lastStatusDescription: String = "Using macOS system pointer settings"
     public private(set) var hasAppliedCustomSettings: Bool = false
 
-    private var savedSnapshot: SystemPointerSnapshot?
+    private let snapshotStore: PointerSnapshotStore
 
-    public init() {}
+    public init(defaults: UserDefaults = .standard) {
+        self.snapshotStore = PointerSnapshotStore(defaults: defaults)
+    }
 
     public func apply(configuration: MouseFixConfiguration) {
         guard configuration.isEnabled, configuration.pointerMode == .custom else {
@@ -29,15 +25,14 @@ public final class MousePointerController {
             return
         }
 
-        if savedSnapshot == nil {
-            savedSnapshot = Self.captureSystemSnapshot()
-        }
+        // Saved before any change below, and reused if an earlier run never restored it.
+        _ = snapshotStore.pendingOrCapture { Self.captureSystemSnapshot() }
 
         let sensitivity = MouseFixConfiguration.clampPointerSensitivity(configuration.pointerSensitivity)
         let disableAccel = configuration.disablePointerAcceleration
 
         // 1. Update macOS 14+ global linear mouse preference (`com.apple.mouse.linear`).
-        Self.writeLinearPreference(disableAccel)
+        _ = Self.writeLinearPreference(disableAccel)
 
         // 2. Apply live via IOHIDEventSystemClient to all connected external mouse services.
         // On macOS 14+, `HIDUseLinearScalingMouseAcceleration = 1` enables native linear scaling
@@ -63,16 +58,18 @@ public final class MousePointerController {
     }
 
     public func restoreSystemDefaultsIfNeeded() {
-        guard hasAppliedCustomSettings else {
+        let pending = snapshotStore.pending
+        guard hasAppliedCustomSettings || pending != nil else {
             lastStatusDescription = "Using macOS system pointer settings"
             return
         }
 
-        if let snapshot = savedSnapshot {
+        let restored: Bool
+        if let snapshot = pending {
             if snapshot.linearPreferenceExisted {
-                Self.writeLinearPreference(snapshot.linearPreferenceValue)
+                restored = Self.writeLinearPreference(snapshot.linearPreferenceValue)
             } else {
-                Self.removeLinearPreference()
+                restored = Self.removeLinearPreference()
             }
 
             if let originalAccel = snapshot.mouseAcceleration {
@@ -83,13 +80,15 @@ public final class MousePointerController {
                 )
             }
         } else {
-            Self.removeLinearPreference()
+            restored = Self.removeLinearPreference()
             _ = Self.setSystemMouseAcceleration(1.0)
             _ = Self.applyViaHIDEventSystemClient(accelerationValue: 1.0, useLinearScaling: false)
         }
 
         hasAppliedCustomSettings = false
-        savedSnapshot = nil
+        if restored {
+            snapshotStore.clear()
+        }
         lastStatusDescription = "Using macOS system pointer settings"
     }
 
@@ -154,7 +153,7 @@ public final class MousePointerController {
     private static let hidMouseAccelKey = "HIDMouseAcceleration" as CFString
     private static let hidUseLinearKey = "HIDUseLinearScalingMouseAcceleration" as CFString
 
-    private static func captureSystemSnapshot() -> SystemPointerSnapshot {
+    private static func captureSystemSnapshot() -> PointerSettingsSnapshot {
         let accel = readSystemMouseAcceleration()
         let rawLinear = CFPreferencesCopyValue(
             linearPrefKey,
@@ -164,7 +163,7 @@ public final class MousePointerController {
         )
         let existed = rawLinear != nil
         let linearBool = (rawLinear as? Bool) ?? false
-        return SystemPointerSnapshot(
+        return PointerSettingsSnapshot(
             mouseAcceleration: accel,
             linearPreferenceExisted: existed,
             linearPreferenceValue: linearBool
@@ -285,7 +284,7 @@ public final class MousePointerController {
         return false
     }
 
-    private static func writeLinearPreference(_ enabled: Bool) {
+    private static func writeLinearPreference(_ enabled: Bool) -> Bool {
         CFPreferencesSetValue(
             linearPrefKey,
             enabled ? kCFBooleanTrue : kCFBooleanFalse,
@@ -293,14 +292,14 @@ public final class MousePointerController {
             kCFPreferencesCurrentUser,
             kCFPreferencesAnyHost
         )
-        CFPreferencesSynchronize(
+        return CFPreferencesSynchronize(
             kCFPreferencesAnyApplication,
             kCFPreferencesCurrentUser,
             kCFPreferencesAnyHost
         )
     }
 
-    private static func removeLinearPreference() {
+    private static func removeLinearPreference() -> Bool {
         CFPreferencesSetValue(
             linearPrefKey,
             nil,
@@ -308,7 +307,7 @@ public final class MousePointerController {
             kCFPreferencesCurrentUser,
             kCFPreferencesAnyHost
         )
-        CFPreferencesSynchronize(
+        return CFPreferencesSynchronize(
             kCFPreferencesAnyApplication,
             kCFPreferencesCurrentUser,
             kCFPreferencesAnyHost

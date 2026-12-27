@@ -22,6 +22,10 @@ public struct MouseButtonDecision: Equatable, Sendable {
     public let cancelDoubleClickTimer: Bool
     public let dragScrollDelta: (deltaX: Double, deltaY: Double, dt: TimeInterval)?
     public let endDragScroll: Bool
+    /// The pointer had stopped before a drag-scroll ended, so nothing should coast.
+    public let dragScrollWasStationary: Bool
+    /// A pending single click's bound action, to run before `performAction`.
+    public let precedingAction: (action: MouseAction, location: PointerPoint)?
 
     public init(
         consumeOriginalEvent: Bool = false,
@@ -32,7 +36,9 @@ public struct MouseButtonDecision: Equatable, Sendable {
         scheduleDoubleClickTimer: (button: MouseButton, token: UInt64, delayMs: Double)? = nil,
         cancelDoubleClickTimer: Bool = false,
         dragScrollDelta: (deltaX: Double, deltaY: Double, dt: TimeInterval)? = nil,
-        endDragScroll: Bool = false
+        endDragScroll: Bool = false,
+        dragScrollWasStationary: Bool = false,
+        precedingAction: (action: MouseAction, location: PointerPoint)? = nil
     ) {
         self.consumeOriginalEvent = consumeOriginalEvent
         self.performAction = performAction
@@ -43,6 +49,8 @@ public struct MouseButtonDecision: Equatable, Sendable {
         self.cancelDoubleClickTimer = cancelDoubleClickTimer
         self.dragScrollDelta = dragScrollDelta
         self.endDragScroll = endDragScroll
+        self.dragScrollWasStationary = dragScrollWasStationary
+        self.precedingAction = precedingAction
     }
 
     public static let passThrough = MouseButtonDecision(consumeOriginalEvent: false)
@@ -65,6 +73,9 @@ public struct MouseButtonDecision: Equatable, Sendable {
             && lhs.dragScrollDelta?.deltaY == rhs.dragScrollDelta?.deltaY
             && lhs.dragScrollDelta?.dt == rhs.dragScrollDelta?.dt
             && lhs.endDragScroll == rhs.endDragScroll
+            && lhs.dragScrollWasStationary == rhs.dragScrollWasStationary
+            && lhs.precedingAction?.action == rhs.precedingAction?.action
+            && lhs.precedingAction?.location == rhs.precedingAction?.location
     }
 }
 
@@ -111,6 +122,9 @@ public struct MouseButtonGestureStateMachine: Sendable {
     /// Movement distance (points) beyond which a pending double-click window is cancelled and
     /// committed immediately as a single click so moving away from a link never waits or jumps back.
     public static let doubleClickCancelDistance: Double = 8.0
+
+    /// A drag-scroll released this long after its last movement does not coast.
+    private static let dragScrollCoastTimeout: TimeInterval = 0.1
 
     public private(set) var phase: Phase = .idle
     private var nextToken: UInt64 = 1
@@ -189,6 +203,7 @@ public struct MouseButtonGestureStateMachine: Sendable {
             var isSecondClickCandidate = false
             var cancelDblTimer = false
             var flushedReplayClick: (button: MouseButton, location: PointerPoint)?
+            var flushedAction: (action: MouseAction, location: PointerPoint)?
             if case .awaitingSecondClick(let pendingButton, let pendingLocation, let releaseTime, _) = phase {
                 cancelDblTimer = true
                 let distance = hypot(location.x - pendingLocation.x, location.y - pendingLocation.y)
@@ -198,7 +213,9 @@ public struct MouseButtonGestureStateMachine: Sendable {
                     isSecondClickCandidate = true
                 } else {
                     phase = .idle
-                    if configuration.binding(for: pendingButton, trigger: .click) == nil {
+                    if let pendingBinding = configuration.binding(for: pendingButton, trigger: .click) {
+                        flushedAction = (action: pendingBinding.action, location: pendingLocation)
+                    } else {
                         flushedReplayClick = (button: pendingButton, location: pendingLocation)
                     }
                 }
@@ -212,7 +229,8 @@ public struct MouseButtonGestureStateMachine: Sendable {
                         consumeOriginalEvent: true,
                         performAction: clickBinding.action,
                         replayButtonClick: flushedReplayClick,
-                        cancelDoubleClickTimer: cancelDblTimer
+                        cancelDoubleClickTimer: cancelDblTimer,
+                        precedingAction: flushedAction
                     )
                 }
                 return .passThrough
@@ -251,7 +269,8 @@ public struct MouseButtonGestureStateMachine: Sendable {
                 consumeOriginalEvent: true,
                 replayButtonClick: flushedReplayClick,
                 scheduleHoldTimer: scheduleHold,
-                cancelDoubleClickTimer: cancelDblTimer
+                cancelDoubleClickTimer: cancelDblTimer,
+                precedingAction: flushedAction
             )
 
         case .buttonDragged(let button, let location, let timestamp):
@@ -373,13 +392,14 @@ public struct MouseButtonGestureStateMachine: Sendable {
                 phase = .idle
                 return MouseButtonDecision(consumeOriginalEvent: true, cancelHoldTimer: true)
 
-            case .dragScrolling(let activeButton, _, _):
+            case .dragScrolling(let activeButton, _, let lastTimestamp):
                 guard activeButton == button else { return .passThrough }
                 phase = .idle
                 return MouseButtonDecision(
                     consumeOriginalEvent: true,
                     cancelHoldTimer: true,
-                    endDragScroll: true
+                    endDragScroll: true,
+                    dragScrollWasStationary: timestamp - lastTimestamp > Self.dragScrollCoastTimeout
                 )
 
             case .pressed(let activeButton, _, _, _, _, _, let isSecondClickCandidate):
