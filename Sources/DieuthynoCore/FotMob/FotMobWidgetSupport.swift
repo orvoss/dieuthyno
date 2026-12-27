@@ -30,6 +30,15 @@ public enum FotMobDeepLink: Equatable, Sendable {
     case open
     case refresh
 
+    /// True for the FotMob web links the widget uses for matches and team pages. WidgetKit can
+    /// hand these to the host app, which then has to open them in the browser.
+    public static func isFotMobWebURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else {
+            return false
+        }
+        return host == "fotmob.com" || host.hasSuffix(".fotmob.com")
+    }
+
     /// Parses a `dieuthyno://fotmob/...` URL into a strongly typed FotMob deep link.
     public static func parse(_ url: URL) -> FotMobDeepLink? {
         guard let scheme = url.scheme?.lowercased(),

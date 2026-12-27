@@ -912,7 +912,11 @@ struct FotMobWidgetEntryView: View {
         if elapsed < 45 {
             return "\(prefix) just now"
         }
-        let relative = fetchedAt.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))
+        // Relative to the entry's date: WidgetKit renders entries ahead of when they are shown.
+        let formatter = RelativeDateTimeFormatter()
+        formatter.dateTimeStyle = .named
+        formatter.unitsStyle = .abbreviated
+        let relative = formatter.localizedString(for: fetchedAt, relativeTo: now)
         return "\(prefix) \(relative)"
     }
 

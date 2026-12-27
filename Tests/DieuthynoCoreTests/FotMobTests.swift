@@ -1268,4 +1268,10 @@ private struct MockFotMobDataSource: FotMobDataSource {
             }
         }
     }
+
+    func testRecognisesFotMobWebLinks() {
+        XCTAssertTrue(FotMobDeepLink.isFotMobWebURL(URL(string: "https://www.fotmob.com/matches/5001")!))
+        XCTAssertFalse(FotMobDeepLink.isFotMobWebURL(URL(string: "https://notfotmob.com/matches/5001")!))
+        XCTAssertFalse(FotMobDeepLink.isFotMobWebURL(FotMobWidgetConstants.openURL))
+    }
 }
