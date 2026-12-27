@@ -221,11 +221,8 @@ final class TailscaleBridge: Sendable {
         ) else {
             return .failure(TailscaleBridgeError.commandFailed("No files selected for Taildrop"))
         }
-        let result = await runCLI(
-            executablePath: cliPath,
-            arguments: arguments,
-            timeoutSeconds: 120
-        )
+        // No time limit: the upload takes as long as the files need. Cancelling the task stops it.
+        let result = await runCancellableCLI(executablePath: cliPath, arguments: arguments)
         if result.exitCode == 0 && !result.timedOut {
             return .success(())
         }
@@ -262,10 +259,33 @@ final class TailscaleBridge: Sendable {
         }.value
     }
 
+    private func runCancellableCLI(
+        executablePath: String,
+        arguments: [String]
+    ) async -> TailscaleCommandResult {
+        let canceller = ProcessCanceller()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                // A GCD queue, so an hours-long wait does not occupy a Swift concurrency thread.
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(returning: Self.runCLISynchronously(
+                        executablePath: executablePath,
+                        arguments: arguments,
+                        timeoutSeconds: nil,
+                        canceller: canceller
+                    ))
+                }
+            }
+        } onCancel: {
+            canceller.cancel()
+        }
+    }
+
     private static func runCLISynchronously(
         executablePath: String,
         arguments: [String],
-        timeoutSeconds: TimeInterval
+        timeoutSeconds: TimeInterval?,
+        canceller: ProcessCanceller? = nil
     ) -> TailscaleCommandResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
@@ -294,6 +314,7 @@ final class TailscaleBridge: Sendable {
                 timedOut: false
             )
         }
+        canceller?.attach(process)
 
         final class PipeCollector: @unchecked Sendable {
             private let lock = NSLock()
@@ -333,8 +354,12 @@ final class TailscaleBridge: Sendable {
             readGroup.leave()
         }
 
-        let waitResult = exitSemaphore.wait(timeout: .now() + timeoutSeconds)
-        let timedOut = (waitResult == .timedOut)
+        var timedOut = false
+        if let timeoutSeconds {
+            timedOut = exitSemaphore.wait(timeout: .now() + timeoutSeconds) == .timedOut
+        } else {
+            exitSemaphore.wait()
+        }
         if timedOut && process.isRunning {
             process.terminate()
             _ = exitSemaphore.wait(timeout: .now() + 1.0)
@@ -350,6 +375,34 @@ final class TailscaleBridge: Sendable {
             stderr: stderrText,
             timedOut: timedOut
         )
+    }
+}
+
+/// Lets task cancellation terminate a running child process, including one cancelled before launch.
+private final class ProcessCanceller: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var isCancelled = false
+
+    /// Call only after `run()` succeeded.
+    func attach(_ launched: Process) {
+        lock.lock()
+        process = launched
+        let cancelled = isCancelled
+        lock.unlock()
+        if cancelled && launched.isRunning {
+            launched.terminate()
+        }
+    }
+
+    func cancel() {
+        lock.lock()
+        isCancelled = true
+        let running = process
+        lock.unlock()
+        if let running, running.isRunning {
+            running.terminate()
+        }
     }
 }
 

@@ -28,6 +28,8 @@ public struct TailscalePopoverView: View {
             content: {
                 if !utility.isEnabled {
                     disabledCard
+                } else if !utility.hasCompletedInitialRefresh {
+                    checkingCard
                 } else if !utility.isInstalled {
                     notInstalledCard
                 } else {
@@ -35,6 +37,10 @@ public struct TailscalePopoverView: View {
 
                     if let banner = feedbackBannerText {
                         feedbackBanner(banner.text, isCopied: banner.isCopied)
+                    }
+
+                    if let transfer = utility.fileTransferDescription {
+                        fileTransferBanner(transfer)
                     }
 
                     if utility.isConnected && (!utility.snapshot.exitNodeOptions.isEmpty || utility.snapshot.activeExitNode != nil) {
@@ -104,6 +110,18 @@ public struct TailscalePopoverView: View {
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var checkingCard: some View {
+        DieuthynoCard(horizontalPadding: 10, verticalPadding: 10) {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Checking Tailscale…")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -482,7 +500,7 @@ public struct TailscalePopoverView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .disabled(utility.isBusy)
+                .disabled(utility.isBusy || utility.fileTransferDescription != nil)
                 .help("Send file to \(peer.displayName) via Taildrop")
             }
         }
@@ -515,6 +533,24 @@ public struct TailscalePopoverView: View {
                 Text(text)
                     .font(.system(size: 11))
                     .lineLimit(2)
+            }
+        }
+    }
+
+    private func fileTransferBanner(_ text: String) -> some View {
+        DieuthynoBanner(tint: .secondary, padding: 8) {
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.mini)
+                Text(text)
+                    .font(.system(size: 11))
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                Button("Cancel") {
+                    utility.cancelFileTransfer()
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 10.5, weight: .medium))
             }
         }
     }

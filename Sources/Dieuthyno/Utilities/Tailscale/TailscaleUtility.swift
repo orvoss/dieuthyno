@@ -40,6 +40,9 @@ public final class TailscaleUtility: DieuthynoUtility {
     public private(set) var snapshot: TailscaleStatusSnapshot = .empty
     public private(set) var isBusy: Bool = false
     public private(set) var isRefreshing: Bool = false
+    /// Describes the Taildrop upload in progress. Kept apart from `isBusy` so a long upload
+    /// does not block connecting, disconnecting, or switching exit nodes.
+    public private(set) var fileTransferDescription: String?
     public private(set) var hotkeyRegistrationFailed: Bool = false
     public private(set) var lastActionMessage: String?
     public private(set) var copiedFeedback: String?
@@ -56,12 +59,13 @@ public final class TailscaleUtility: DieuthynoUtility {
     private var isStarted: Bool = false
     @ObservationIgnored
     private var isSystemAsleep: Bool = false
-    @ObservationIgnored
-    private var hasCompletedInitialRefresh: Bool = false
+    public private(set) var hasCompletedInitialRefresh: Bool = false
     @ObservationIgnored
     private var refreshTask: Task<Void, Never>?
     @ObservationIgnored
     private var actionTask: Task<Void, Never>?
+    @ObservationIgnored
+    private var fileTransferTask: Task<Void, Never>?
     @ObservationIgnored
     private var feedbackTask: Task<Void, Never>?
     @ObservationIgnored
@@ -216,6 +220,7 @@ public final class TailscaleUtility: DieuthynoUtility {
         refreshTask = nil
         actionTask?.cancel()
         actionTask = nil
+        cancelFileTransfer()
         feedbackTask?.cancel()
         feedbackTask = nil
         actionMessageTask?.cancel()
@@ -409,7 +414,7 @@ public final class TailscaleUtility: DieuthynoUtility {
     }
 
     public func sendFilesViaTaildrop(to peer: TailscalePeer) {
-        guard configuration.isEnabled, snapshot.isConnected else { return }
+        guard configuration.isEnabled, snapshot.isConnected, fileTransferTask == nil else { return }
         let panel = NSOpenPanel()
         panel.title = "Send Files to \(peer.displayName) via Taildrop"
         panel.prompt = "Send"
@@ -423,32 +428,37 @@ public final class TailscaleUtility: DieuthynoUtility {
 
         let urls = panel.urls
         let customPath = configuration.customCLIPath
-        isBusy = true
+        let countText = urls.count == 1 ? "1 file" : "\(urls.count) files"
+        fileTransferDescription = "Sending \(countText) to \(peer.displayName)…"
+        onStateChange?()
 
-        actionTask?.cancel()
-        actionTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            defer {
-                self.isBusy = false
-                self.actionTask = nil
-                self.onStateChange?()
-            }
-
-            let result = await self.bridge.sendFilesViaTaildrop(
+        fileTransferTask = Task { @MainActor [weak self, bridge] in
+            let result = await bridge.sendFilesViaTaildrop(
                 fileURLs: urls,
                 toPeer: peer.cliTarget,
                 customCLIPath: customPath
             )
-            guard !Task.isCancelled else { return }
+            // A cancelled transfer was already cleared by `cancelFileTransfer`.
+            guard !Task.isCancelled, let self else { return }
+            self.fileTransferDescription = nil
+            self.fileTransferTask = nil
+            defer { self.onStateChange?() }
             switch result {
             case .success:
-                let countText = urls.count == 1 ? "1 file" : "\(urls.count) files"
                 self.showActionMessage("Sent \(countText) to \(peer.displayName)")
                 self.emitConnectionHUD(isConnected: true, detail: "Sent \(countText) to \(peer.displayName)")
             case .failure(let error):
                 self.showActionMessage(error.localizedDescription)
             }
         }
+    }
+
+    public func cancelFileTransfer() {
+        guard fileTransferTask != nil else { return }
+        fileTransferTask?.cancel()
+        fileTransferTask = nil
+        fileTransferDescription = nil
+        onStateChange?()
     }
 
     public func copyToClipboard(_ value: String, label: String) {
@@ -517,6 +527,7 @@ public final class TailscaleUtility: DieuthynoUtility {
 
         if !newValue.isEnabled {
             stopPolling()
+            cancelFileTransfer()
             refreshTask?.cancel()
             refreshTask = nil
             onStateChange?()
@@ -530,6 +541,9 @@ public final class TailscaleUtility: DieuthynoUtility {
         if newValue.pollIntervalSeconds != oldValue.pollIntervalSeconds
             || newValue.isEnabled != oldValue.isEnabled
         {
+            // Restart the loop so it does not sleep out the old interval first.
+            pollingTask?.cancel()
+            pollingTask = nil
             reconcilePolling()
         }
 

@@ -416,4 +416,12 @@ final class TailscaleTests: XCTestCase {
         // Highest priority online node in Sydney is mullvad-syd-2 (priority 100 > 50)
         XCTAssertEqual(sydney.bestPeer.id, "mullvad-syd-2")
     }
+
+    func testSnapshotEqualityIgnoresRefreshTime() {
+        let first = TailscaleStatusSnapshot(backendState: .running, refreshedAt: Date(timeIntervalSince1970: 1))
+        let later = TailscaleStatusSnapshot(backendState: .running, refreshedAt: Date(timeIntervalSince1970: 2))
+        let stopped = TailscaleStatusSnapshot(backendState: .stopped, refreshedAt: first.refreshedAt)
+        XCTAssertEqual(first, later)
+        XCTAssertNotEqual(first, stopped)
+    }
 }
