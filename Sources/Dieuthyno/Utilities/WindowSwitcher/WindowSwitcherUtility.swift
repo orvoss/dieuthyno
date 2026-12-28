@@ -342,7 +342,7 @@ public final class WindowSwitcherUtility: DieuthynoUtility {
 
         session.open(with: ranked, selectNext: true, reverse: reverse)
 
-        // If the user already released the hold modifier before enumeration finished (quick ⌥Tab tap),
+        // If the user already released the hold modifier before enumeration finished (quick ⌘Tab tap),
         // confirm immediately instead of flashing or sticking the HUD open.
         if confirmOnModifierRelease {
             let liveFlags = CGEventSource.flagsState(.combinedSessionState)

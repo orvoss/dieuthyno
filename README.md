@@ -84,7 +84,7 @@ Bundles everyday macOS tweaks and guards into one compact popover tile with zero
 - **Display & Session Actions:** Instant **Sleep Display** and **Lock Screen** actions, plus customizable popover visibility in Settings.
 
 ### Window Switcher
-Per-window macOS switcher (`⌥Tab` by default) for switching directly between individual windows — including multiple windows per app, minimized windows, and hidden apps.
+Per-window macOS switcher (`⌘Tab` by default, replacing the macOS app switcher while enabled) for switching directly between individual windows — including multiple windows per app, minimized windows, and hidden apps.
 
 - **Keyboard-first HUD:** Cycle windows with your configured shortcut or arrow keys, and press `W` (close), `M` (minimize), `H` (hide app), or `Q` (quit app) directly from the switcher.
 - **Flexible scoping:** Filter by **All Spaces**, **Current Space**, or **Active Display**, with MRU ordering and per-app exclusions.

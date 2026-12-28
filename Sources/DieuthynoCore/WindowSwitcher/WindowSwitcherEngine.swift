@@ -277,7 +277,7 @@ public struct WindowSwitcherSession: Equatable, Sendable {
     /// Opens the switcher session with `items`.
     ///
     /// When `selectNext` is `true` and at least two windows are present, index `1` is auto-selected
-    /// so a quick `⌥Tab` swaps immediately to the previous window. When `reverse` is `true` and
+    /// so a quick `⌘Tab` swaps immediately to the previous window. When `reverse` is `true` and
     /// at least two windows are present, the last window is selected.
     public mutating func open(
         with items: [SwitcherWindowItem],

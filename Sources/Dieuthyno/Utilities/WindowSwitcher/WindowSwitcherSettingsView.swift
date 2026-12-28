@@ -86,6 +86,10 @@ public struct WindowSwitcherSettingsView: View {
                 .disabled(utility.configuration.triggerShortcut == WindowSwitcherConfiguration.defaultTriggerShortcut)
             }
 
+            Text("⌘⇥ replaces the macOS app switcher while Window Switcher is on. macOS keeps ⌘⇥ from being recorded, so use Reset to Defaults to get it back.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             Text("While open: press W to close window, M to minimize, H to hide app, Q to quit app, or ⎋ to cancel.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

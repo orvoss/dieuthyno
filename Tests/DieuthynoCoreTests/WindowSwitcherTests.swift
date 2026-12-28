@@ -39,14 +39,14 @@ final class WindowSwitcherTests: XCTestCase {
     func testConfigurationDefaultsAndCodableRoundTrip() throws {
         let defaults = WindowSwitcherConfiguration()
         XCTAssertFalse(defaults.isEnabled)
-        XCTAssertEqual(defaults.triggerShortcut, GlobalHotkey(keyCode: 48, modifiers: .option))
-        XCTAssertEqual(defaults.triggerShortcut.displayString, "⌥⇥")
+        XCTAssertEqual(defaults.triggerShortcut, GlobalHotkey(keyCode: 48, modifiers: .command))
+        XCTAssertEqual(defaults.triggerShortcut.displayString, "⌘⇥")
         XCTAssertEqual(defaults.filterScope, .allSpaces)
         XCTAssertTrue(defaults.includeMinimizedWindows)
         XCTAssertTrue(defaults.includeHiddenApps)
         XCTAssertFalse(defaults.showWindowThumbnails)
         XCTAssertTrue(defaults.excludedBundleIdentifiers.isEmpty)
-        XCTAssertEqual(defaults.holdModifiers, .option)
+        XCTAssertEqual(defaults.holdModifiers, .command)
 
         var custom = WindowSwitcherConfiguration(
             isEnabled: true,
@@ -78,6 +78,32 @@ final class WindowSwitcherTests: XCTestCase {
         let minimalJSON = Data("{}".utf8)
         let decoded = try JSONDecoder().decode(WindowSwitcherConfiguration.self, from: minimalJSON)
         XCTAssertEqual(decoded, WindowSwitcherConfiguration())
+    }
+
+    func testLegacyDefaultShortcutMigratesToCommandTabOnce() throws {
+        let optionTab = GlobalHotkey(keyCode: 48, modifiers: .option)
+        let custom = GlobalHotkey(keyCode: 50, modifiers: [.control, .option])
+
+        func decodeAsLegacy(_ shortcut: GlobalHotkey) throws -> WindowSwitcherConfiguration {
+            let data = try JSONEncoder().encode(WindowSwitcherConfiguration(isEnabled: true, triggerShortcut: shortcut))
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertNotNil(json.removeValue(forKey: "triggerDefaultVersion"))
+            let legacy = try JSONSerialization.data(withJSONObject: json)
+            return try JSONDecoder().decode(WindowSwitcherConfiguration.self, from: legacy)
+        }
+
+        let migrated = try decodeAsLegacy(optionTab)
+        XCTAssertTrue(migrated.isEnabled)
+        XCTAssertEqual(migrated.triggerShortcut, WindowSwitcherConfiguration.defaultTriggerShortcut)
+        XCTAssertEqual(try decodeAsLegacy(custom).triggerShortcut, custom)
+
+        // Option+Tab chosen after the default changed is kept.
+        let chosen = WindowSwitcherConfiguration(triggerShortcut: optionTab)
+        let decoded = try JSONDecoder().decode(
+            WindowSwitcherConfiguration.self,
+            from: JSONEncoder().encode(chosen)
+        )
+        XCTAssertEqual(decoded.triggerShortcut, optionTab)
     }
 
     // MARK: - Trigger Matching & Hold Modifiers
@@ -156,7 +182,7 @@ final class WindowSwitcherTests: XCTestCase {
         tracker.recordWindowActivation(itemID: "term-1", pid: 20, at: 50)
         tracker.recordAppActivation(pid: 10, at: 100)
 
-        // Quick Option+Tab should swap to Terminal (index 1), not Chrome's older background window.
+        // Quick Command+Tab should swap to Terminal (index 1), not Chrome's older background window.
         let ranked = tracker.rank([chromeBack, terminal, chromeFront])
         XCTAssertEqual(ranked.map(\.id), ["chrome-1", "term-1", "chrome-2"])
     }
@@ -229,7 +255,7 @@ final class WindowSwitcherTests: XCTestCase {
         XCTAssertEqual(session.selectedIndex, 0)
         XCTAssertEqual(session.selectedItem, w1)
 
-        // Multiple windows with selectNext auto-selects index 1 (previous window for quick Option+Tab swap).
+        // Multiple windows with selectNext auto-selects index 1 (previous window for quick Command+Tab swap).
         session.open(with: [w1, w2, w3], selectNext: true)
         XCTAssertTrue(session.isOpen)
         XCTAssertEqual(session.selectedIndex, 1)
