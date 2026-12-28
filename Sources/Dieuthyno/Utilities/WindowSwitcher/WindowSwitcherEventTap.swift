@@ -15,7 +15,7 @@ public enum WindowSwitcherKeyCommand: Equatable, Sendable {
     case performAction(WindowSwitcherAction)
 }
 
-/// `EventTapHub`-backed keyboard handler intercepting the Window Switcher trigger shortcut (`⌥Tab` by default)
+/// `EventTapHub`-backed keyboard handler intercepting the Window Switcher trigger shortcut (`⌘Tab` by default)
 /// and driving keyboard navigation / quick actions / modifier-release confirmation while the HUD is open.
 @MainActor
 public final class WindowSwitcherEventTap {

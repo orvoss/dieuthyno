@@ -2,8 +2,13 @@ import Foundation
 
 /// Persisted user configuration for the Window Switcher utility.
 public struct WindowSwitcherConfiguration: Equatable, Codable, Sendable {
-    /// Default activation shortcut: Option+Tab (`⌥⇥`).
-    public static let defaultTriggerShortcut = GlobalHotkey(keyCode: 48, modifiers: .option)
+    /// Default activation shortcut: Command+Tab (`⌘⇥`), replacing the macOS app switcher while enabled.
+    public static let defaultTriggerShortcut = GlobalHotkey(keyCode: 48, modifiers: .command)
+
+    /// Default before `⌘⇥`. Saved configurations always include the shortcut, so an untouched old
+    /// default is moved to the new one when decoding data without a `triggerDefaultVersion`.
+    private static let legacyDefaultTriggerShortcut = GlobalHotkey(keyCode: 48, modifiers: .option)
+    private static let currentTriggerDefaultVersion = 1
 
     public var isEnabled: Bool
     public var triggerShortcut: GlobalHotkey
@@ -81,6 +86,7 @@ public struct WindowSwitcherConfiguration: Equatable, Codable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case isEnabled
         case triggerShortcut
+        case triggerDefaultVersion
         case filterScope
         case includeMinimizedWindows
         case includeHiddenApps
@@ -91,8 +97,12 @@ public struct WindowSwitcherConfiguration: Equatable, Codable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
-        self.triggerShortcut = try container.decodeIfPresent(GlobalHotkey.self, forKey: .triggerShortcut)
+        let savedTrigger = try container.decodeIfPresent(GlobalHotkey.self, forKey: .triggerShortcut)
             ?? Self.defaultTriggerShortcut
+        let triggerDefaultVersion = try container.decodeIfPresent(Int.self, forKey: .triggerDefaultVersion) ?? 0
+        let usesLegacyDefault = triggerDefaultVersion < Self.currentTriggerDefaultVersion
+            && savedTrigger == Self.legacyDefaultTriggerShortcut
+        self.triggerShortcut = usesLegacyDefault ? Self.defaultTriggerShortcut : savedTrigger
         self.filterScope = try container.decodeIfPresent(WindowFilterScope.self, forKey: .filterScope) ?? .allSpaces
         self.includeMinimizedWindows = try container.decodeIfPresent(Bool.self, forKey: .includeMinimizedWindows) ?? true
         self.includeHiddenApps = try container.decodeIfPresent(Bool.self, forKey: .includeHiddenApps) ?? true
@@ -105,6 +115,7 @@ public struct WindowSwitcherConfiguration: Equatable, Codable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(isEnabled, forKey: .isEnabled)
         try container.encode(triggerShortcut, forKey: .triggerShortcut)
+        try container.encode(Self.currentTriggerDefaultVersion, forKey: .triggerDefaultVersion)
         try container.encode(filterScope, forKey: .filterScope)
         try container.encode(includeMinimizedWindows, forKey: .includeMinimizedWindows)
         try container.encode(includeHiddenApps, forKey: .includeHiddenApps)
