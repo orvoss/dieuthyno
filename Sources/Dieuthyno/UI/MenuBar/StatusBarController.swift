@@ -659,18 +659,34 @@ public final class StatusBarController: NSObject {
         let orderedUtilities = preferences
             .orderedHubEntries(from: registry.entries, includeHidden: true)
             .map(\.utility)
-        // Hiding a utility only removes it from the hub grid; it is still enabled.
-        let enabledUtilities = orderedUtilities.filter { $0.isEnabled }
+        // Hidden utilities are still enabled, so they move to their own submenu instead of "Disabled".
+        let enabledUtilities = orderedUtilities.filter {
+            $0.isEnabled && !preferences.isUtilityHiddenInHub($0.id)
+        }
+        let hiddenUtilities = orderedUtilities.filter {
+            $0.isEnabled && preferences.isUtilityHiddenInHub($0.id)
+        }
         let disabledUtilities = orderedUtilities.filter { !$0.isEnabled }
 
         for utility in enabledUtilities {
             menu.addItem(makeQuickToggleMenuItem(for: utility))
         }
 
-        if !disabledUtilities.isEmpty {
-            if !enabledUtilities.isEmpty {
-                menu.addItem(.separator())
+        if !enabledUtilities.isEmpty && !(hiddenUtilities.isEmpty && disabledUtilities.isEmpty) {
+            menu.addItem(.separator())
+        }
+
+        if !hiddenUtilities.isEmpty {
+            let hiddenParent = NSMenuItem(title: "Hidden Utilities", action: nil, keyEquivalent: "")
+            let hiddenMenu = NSMenu(title: "Hidden Utilities")
+            for utility in hiddenUtilities {
+                hiddenMenu.addItem(makeQuickToggleMenuItem(for: utility))
             }
+            hiddenParent.submenu = hiddenMenu
+            menu.addItem(hiddenParent)
+        }
+
+        if !disabledUtilities.isEmpty {
             let disabledParent = NSMenuItem(title: "Disabled Utilities", action: nil, keyEquivalent: "")
             let disabledMenu = NSMenu(title: "Disabled Utilities")
             for utility in disabledUtilities {
