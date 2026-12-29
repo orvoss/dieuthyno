@@ -110,7 +110,7 @@ public struct UtilitiesOverviewView: View {
                 }
                 .disabled(pinned == 0)
 
-                Button("Unhide All in Hub") {
+                Button("Show All in Dropdown") {
                     preferences.unhideAllHubUtilities()
                 }
                 .disabled(preferences.hiddenHubUtilityIDs.isEmpty)
@@ -208,7 +208,7 @@ public struct UtilitiesOverviewView: View {
 
             DieuthynoIconButton(
                 symbolName: isFavorite ? "star.fill" : "star",
-                tooltip: isFavorite ? "Remove from Favorites" : "Favorite in Hub",
+                tooltip: isFavorite ? "Remove from Favorites" : "Add to Favorites",
                 tint: isFavorite ? .yellow : nil,
                 isActive: isFavorite
             ) {
@@ -226,7 +226,7 @@ public struct UtilitiesOverviewView: View {
 
             DieuthynoIconButton(
                 symbolName: isHidden ? "eye.slash.fill" : "eye",
-                tooltip: isHidden ? "Show in Hub" : "Hide from Hub",
+                tooltip: isHidden ? "Show in Dropdown" : "Hide from Dropdown",
                 tint: isHidden ? .orange : nil,
                 isActive: isHidden
             ) {

@@ -489,7 +489,7 @@ public struct UtilityBarView: View {
                     .contentShape(Capsule(style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .help(session.showHiddenUtilities ? "Hide utilities you've hidden from the hub" : "Show utilities you've hidden from the hub")
+                .help(session.showHiddenUtilities ? "Hide utilities you've hidden from the dropdown" : "Show utilities you've hidden from the dropdown")
             }
         }
         .padding(.horizontal, 12)

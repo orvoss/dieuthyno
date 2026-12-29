@@ -117,7 +117,7 @@ public struct UtilityIconTileView: View {
             Button(isFavorite ? "Remove from Favorites" : "Favorite") {
                 onToggleFavorite()
             }
-            Button(isHiddenInHub ? "Show in Hub" : "Hide from Hub") {
+            Button(isHiddenInHub ? "Show in Dropdown" : "Hide from Dropdown") {
                 onToggleHiddenInHub()
             }
             Divider()
