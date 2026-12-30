@@ -362,6 +362,25 @@ final class AudioControlTests: XCTestCase {
         )
     }
 
+    func testUnplugMuteIsReleasedOnlyWhenHeadphonesAreActiveAgain() {
+        let muted = builtInSpeakers.uid
+        XCTAssertTrue(AudioControlPolicy.shouldReleaseUnplugMute(mutedOutputUID: muted, activeOutput: airPodsOutput))
+        XCTAssertTrue(AudioControlPolicy.shouldReleaseUnplugMute(mutedOutputUID: muted, activeOutput: wiredHeadphones))
+        XCTAssertFalse(AudioControlPolicy.shouldReleaseUnplugMute(mutedOutputUID: muted, activeOutput: builtInSpeakers))
+        XCTAssertFalse(AudioControlPolicy.shouldReleaseUnplugMute(mutedOutputUID: muted, activeOutput: nil))
+        // Speakers the guard did not mute are never unmuted.
+        XCTAssertFalse(AudioControlPolicy.shouldReleaseUnplugMute(mutedOutputUID: nil, activeOutput: airPodsOutput))
+    }
+
+    func testSleepMuteOnlyTargetsBuiltInSpeakers() {
+        XCTAssertEqual(
+            AudioControlPolicy.sleepMuteTarget(availableOutputs: [airPodsOutput, wiredHeadphones, builtInSpeakers]),
+            builtInSpeakers
+        )
+        XCTAssertNil(AudioControlPolicy.sleepMuteTarget(availableOutputs: [airPodsOutput, wiredHeadphones]))
+        XCTAssertNil(AudioControlPolicy.sleepMuteTarget(availableOutputs: []))
+    }
+
     func testManuallyAllowedInputPreventsBounceBackForWiredOrUSBMic() {
         let config = AudioControlConfiguration(
             isEnabled: true,

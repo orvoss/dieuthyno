@@ -114,7 +114,7 @@ public struct AudioControlSettingsView: View {
                 "Mute Output When Headphones Disconnect",
                 isOn: $utility.configuration.muteOutputOnHeadphonesUnplug
             )
-            Text("Automatically mutes built-in speakers if headphones or Bluetooth headsets disconnect.")
+            Text("Automatically mutes built-in speakers if headphones or Bluetooth headsets disconnect, and unmutes them when headphones are back.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -122,7 +122,7 @@ public struct AudioControlSettingsView: View {
                 "Mute Output on System Sleep",
                 isOn: $utility.configuration.muteOutputOnSleep
             )
-            Text("Mutes audio output right before your Mac sleeps so playback never blares on wake.")
+            Text("Mutes the built-in speakers right before your Mac sleeps so playback never blares on wake. Headphones and other outputs are left alone.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

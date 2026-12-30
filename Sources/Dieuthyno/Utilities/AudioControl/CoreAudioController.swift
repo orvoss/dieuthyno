@@ -196,6 +196,19 @@ public final class CoreAudioController {
         }
     }
 
+    public func isOutputMuted(deviceID: AudioDeviceID) -> Bool {
+        if let hwMute = readMute(deviceID: deviceID, scope: kAudioDevicePropertyScopeOutput) {
+            // As with inputs, a read-only "unmuted" says nothing about a volume-based mute.
+            if hwMute || isMuteSettable(deviceID: deviceID, scope: kAudioDevicePropertyScopeOutput) {
+                return hwMute
+            }
+        }
+        if let vol = readVolume(deviceID: deviceID, scope: kAudioDevicePropertyScopeOutput) {
+            return vol <= 0.001
+        }
+        return false
+    }
+
     @discardableResult
     public func setOutputMuted(_ muted: Bool, deviceID: AudioDeviceID) -> Bool {
         if setMute(muted, deviceID: deviceID, scope: kAudioDevicePropertyScopeOutput) {

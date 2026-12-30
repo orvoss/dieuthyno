@@ -170,6 +170,20 @@ public enum AudioControlPolicy {
         return true
     }
 
+    /// Returns `true` when a mute applied by the headphone-unplug guard should be lifted because
+    /// headphones are the active output again (a reconnect, or a connect-time bounce that settled).
+    public static func shouldReleaseUnplugMute(mutedOutputUID: String?, activeOutput: AudioDeviceInfo?) -> Bool {
+        guard mutedOutputUID != nil, let activeOutput else { return false }
+        return activeOutput.isHeadphoneOutput || activeOutput.transportType.isBluetooth
+    }
+
+    /// Picks the output to mute before system sleep: only ever the built-in speakers, even when
+    /// another output is active, since macOS falls back to them if that output is gone on wake.
+    /// Muting a headset instead would leave it muted the next time it connects.
+    public static func sleepMuteTarget(availableOutputs: [AudioDeviceInfo]) -> AudioDeviceInfo? {
+        availableOutputs.first(where: \.isBuiltInSpeaker)
+    }
+
     /// Normalizes a Bluetooth CoreAudio UID by stripping trailing `:output` / `:input` stream
     /// suffixes so profile/endpoint swaps on the same headset match as the same physical device.
     static func normalizedBluetoothIdentity(for uid: String) -> String {

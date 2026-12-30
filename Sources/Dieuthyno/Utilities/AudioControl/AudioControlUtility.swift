@@ -70,6 +70,9 @@ public final class AudioControlUtility: DieuthynoUtility {
     private var lastObservedOutputSince: TimeInterval?
     @ObservationIgnored
     private var lastBluetoothInputOverrideAt: TimeInterval?
+    /// Output muted by the headphone-unplug guard, so the mute can be lifted when headphones return.
+    @ObservationIgnored
+    private var unplugMutedOutputUID: String?
     @ObservationIgnored
     private var manuallyAllowedInputUID: String?
     @ObservationIgnored
@@ -197,7 +200,9 @@ public final class AudioControlUtility: DieuthynoUtility {
         guard audioController.setDefaultOutput(deviceID: device.id) else { return }
         defaultOutputID = device.id
         if lastObservedOutput?.uid != device.uid {
-            lastObservedOutputSince = nil
+            // Start the dwell clock so a connect-time bounce right after this pick is not
+            // mistaken for a disconnect.
+            lastObservedOutputSince = ProcessInfo.processInfo.systemUptime
         }
         lastObservedOutput = device
         onStateChange?()
@@ -311,9 +316,19 @@ public final class AudioControlUtility: DieuthynoUtility {
                timeSinceBluetoothInputOverride: timeSinceBluetoothInputOverride,
                config: configuration
            ),
-           let newOutID = currentOutput?.id {
-            _ = audioController.setOutputMuted(true, deviceID: newOutID)
-            lastGuardNotice = "Muted speakers after headphones unplugged"
+           let currentOutput,
+           !audioController.isOutputMuted(deviceID: currentOutput.id) {
+            // Speakers the user had already muted are left alone, so they are not unmuted later.
+            if audioController.setOutputMuted(true, deviceID: currentOutput.id) {
+                unplugMutedOutputUID = currentOutput.uid
+                lastGuardNotice = "Muted speakers after headphones unplugged"
+            }
+        } else if AudioControlPolicy.shouldReleaseUnplugMute(
+            mutedOutputUID: unplugMutedOutputUID,
+            activeOutput: currentOutput
+        ), let mutedOutput = outputDevices.first(where: { $0.uid == unplugMutedOutputUID }) {
+            _ = audioController.setOutputMuted(false, deviceID: mutedOutput.id)
+            unplugMutedOutputUID = nil
         }
         if currentOutput?.uid != lastObservedOutput?.uid {
             lastObservedOutputSince = (currentOutput != nil && checkOutputUnplug) ? now : nil
@@ -405,8 +420,9 @@ public final class AudioControlUtility: DieuthynoUtility {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.configuration.isEnabled, self.configuration.muteOutputOnSleep else { return }
-                if let outID = self.audioController.defaultOutputDeviceID() {
-                    _ = self.audioController.setOutputMuted(true, deviceID: outID)
+                let outputs = self.audioController.allDevices().filter(\.hasOutput)
+                if let target = AudioControlPolicy.sleepMuteTarget(availableOutputs: outputs) {
+                    _ = self.audioController.setOutputMuted(true, deviceID: target.id)
                 }
             }
         }
