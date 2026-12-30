@@ -21,8 +21,6 @@ public final class MenuBarHiderUtility: DieuthynoUtility {
     public let requiresAccessibilityPermission = false
     public var onStateChange: (() -> Void)?
     @ObservationIgnored
-    public var onHUDEvent: ((DieuthynoBridgeHUDEvent) -> Void)?
-    @ObservationIgnored
     public var onOpenSettingsRequested: (() -> Void)? {
         didSet {
             syncOpenSettingsHandler()
@@ -56,6 +54,8 @@ public final class MenuBarHiderUtility: DieuthynoUtility {
     private var stateMachine = MenuBarHiderStateMachine()
     @ObservationIgnored
     private var isStarted: Bool = false
+    @ObservationIgnored
+    private var isAutoRehideSuppressed: Bool = false
     @ObservationIgnored
     private var cachedOpenSettings: (() -> Void)?
 
@@ -119,6 +119,13 @@ public final class MenuBarHiderUtility: DieuthynoUtility {
         self.separatorController.onClickOutside = { [weak self] in
             self?.collapseNow()
         }
+        self.separatorController.onNeedsReapply = { [weak self] in
+            guard let self, self.isStarted else { return }
+            self.applyCurrentState(
+                shouldRefreshFloatingBar: false,
+                suppressAutoRehide: self.isAutoRehideSuppressed
+            )
+        }
         self.separatorController.shouldIgnoreOutsideClick = { [weak self] point in
             self?.floatingBarController.contains(screenPoint: point) ?? false
         }
@@ -137,12 +144,11 @@ public final class MenuBarHiderUtility: DieuthynoUtility {
                 defaults.set(true, forKey: Self.hasCompletedFirstEnableKey)
                 _ = stateMachine.expandForSetup(useAlwaysHiddenSection: configuration.useAlwaysHiddenSection)
                 applyCurrentState(
-                    notifyToggle: false,
                     shouldRefreshFloatingBar: true,
                     suppressAutoRehide: true
                 )
             } else {
-                applyCurrentState(notifyToggle: false, shouldRefreshFloatingBar: true)
+                applyCurrentState(shouldRefreshFloatingBar: true)
             }
         } else {
             separatorController.stop()
@@ -192,19 +198,18 @@ public final class MenuBarHiderUtility: DieuthynoUtility {
     public func toggleHiddenIcons() {
         guard configuration.isEnabled else { return }
         _ = stateMachine.toggleHidden()
-        applyCurrentState(notifyToggle: true, shouldRefreshFloatingBar: true)
+        applyCurrentState(shouldRefreshFloatingBar: true)
     }
 
     public func toggleAllIcons() {
         guard configuration.isEnabled else { return }
         _ = stateMachine.toggleAll(useAlwaysHiddenSection: configuration.useAlwaysHiddenSection)
-        applyCurrentState(notifyToggle: true, shouldRefreshFloatingBar: true)
+        applyCurrentState(shouldRefreshFloatingBar: true)
     }
 
     public func collapseNow() {
-        let previous = stateMachine.state
         _ = stateMachine.collapse()
-        applyCurrentState(notifyToggle: previous != stateMachine.state, shouldRefreshFloatingBar: true)
+        applyCurrentState(shouldRefreshFloatingBar: true)
     }
 
     public func requestScreenRecordingPermission() {
@@ -226,16 +231,16 @@ public final class MenuBarHiderUtility: DieuthynoUtility {
         let previous = stateMachine.state
         let next = stateMachine.expandFromHover()
         guard next != previous else { return }
-        applyCurrentState(notifyToggle: true, shouldRefreshFloatingBar: true)
+        applyCurrentState(shouldRefreshFloatingBar: true)
     }
 
     private func handleAutoRehideDue() {
         if separatorController.isUserInteractingWithMenuBar {
-            applyCurrentState(notifyToggle: false, shouldRefreshFloatingBar: false)
+            applyCurrentState(shouldRefreshFloatingBar: false)
             return
         }
         guard stateMachine.evaluateAutoRehide(now: Date()) else { return }
-        applyCurrentState(notifyToggle: true, shouldRefreshFloatingBar: true)
+        applyCurrentState(shouldRefreshFloatingBar: true)
     }
 
     private func handleConfigurationChange(
@@ -285,7 +290,6 @@ public final class MenuBarHiderUtility: DieuthynoUtility {
 
         if isStarted {
             applyCurrentState(
-                notifyToggle: false,
                 shouldRefreshFloatingBar: shouldRefreshFloatingBar,
                 suppressAutoRehide: suppressAutoRehide
             )
@@ -296,12 +300,12 @@ public final class MenuBarHiderUtility: DieuthynoUtility {
     }
 
     private func applyCurrentState(
-        notifyToggle: Bool,
         shouldRefreshFloatingBar: Bool,
         suppressAutoRehide: Bool = false
     ) {
         let currentState = stateMachine.state
         revealState = currentState
+        isAutoRehideSuppressed = suppressAutoRehide
 
         guard configuration.isEnabled else {
             dividerOrderWarning = nil
@@ -356,32 +360,8 @@ public final class MenuBarHiderUtility: DieuthynoUtility {
             }
         }
 
+        // No notch HUD here: it would cover the icons that were just revealed.
         onStateChange?()
-        if notifyToggle {
-            emitStateToggledHUD(revealState)
-        }
-    }
-
-    private func emitStateToggledHUD(_ state: MenuBarRevealState) {
-        let title: String
-        switch state {
-        case .collapsed:
-            title = "Menu Bar Icons Hidden"
-        case .expandedHidden:
-            title = "Hidden Icons Shown"
-        case .expandedAll:
-            title = "All Menu Bar Icons Shown"
-        }
-        onHUDEvent?(
-            DieuthynoBridgeHUDEvent(
-                utilityID: id,
-                title: title,
-                subtitle: statusLine,
-                symbolName: descriptor.symbolName,
-                accent: state.isExpanded ? .blue : .gray,
-                duration: 1.6
-            )
-        )
     }
 
     private func syncOpenSettingsHandler() {

@@ -12,6 +12,8 @@ public final class MenuBarSeparatorController: NSObject {
 
     private static let toggleItemLength: CGFloat = 20
     private static let hoverExpandDebounceMs: UInt64 = 180
+    /// Time for macOS to place a new status item before another is added or its position is read.
+    private static let itemSettleMs: UInt64 = 600
     private static let hiddenDividerImage: NSImage = makeDividerImage(isAlwaysHidden: false)
     private static let alwaysHiddenDividerImage: NSImage = makeDividerImage(isAlwaysHidden: true)
 
@@ -22,6 +24,9 @@ public final class MenuBarSeparatorController: NSObject {
     public var onClickOutside: (() -> Void)?
     public var onOpenSettings: (() -> Void)?
     public var shouldIgnoreOutsideClick: ((NSPoint) -> Bool)?
+    /// Called when the current state must be applied again: the status items have been placed,
+    /// or the displays changed and the spacer width with them.
+    public var onNeedsReapply: (() -> Void)?
 
     private var toggleItem: NSStatusItem?
     private var hiddenDividerItem: NSStatusItem?
@@ -34,6 +39,9 @@ public final class MenuBarSeparatorController: NSObject {
     private nonisolated(unsafe) var hoverExpandTask: Task<Void, Never>?
     private nonisolated(unsafe) var autoRehideTask: Task<Void, Never>?
     private nonisolated(unsafe) var globalClickMonitor: Any?
+    private nonisolated(unsafe) var itemSetupTask: Task<Void, Never>?
+    private nonisolated(unsafe) var screenObserver: NSObjectProtocol?
+    private var areItemsSettled: Bool = false
 
     public var toggleButtonScreenRect: NSRect? {
         guard let button = toggleItem?.button, let buttonWindow = button.window else {
@@ -64,14 +72,18 @@ public final class MenuBarSeparatorController: NSObject {
     deinit {
         hoverExpandTask?.cancel()
         autoRehideTask?.cancel()
+        itemSetupTask?.cancel()
         if let globalClickMonitor {
             NSEvent.removeMonitor(globalClickMonitor)
+        }
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
         }
     }
 
     /// Synchronizes status items, divider widths, auto-rehide timer, and click-outside monitor
     /// with the latest reveal state and configuration. Validates left-to-right divider X-order before
-    /// expanding spacers to 10,000pt so an out-of-order divider can never lock out controls.
+    /// widening the collapsed spacers so an out-of-order divider can never lock out controls.
     @discardableResult
     public func apply(
         state: MenuBarRevealState,
@@ -86,7 +98,15 @@ public final class MenuBarSeparatorController: NSObject {
             return .valid
         }
 
-        ensurePrimaryStatusItems()
+        ensureToggleItem()
+        installScreenObserver()
+        guard areItemsSettled else {
+            // Collapsing before macOS has placed the items could push the toggle itself out of the
+            // menu bar, so stay open until their order can be checked.
+            updateToggleItem(state: state, configuration: configuration)
+            startItemSetupIfNeeded()
+            return .valid
+        }
         reconcileAlwaysHiddenDivider(enabled: configuration.useAlwaysHiddenSection)
 
         let orderStatus = validateCurrentDividerOrder(useAlwaysHiddenSection: configuration.useAlwaysHiddenSection)
@@ -100,7 +120,8 @@ public final class MenuBarSeparatorController: NSObject {
         let lengths = MenuBarHiderStateMachine.safeDividerLengths(
             for: effectiveState,
             useAlwaysHiddenSection: configuration.useAlwaysHiddenSection,
-            orderStatus: orderStatus
+            orderStatus: orderStatus,
+            collapsedLength: collapsedSpacerLength
         )
 
         if let hiddenDividerItem {
@@ -133,6 +154,13 @@ public final class MenuBarSeparatorController: NSObject {
         cancelHoverExpandTask()
         cancelAutoRehideTask()
         removeClickOutsideMonitor()
+        itemSetupTask?.cancel()
+        itemSetupTask = nil
+        areItemsSettled = false
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+            self.screenObserver = nil
+        }
 
         hoverTrackingView?.removeFromSuperview()
         hoverTrackingView = nil
@@ -153,9 +181,57 @@ public final class MenuBarSeparatorController: NSObject {
 
     // MARK: - Status Item Lifecycle
 
-    private func ensurePrimaryStatusItems() {
-        // Creation order matters on first run: macOS inserts each new NSStatusItem to the LEFT
-        // of existing ones, so creating Toggle first places Hidden Divider naturally to its left.
+    private var collapsedSpacerLength: Double {
+        let limitsItemWidth: Bool
+        if #available(macOS 27, *) {
+            limitsItemWidth = true
+        } else {
+            limitsItemWidth = false
+        }
+        let screen = toggleItem?.button?.window?.screen ?? NSScreen.main
+        return MenuBarHiderStateMachine.collapsedSpacerLength(
+            screenWidth: screen.map { Double($0.frame.width) },
+            limitsItemWidth: limitsItemWidth
+        )
+    }
+
+    /// Adds the dividers one at a time. macOS inserts each new NSStatusItem to the LEFT of existing
+    /// ones, but items created back to back can come up in the wrong order.
+    private func startItemSetupIfNeeded() {
+        guard itemSetupTask == nil else { return }
+        itemSetupTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(Self.itemSettleMs))
+            guard !Task.isCancelled else { return }
+            self?.ensureHiddenDividerItem()
+            try? await Task.sleep(for: .milliseconds(Self.itemSettleMs))
+            guard !Task.isCancelled else { return }
+            if self?.currentConfiguration.useAlwaysHiddenSection == true {
+                self?.reconcileAlwaysHiddenDivider(enabled: true)
+                try? await Task.sleep(for: .milliseconds(Self.itemSettleMs))
+                guard !Task.isCancelled else { return }
+            }
+            guard let self else { return }
+            self.itemSetupTask = nil
+            self.areItemsSettled = true
+            self.onNeedsReapply?()
+        }
+    }
+
+    private func installScreenObserver() {
+        guard screenObserver == nil else { return }
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.areItemsSettled else { return }
+                self.onNeedsReapply?()
+            }
+        }
+    }
+
+    private func ensureToggleItem() {
         if toggleItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: Self.toggleItemLength)
             item.autosaveName = Self.toggleAutosaveName
@@ -167,7 +243,9 @@ public final class MenuBarSeparatorController: NSObject {
             }
             toggleItem = item
         }
+    }
 
+    private func ensureHiddenDividerItem() {
         if hiddenDividerItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: CGFloat(MenuBarHiderStateMachine.compactDividerLength))
             item.autosaveName = Self.hiddenDividerAutosaveName

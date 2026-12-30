@@ -321,4 +321,40 @@ final class MenuBarHiderTests: XCTestCase {
         XCTAssertEqual(sm.expandForSetup(useAlwaysHiddenSection: true), .expandedAll)
         XCTAssertNil(sm.scheduledAutoRehideDeadline)
     }
+
+    // MARK: - macOS 27 Item Width Limit
+
+    func testCollapsedSpacerStaysUnderHalfScreenWhenItemWidthIsLimited() {
+        XCTAssertEqual(MenuBarHiderStateMachine.collapsedSpacerLength(screenWidth: 1352, limitsItemWidth: true), 600)
+        for width in [1024.0, 1280, 1352, 1512, 1728, 2560, 3440] {
+            let length = MenuBarHiderStateMachine.collapsedSpacerLength(screenWidth: width, limitsItemWidth: true)
+            XCTAssertLessThan(length + 16, width / 2)
+            XCTAssertGreaterThan(length, 370)
+        }
+        for invalid in [nil, 0, -5, Double.nan] as [Double?] {
+            XCTAssertEqual(MenuBarHiderStateMachine.collapsedSpacerLength(screenWidth: invalid, limitsItemWidth: true), 564)
+        }
+        XCTAssertEqual(
+            MenuBarHiderStateMachine.collapsedSpacerLength(screenWidth: 1352, limitsItemWidth: false),
+            MenuBarHiderStateMachine.collapsedSpacerLength
+        )
+    }
+
+    func testCollapsedLengthAppliesToBothDividersButNeverWhenOutOfOrder() {
+        XCTAssertEqual(
+            MenuBarHiderStateMachine.safeDividerLengths(
+                for: .collapsed, useAlwaysHiddenSection: true, orderStatus: .valid, collapsedLength: 600
+            ),
+            MenuBarDividerLengths(hidden: 600, alwaysHidden: 600)
+        )
+        XCTAssertEqual(
+            MenuBarHiderStateMachine.safeDividerLengths(
+                for: .collapsed,
+                useAlwaysHiddenSection: false,
+                orderStatus: .hiddenDividerRightOfToggle,
+                collapsedLength: 600
+            ),
+            MenuBarDividerLengths(hidden: MenuBarHiderStateMachine.compactDividerLength, alwaysHidden: nil)
+        )
+    }
 }

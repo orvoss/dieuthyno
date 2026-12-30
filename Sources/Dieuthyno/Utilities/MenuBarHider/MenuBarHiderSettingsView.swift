@@ -180,11 +180,11 @@ public struct MenuBarHiderSettingsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 tipRow(
                     number: "1",
-                    text: "Hold ⌘ and drag third-party menu bar icons to the left of the divider to hide them."
+                    text: "Show the icons, then hold ⌘ and drag the divider line right next to the toggle icon. Everything to its left gets hidden."
                 )
                 tipRow(
                     number: "2",
-                    text: "Keep dieuthyno and any pinned utilities to the right of the toggle icon so they stay always visible."
+                    text: "Keep dieuthyno and any pinned utilities to the right of the divider so they stay always visible."
                 )
                 tipRow(
                     number: "3",

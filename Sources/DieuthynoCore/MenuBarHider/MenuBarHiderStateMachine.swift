@@ -44,6 +44,18 @@ public struct MenuBarHiderStateMachine: Equatable, Sendable {
     /// Transparent spacer width pushing icons to the left of the divider off-screen while collapsed.
     public static let collapsedSpacerLength: Double = 10_000.0
 
+    /// Spacer width to use while collapsed. macOS 27 drops any status item whose window is wider
+    /// than half the screen (measured on 27.4: 676pt of 1352pt, including 16pt of padding), which
+    /// leaves every icon visible. There the spacer stays just under that limit, which is still wide
+    /// enough to push the icons to its left out of the menu bar.
+    public static func collapsedSpacerLength(screenWidth: Double?, limitsItemWidth: Bool) -> Double {
+        guard limitsItemWidth else { return collapsedSpacerLength }
+        let width = screenWidth.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 1_280
+        let windowPadding = 16.0
+        let safetyMargin = 60.0
+        return max(compactDividerLength, (width / 2).rounded(.down) - windowPadding - safetyMargin)
+    }
+
     public private(set) var state: MenuBarRevealState
     public private(set) var scheduledAutoRehideDeadline: Date?
 
@@ -55,10 +67,13 @@ public struct MenuBarHiderStateMachine: Equatable, Sendable {
     // MARK: - Divider Lengths
 
     /// Computes the width for the primary hidden divider in the given reveal state.
-    public static func hiddenDividerLength(for state: MenuBarRevealState) -> Double {
+    public static func hiddenDividerLength(
+        for state: MenuBarRevealState,
+        collapsedLength: Double = collapsedSpacerLength
+    ) -> Double {
         switch state {
         case .collapsed:
-            return collapsedSpacerLength
+            return collapsedLength
         case .expandedHidden, .expandedAll:
             return compactDividerLength
         }
@@ -68,12 +83,13 @@ public struct MenuBarHiderStateMachine: Equatable, Sendable {
     /// Returns `nil` when `useAlwaysHiddenSection` is `false`.
     public static func alwaysHiddenDividerLength(
         for state: MenuBarRevealState,
-        useAlwaysHiddenSection: Bool
+        useAlwaysHiddenSection: Bool,
+        collapsedLength: Double = collapsedSpacerLength
     ) -> Double? {
         guard useAlwaysHiddenSection else { return nil }
         switch state {
         case .collapsed, .expandedHidden:
-            return collapsedSpacerLength
+            return collapsedLength
         case .expandedAll:
             return compactDividerLength
         }
@@ -129,12 +145,14 @@ public struct MenuBarHiderStateMachine: Equatable, Sendable {
     public static func safeDividerLengths(
         for state: MenuBarRevealState,
         useAlwaysHiddenSection: Bool,
-        orderStatus: MenuBarDividerOrderStatus
+        orderStatus: MenuBarDividerOrderStatus,
+        collapsedLength: Double = collapsedSpacerLength
     ) -> MenuBarDividerLengths {
-        let desiredHidden = hiddenDividerLength(for: state)
+        let desiredHidden = hiddenDividerLength(for: state, collapsedLength: collapsedLength)
         let desiredAlwaysHidden = alwaysHiddenDividerLength(
             for: state,
-            useAlwaysHiddenSection: useAlwaysHiddenSection
+            useAlwaysHiddenSection: useAlwaysHiddenSection,
+            collapsedLength: collapsedLength
         )
 
         switch orderStatus {
