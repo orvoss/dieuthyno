@@ -4,7 +4,6 @@
 //
 
 import Defaults
-import KeyboardShortcuts
 import SwiftUI
 
 struct MaccySettings: View {
@@ -91,7 +90,7 @@ struct MaccySettings: View {
             }
 
             Section {
-                KeyboardShortcuts.Recorder("Open Clipboard:", name: .clipboardHistoryPanel)
+                NotchShortcutRecorder("Open Clipboard:", name: .clipboardHistoryPanel)
             } header: {
                 Text("Keyboard Shortcut")
             }

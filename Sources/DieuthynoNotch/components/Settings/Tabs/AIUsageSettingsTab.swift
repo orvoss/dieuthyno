@@ -4,7 +4,6 @@
 //
 
 import Defaults
-import KeyboardShortcuts
 import SwiftUI
 
 struct AIUsageSettings: View {
@@ -199,7 +198,7 @@ struct AIUsageSettings: View {
             }
 
             Section {
-                KeyboardShortcuts.Recorder("Open AI Usage:", name: .openAIUsage)
+                NotchShortcutRecorder("Open AI Usage:", name: .openAIUsage)
             } header: {
                 Text("Keyboard Shortcut")
             }

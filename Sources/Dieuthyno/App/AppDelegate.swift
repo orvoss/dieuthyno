@@ -1,6 +1,7 @@
 import AppKit
 import DieuthynoCore
 import DieuthynoNotch
+import SwiftUI
 
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -145,6 +146,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         ProtectionIndicatorHider.shared.stopWatchersForTermination()
         NotchController.shared.shutdown()
         statusBarController?.cleanup()
+    }
+
+    /// Opening dieuthyno while it's already running shows Settings. There is no Dock icon, so
+    /// otherwise nothing would happen, with no way in when the menu bar icon is hidden.
+    /// `hasVisibleWindows` is ignored because the notch and overlay panels can count as visible.
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        settingsWindowController?.show()
+        return false
     }
 
     public func application(_ application: NSApplication, open urls: [URL]) {
@@ -306,6 +315,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         host.openReleasePage = { [weak self] in
             self?.updateManager.openReleasePage()
+        }
+        host.makeShortcutRecorder = { shortcut, bindingID in
+            AnyView(HotkeyRecorderControl(shortcut: shortcut, excludingBindingID: bindingID))
         }
     }
 

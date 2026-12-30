@@ -3,14 +3,13 @@
 //  boringNotch
 //
 
-import KeyboardShortcuts
 import SwiftUI
 
 struct Shortcuts: View {
     var body: some View {
         Form {
             Section {
-                KeyboardShortcuts.Recorder("Toggle Sneak Peek:", name: .toggleSneakPeek)
+                NotchShortcutRecorder("Toggle Sneak Peek:", name: .toggleSneakPeek)
             } header: {
                 Text("Media")
             } footer: {
@@ -22,12 +21,12 @@ struct Shortcuts: View {
                 .font(.caption)
             }
             Section {
-                KeyboardShortcuts.Recorder("Toggle Notch Open:", name: .toggleNotchOpen)
-                KeyboardShortcuts.Recorder("Open Calendar:", name: .openCalendar)
-                KeyboardShortcuts.Recorder("Open Clipboard:", name: .clipboardHistoryPanel)
-                KeyboardShortcuts.Recorder("Open AI Usage:", name: .openAIUsage)
-                KeyboardShortcuts.Recorder("Open omnia in Notch:", name: .openOmniaNotch)
-                KeyboardShortcuts.Recorder("Open Proton Pass:", name: .openProtonPass)
+                NotchShortcutRecorder("Toggle Notch Open:", name: .toggleNotchOpen)
+                NotchShortcutRecorder("Open Calendar:", name: .openCalendar)
+                NotchShortcutRecorder("Open Clipboard:", name: .clipboardHistoryPanel)
+                NotchShortcutRecorder("Open AI Usage:", name: .openAIUsage)
+                NotchShortcutRecorder("Open omnia in Notch:", name: .openOmniaNotch)
+                NotchShortcutRecorder("Open Proton Pass:", name: .openProtonPass)
             } header: {
                 Text("Notch")
             }

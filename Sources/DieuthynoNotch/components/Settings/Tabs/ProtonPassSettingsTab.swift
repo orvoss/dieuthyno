@@ -4,7 +4,6 @@
 //
 
 import Defaults
-import KeyboardShortcuts
 import SwiftUI
 
 struct ProtonPassSettings: View {
@@ -235,7 +234,7 @@ struct ProtonPassSettings: View {
             }
 
             Section {
-                KeyboardShortcuts.Recorder("Open Proton Pass:", name: .openProtonPass)
+                NotchShortcutRecorder("Open Proton Pass:", name: .openProtonPass)
             } header: {
                 Text("Keyboard Shortcut")
             }

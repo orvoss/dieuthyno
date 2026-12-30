@@ -83,9 +83,9 @@ public final class NotchController: NSObject, ObservableObject {
     private var shortcutSuspensionObserver: NSObjectProtocol?
     private var shortcutChangeObserver: NSObjectProtocol?
 
-    private static let registryPrefix = "notch."
+    static let registryPrefix = "notch."
     /// Posted by the KeyboardShortcuts package whenever any named shortcut is changed or reset.
-    private static let shortcutChangeNotification = Notification.Name("KeyboardShortcuts_shortcutByNameDidChange")
+    static let shortcutChangeNotification = Notification.Name("KeyboardShortcuts_shortcutByNameDidChange")
 
     /// Every global shortcut handler registered by `registerKeyboardShortcutsIfNeeded()`,
     /// with the label shown in `ShortcutRegistry` conflict warnings.
@@ -480,19 +480,9 @@ public final class NotchController: NSObject, ObservableObject {
                 id: Self.registryPrefix + entry.name.rawValue,
                 ownerName: "Notch",
                 actionName: entry.actionName,
-                shortcut: Self.globalHotkey(from: shortcut)
+                shortcut: GlobalHotkey(notchShortcut: shortcut)
             )
         }
-    }
-
-    private static func globalHotkey(from shortcut: KeyboardShortcuts.Shortcut) -> GlobalHotkey {
-        var modifiers: GlobalHotkey.Modifiers = []
-        let flags = shortcut.modifiers
-        if flags.contains(.command) { modifiers.insert(.command) }
-        if flags.contains(.option) { modifiers.insert(.option) }
-        if flags.contains(.control) { modifiers.insert(.control) }
-        if flags.contains(.shift) { modifiers.insert(.shift) }
-        return GlobalHotkey(keyCode: UInt32(max(0, shortcut.carbonKeyCode)), modifiers: modifiers)
     }
 
     /// Notch global hotkeys are active only while the notch runs and no shortcut is being recorded.

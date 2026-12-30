@@ -1,5 +1,6 @@
 import AppKit
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 /// Every settings page from boring.notch exposed cleanly for dieuthyno's unified Settings sidebar.
@@ -222,6 +223,8 @@ public final class NotchHostActions: ObservableObject {
     public var downloadAndInstallUpdate: (() -> Void)?
     public var cancelUpdate: (() -> Void)?
     public var openReleasePage: (() -> Void)?
+    /// Builds the host's shortcut recorder control for a binding and its `ShortcutRegistry` ID.
+    public var makeShortcutRecorder: ((Binding<GlobalHotkey?>, String) -> AnyView)?
 
     private init() {}
 }

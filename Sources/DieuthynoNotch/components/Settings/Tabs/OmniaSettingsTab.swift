@@ -4,7 +4,6 @@
 //
 
 import Defaults
-import KeyboardShortcuts
 import SwiftUI
 
 struct OmniaSettings: View {
@@ -235,7 +234,7 @@ struct OmniaSettings: View {
             }
 
             Section {
-                KeyboardShortcuts.Recorder("Open omnia in Notch:", name: .openOmniaNotch)
+                NotchShortcutRecorder("Open omnia in Notch:", name: .openOmniaNotch)
             } header: {
                 Text("Keyboard Shortcut")
             }
