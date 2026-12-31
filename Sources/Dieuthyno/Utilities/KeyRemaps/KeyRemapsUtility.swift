@@ -754,3 +754,21 @@ private final class HIDKeyboardHotplugMonitor {
         }
     }
 }
+
+// MARK: - Shortcuts
+
+public extension KeyRemapsUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Toggle Key Remaps",
+                shortcut: Binding(
+                    get: { self.configuration.toggleShortcut },
+                    set: { self.configuration.toggleShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

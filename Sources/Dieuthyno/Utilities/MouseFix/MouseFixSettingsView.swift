@@ -90,7 +90,7 @@ public struct MouseFixSettingsView: View {
     // MARK: - Scrolling
 
     private var scrollingSection: some View {
-        Section("Scrolling") {
+        SettingsGroup("Scrolling") {
             Toggle(isOn: $utility.configuration.reverseScrollDirection) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Reverse Vertical Scroll Direction")
@@ -299,7 +299,7 @@ public struct MouseFixSettingsView: View {
                 )
             }
         } header: {
-            Text("Buttons & Click-and-Drag Gestures")
+            SettingsSectionTitle("Buttons & Click-and-Drag Gestures")
         } footer: {
             Text("Leaving a button's Click trigger unbound preserves its native macOS behavior (for example, Middle Click still opens links in new tabs while Middle + Drag switches Spaces).")
                 .font(.caption)
@@ -311,7 +311,7 @@ public struct MouseFixSettingsView: View {
     // MARK: - Pointer Speed & Acceleration
 
     private var pointerSection: some View {
-        Section("Pointer Speed & Acceleration") {
+        SettingsGroup("Pointer Speed & Acceleration") {
             Picker("Pointer Curve", selection: $utility.configuration.pointerMode) {
                 ForEach(PointerAccelerationMode.allCases) { mode in
                     Text(mode.title).tag(mode)
@@ -364,7 +364,7 @@ public struct MouseFixSettingsView: View {
     // MARK: - Global Shortcut
 
     private var shortcutSection: some View {
-        Section("Shortcut") {
+        SettingsGroup("Shortcut") {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -379,7 +379,8 @@ public struct MouseFixSettingsView: View {
                             get: { utility.configuration.toggleShortcut },
                             set: { utility.setToggleShortcut($0) }
                         ),
-                        mode: .globalShortcut
+                        mode: .globalShortcut,
+                        excludingBindingID: utility.settingsShortcuts.first?.id
                     )
                 }
 
@@ -410,7 +411,7 @@ public struct MouseFixSettingsView: View {
     // MARK: - Diagnostics & Interactive Test Pad
 
     private var diagnosticsSection: some View {
-        Section("Diagnostics") {
+        SettingsGroup("Diagnostics") {
             HStack {
                 Text("Event Tap")
                 Spacer()

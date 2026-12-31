@@ -445,3 +445,21 @@ public final class AudioControlUtility: DieuthynoUtility {
         configStore.save(configuration)
     }
 }
+
+// MARK: - Shortcuts
+
+public extension AudioControlUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Toggle Microphone Mute",
+                shortcut: Binding(
+                    get: { self.configuration.micMuteShortcut },
+                    set: { self.configuration.micMuteShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

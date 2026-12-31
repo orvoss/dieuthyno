@@ -37,7 +37,7 @@ public struct QuickNoteSettingsView: View {
     }
 
     private var shortcutSection: some View {
-        Section("Global Shortcut") {
+        SettingsGroup("Global Shortcut") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Open Quick Note")
@@ -52,7 +52,8 @@ public struct QuickNoteSettingsView: View {
                     shortcut: Binding(
                         get: { utility.configuration.toggleShortcut },
                         set: { utility.setToggleShortcut($0) }
-                    )
+                    ),
+                    excludingBindingID: utility.settingsShortcuts.first?.id
                 )
             }
 
@@ -66,7 +67,7 @@ public struct QuickNoteSettingsView: View {
     }
 
     private var behaviorSection: some View {
-        Section("Behavior") {
+        SettingsGroup("Behavior") {
             Toggle("Dismiss on Focus Loss", isOn: $utility.configuration.dismissOnBlur)
             Text("The note saves and disappears as soon as you click another app or window.")
                 .font(.caption)
@@ -86,7 +87,7 @@ public struct QuickNoteSettingsView: View {
     }
 
     private var appearanceSection: some View {
-        Section("Appearance") {
+        SettingsGroup("Appearance") {
             LabeledSliderRow(
                 "Font Size",
                 valueText: "\(Int(utility.configuration.fontSize.rounded())) pt",
@@ -124,7 +125,7 @@ public struct QuickNoteSettingsView: View {
     }
 
     private var storageSection: some View {
-        Section("Storage") {
+        SettingsGroup("Storage") {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Note File")
                 Text(utility.noteFileDisplayPath)

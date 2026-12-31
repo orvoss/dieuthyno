@@ -52,7 +52,7 @@ public struct USBCableSettingsView: View {
     }
 
     private var displaySection: some View {
-        Section("Popover & Refresh") {
+        SettingsGroup("Popover & Refresh") {
             Picker("Live Refresh Interval", selection: $utility.configuration.refreshIntervalSeconds) {
                 ForEach(USBCableConfiguration.supportedRefreshIntervals, id: \.self) { interval in
                     Text("Every \(Int(interval)) second\(interval == 1 ? "" : "s")").tag(interval)
@@ -75,7 +75,7 @@ public struct USBCableSettingsView: View {
     }
 
     private var diagnosticsSection: some View {
-        Section("Diagnostics & Fault Alerts") {
+        SettingsGroup("Diagnostics & Fault Alerts") {
             Toggle("Alert on Mid-Session Port Faults", isOn: $utility.configuration.notifyOnFaults)
             Text("Flags overcurrent events or liquid detection warnings while a cable is plugged in.")
                 .font(.caption)
@@ -106,7 +106,7 @@ public struct USBCableSettingsView: View {
     }
 
     private var hardwareSection: some View {
-        Section("Hardware Status") {
+        SettingsGroup("Hardware Status") {
             LabeledContent("Architecture") {
                 Text(utility.latestSnapshot.map { $0.isAppleSilicon ? "Apple Silicon" : "Intel (Limited)" } ?? "Not sampled yet")
                     .foregroundStyle(.secondary)

@@ -35,7 +35,7 @@ public struct FileShelfSettingsView: View {
     }
 
     private var shortcutSection: some View {
-        Section("Global Shortcut") {
+        SettingsGroup("Global Shortcut") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Toggle File Shelf")
@@ -50,7 +50,8 @@ public struct FileShelfSettingsView: View {
                     shortcut: Binding(
                         get: { utility.configuration.toggleShortcut },
                         set: { utility.setToggleShortcut($0) }
-                    )
+                    ),
+                    excludingBindingID: utility.settingsShortcuts.first?.id
                 )
             }
 
@@ -64,7 +65,7 @@ public struct FileShelfSettingsView: View {
     }
 
     private var triggersSection: some View {
-        Section("Auto-Reveal During Drag") {
+        SettingsGroup("Auto-Reveal During Drag") {
             Toggle("Shake Pointer to Reveal", isOn: $utility.configuration.revealOnShakeDuringDrag)
             Text("Quickly wiggle the pointer back and forth while dragging to pop open a floating shelf right beside your cursor.")
                 .font(.caption)
@@ -98,7 +99,7 @@ public struct FileShelfSettingsView: View {
     }
 
     private var quickSendSection: some View {
-        Section("Quick Send") {
+        SettingsGroup("Quick Send") {
             Toggle("Show Quick Send Button", isOn: $utility.configuration.showQuickSendDock)
             Text("Shows a lightning button below the floating shelf. Drag files over it or click to expand circular quick-send targets.")
                 .font(.caption)
@@ -201,7 +202,7 @@ public struct FileShelfSettingsView: View {
     }
 
     private var placementSection: some View {
-        Section("Placement & Appearance") {
+        SettingsGroup("Placement & Appearance") {
             Picker("Shelf Position", selection: $utility.configuration.preferredEdge) {
                 ForEach(ShelfEdge.allCases) { edge in
                     Text(edge.displayName).tag(edge)
@@ -229,7 +230,7 @@ public struct FileShelfSettingsView: View {
     }
 
     private var lifecycleSection: some View {
-        Section("Staging & Lifecycle") {
+        SettingsGroup("Staging & Lifecycle") {
             Toggle("Group Multi-File Drops into Stack", isOn: $utility.configuration.groupMultiFileDrops)
             Text("When dropping two or more items at once, keep them grouped together so you can drag them out as a batch.")
                 .font(.caption)

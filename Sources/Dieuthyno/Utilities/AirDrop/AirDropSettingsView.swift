@@ -45,7 +45,7 @@ public struct AirDropSettingsView: View {
     }
 
     private var privacySection: some View {
-        Section("Privacy & Auto-Revert") {
+        SettingsGroup("Privacy & Auto-Revert") {
             Toggle(
                 "Automatically Revert From Everyone",
                 isOn: $utility.configuration.autoRevertEveryoneEnabled
@@ -81,7 +81,7 @@ public struct AirDropSettingsView: View {
     }
 
     private var shortcutsSection: some View {
-        Section("Global Shortcuts") {
+        SettingsGroup("Global Shortcuts") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Cycle Discoverability Mode")
@@ -96,7 +96,8 @@ public struct AirDropSettingsView: View {
                     shortcut: Binding(
                         get: { utility.configuration.cycleModeShortcut },
                         set: { utility.setCycleModeShortcut($0) }
-                    )
+                    ),
+                    excludingBindingID: utility.settingsShortcuts.first?.id
                 )
             }
 
@@ -114,7 +115,8 @@ public struct AirDropSettingsView: View {
                     shortcut: Binding(
                         get: { utility.configuration.sendFilesShortcut },
                         set: { utility.setSendFilesShortcut($0) }
-                    )
+                    ),
+                    excludingBindingID: utility.settingsShortcuts.last?.id
                 )
             }
 
@@ -128,7 +130,7 @@ public struct AirDropSettingsView: View {
     }
 
     private var systemSection: some View {
-        Section("System") {
+        SettingsGroup("System") {
             LabeledContent("Current Mode") {
                 Text(utility.snapshot.mode.displayName)
                     .foregroundStyle(.secondary)

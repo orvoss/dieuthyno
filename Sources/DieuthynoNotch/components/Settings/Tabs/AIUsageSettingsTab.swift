@@ -4,6 +4,7 @@
 //
 
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct AIUsageSettings: View {
@@ -102,7 +103,7 @@ struct AIUsageSettings: View {
                     }
                 }
             } header: {
-                Text("CLIProxy (Antigravity & Claude)")
+                SettingsSectionTitle("CLIProxy (Antigravity & Claude)")
             } footer: {
                 Text("Fetches live 5h & weekly quotas via CLIProxy's management API over HTTPS. The management key is stored in a 0600 backup-excluded file in Application Support, never in UserDefaults.")
             }
@@ -164,7 +165,7 @@ struct AIUsageSettings: View {
                 }
                 .disabled(!enableAIUsage)
             } header: {
-                Text("Display")
+                SettingsSectionTitle("Display")
             }
 
             Section {
@@ -192,15 +193,15 @@ struct AIUsageSettings: View {
                     .textFieldStyle(.roundedBorder)
                     .disabled(!enableAIUsage || !enableLocalCodexBar)
             } header: {
-                Text("CodexBar (Optional)")
+                SettingsSectionTitle("CodexBar (Optional)")
             } footer: {
                 Text("Optionally supplements CLIProxy with local CodexBar providers (codexbar usage --format json).")
             }
 
             Section {
-                NotchShortcutRecorder("Open AI Usage:", name: .openAIUsage)
+                NotchShortcutRecorder("Open AI Usage", name: .openAIUsage)
             } header: {
-                Text("Keyboard Shortcut")
+                SettingsSectionTitle("Keyboard Shortcut")
             }
         }
         .navigationTitle("AI Usage")

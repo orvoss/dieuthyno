@@ -6,17 +6,55 @@ import SwiftUI
 public enum SettingsSection: Hashable {
     case general
     case utilitiesOverview
+    case shortcuts
     case notch(NotchSettingsTab)
     case utility(String)
+
+    init?(_ page: SettingsSearchPage) {
+        switch page {
+        case .general:
+            self = .general
+        case .utilitiesOverview:
+            self = .utilitiesOverview
+        case .utility(let id):
+            self = .utility(id)
+        case .notch(let tabID):
+            guard let tab = NotchSettingsTab(rawValue: tabID) else { return nil }
+            self = .notch(tab)
+        }
+    }
+}
+
+/// A search result the detail pane should scroll to. The unique ID lets the same result be picked twice.
+struct SettingsRevealRequest: Equatable {
+    let id = UUID()
+    let page: SettingsSection
+    let sectionTitle: String
 }
 
 @MainActor
 @Observable
 public final class SettingsNavigationState {
     public var selection: SettingsSection? = .general
+    var searchText: String = ""
+    var revealRequest: SettingsRevealRequest?
 
     public init(selection: SettingsSection? = .general) {
         self.selection = selection
+    }
+
+    /// Opens a page from outside the sidebar. Clears the search, which could be hiding that page.
+    func show(_ section: SettingsSection) {
+        searchText = ""
+        revealRequest = nil
+        selection = section
+    }
+
+    /// Opens the page a search result lives on and points the detail pane at its section.
+    func reveal(_ entry: SettingsSearchEntry) {
+        guard let page = SettingsSection(entry.page) else { return }
+        selection = page
+        revealRequest = entry.section.map { SettingsRevealRequest(page: page, sectionTitle: $0) }
     }
 }
 
@@ -29,7 +67,8 @@ public struct SettingsView: View {
     @Bindable var boringNotchBridge: BoringNotchBridge
     let onQuit: () -> Void
 
-    @State private var searchText: String = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var highlightedSection: String?
     /// Last Notch tab shown, so the single "Notch" sidebar entry reopens where the user left off.
     @State private var selectedNotchTab: NotchSettingsTab = .general
 
@@ -52,7 +91,7 @@ public struct SettingsView: View {
     }
 
     private var trimmedSearch: String {
-        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        navigation.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var isSearching: Bool { !trimmedSearch.isEmpty }
@@ -74,19 +113,35 @@ public struct SettingsView: View {
                         }
                     }
                 }
+
+                settingResultsSection
             }
             .listStyle(.sidebar)
-            .searchable(text: $searchText, placement: .sidebar, prompt: "Search")
+            .overlay {
+                if isSearching && !hasSearchResults {
+                    ContentUnavailableView.search(text: trimmedSearch)
+                }
+            }
+            .searchable(text: $navigation.searchText, placement: .sidebar, prompt: "Search")
             .navigationSplitViewColumnWidth(min: 175, ideal: 200, max: 240)
         } detail: {
-            detailContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrollViewReader { proxy in
+                detailContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .environment(\.highlightedSettingsSection, highlightedSection)
+                    .task(id: navigation.revealRequest?.id) {
+                        await revealRequestedSection(using: proxy)
+                    }
+            }
         }
         .environment(preferences)
         .frame(minWidth: 620, minHeight: 440)
         .onChange(of: navigation.selection) { _, newValue in
             if case .notch(let tab) = newValue {
                 selectedNotchTab = tab
+            }
+            if let request = navigation.revealRequest, request.page != newValue {
+                navigation.revealRequest = nil
             }
         }
         .onAppear {
@@ -96,17 +151,96 @@ public struct SettingsView: View {
         }
     }
 
+    /// Scrolls to the section a search result points at and highlights it for a moment.
+    private func revealRequestedSection(using proxy: ScrollViewProxy) async {
+        highlightedSection = nil
+        guard let request = navigation.revealRequest else { return }
+        // The page may have only just been created, so let it lay out before scrolling.
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+            proxy.scrollTo(SettingsSectionAnchor(request.sectionTitle), anchor: .top)
+            highlightedSection = request.sectionTitle
+        }
+        try? await Task.sleep(for: .seconds(2.5))
+        guard !Task.isCancelled else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.4)) {
+            highlightedSection = nil
+        }
+    }
+
     // MARK: - Sidebar
+
+    private var settingResults: [SettingsSearchEntry] {
+        let matches = SettingsSearchIndex.search(trimmedSearch) { page in
+            pageName(for: page)
+        }
+        return matches.filter { entry in
+            guard case .utility(let id) = entry.page else { return true }
+            return registry.utility(withID: id) != nil
+        }
+    }
+
+    private var hasSearchResults: Bool {
+        showsGeneral || showsUtilities || showsShortcuts || showsNotch
+            || !matchingNotchTabs.isEmpty
+            || UtilityCategory.allCases.contains { !utilities(in: $0).isEmpty }
+            || !settingResults.isEmpty
+    }
+
+    private func pageName(for page: SettingsSearchPage) -> String {
+        switch page {
+        case .general:
+            return "General"
+        case .utilitiesOverview:
+            return "Utilities"
+        case .utility(let id):
+            return registry.utility(withID: id)?.descriptor.name ?? ""
+        case .notch(let tabID):
+            return "Notch › \(NotchSettingsTab(rawValue: tabID)?.title ?? "")"
+        }
+    }
+
+    @ViewBuilder
+    private var settingResultsSection: some View {
+        let results = settingResults
+        if !results.isEmpty {
+            Section("Settings") {
+                ForEach(results) { entry in
+                    Button {
+                        navigation.reveal(entry)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(entry.title)
+                                .lineLimit(2)
+                            Text(pageName(for: entry.page))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var showsGeneral: Bool { matches("General") }
+    private var showsUtilities: Bool { matches("Utilities", "Overview", "Manage") }
+    private var showsShortcuts: Bool { matches("Shortcuts", "Hotkeys", "Keybinds", "Keyboard") }
+    private var showsNotch: Bool { matches("Notch") || notchUtilityMatches }
 
     @ViewBuilder
     private var dieuthynoSection: some View {
-        let showGeneral = matches("General")
-        let showUtilities = matches("Utilities", "Overview", "Manage")
-        let showNotch = matches("Notch") || notchUtilityMatches
+        let showGeneral = showsGeneral
+        let showUtilities = showsUtilities
+        let showShortcuts = showsShortcuts
+        let showNotch = showsNotch
         // Avoid duplicate tags: the main Notch row already represents `selectedNotchTab`.
         let notchTabs = matchingNotchTabs.filter { !(showNotch && $0 == selectedNotchTab) }
 
-        if showGeneral || showUtilities || showNotch || !notchTabs.isEmpty {
+        if showGeneral || showUtilities || showShortcuts || showNotch || !notchTabs.isEmpty {
             Section("dieuthyno") {
                 if showGeneral {
                     Label("General", systemImage: "gearshape")
@@ -116,6 +250,11 @@ public struct SettingsView: View {
                 if showUtilities {
                     Label("Utilities", systemImage: "square.grid.2x2")
                         .tag(SettingsSection.utilitiesOverview)
+                }
+
+                if showShortcuts {
+                    Label("Shortcuts", systemImage: "keyboard")
+                        .tag(SettingsSection.shortcuts)
                 }
 
                 if showNotch {
@@ -160,7 +299,7 @@ public struct SettingsView: View {
     /// Individual Notch tabs surfaced directly in search results (never shown when the search box is empty).
     private var matchingNotchTabs: [NotchSettingsTab] {
         guard isSearching else { return [] }
-        return NotchSettingsTab.allCases.filter {
+        return NotchSettingsTab.primaryTabs.filter {
             $0.title.localizedCaseInsensitiveContains(trimmedSearch)
         }
     }
@@ -217,6 +356,11 @@ public struct SettingsView: View {
                     openUtility(utilityID)
                 }
             )
+
+        case .shortcuts:
+            ShortcutsSettingsView(registry: registry) { utilityID in
+                openUtility(utilityID)
+            }
 
         case .notch(let tab):
             NotchSettingsContainerView(

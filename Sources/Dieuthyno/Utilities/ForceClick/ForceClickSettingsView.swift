@@ -64,7 +64,7 @@ public struct ForceClickSettingsView: View {
     }
 
     private var behaviorSection: some View {
-        Section("Behavior") {
+        SettingsGroup("Behavior") {
             Picker("Trigger Timing", selection: $utility.configuration.triggerTiming) {
                 ForEach(ForceClickTriggerTiming.allCases) { timing in
                     Text(timing.title).tag(timing)
@@ -126,7 +126,7 @@ public struct ForceClickSettingsView: View {
     }
 
     private var shortcutSection: some View {
-        Section("Shortcut") {
+        SettingsGroup("Shortcut") {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -140,7 +140,8 @@ public struct ForceClickSettingsView: View {
                         shortcut: Binding(
                             get: { utility.configuration.toggleShortcut },
                             set: { utility.setToggleShortcut($0) }
-                        )
+                        ),
+                        excludingBindingID: utility.settingsShortcuts.first?.id
                     )
                 }
 
@@ -166,7 +167,7 @@ public struct ForceClickSettingsView: View {
     }
 
     private var diagnosticsSection: some View {
-        Section("Diagnostics") {
+        SettingsGroup("Diagnostics") {
             HStack {
                 Text("Event Tap")
                 Spacer()

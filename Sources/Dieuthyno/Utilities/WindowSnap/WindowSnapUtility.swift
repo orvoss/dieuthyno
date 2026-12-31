@@ -395,3 +395,21 @@ public final class WindowSnapUtility: DieuthynoUtility {
         configStore.save(configuration)
     }
 }
+
+// MARK: - Shortcuts
+
+public extension WindowSnapUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        WindowSnapCategory.allCases.flatMap { WindowSnapAction.actions(in: $0) }.map { action in
+            UtilityShortcut(
+                id: WindowSnapHotkeyRouter.bindingID(for: action),
+                title: action.displayName,
+                shortcut: Binding(
+                    get: { self.configuration.shortcuts[action] },
+                    set: { self.setShortcut($0, for: action) }
+                ),
+                registrationFailed: failedShortcutActions.contains(action)
+            )
+        }
+    }
+}

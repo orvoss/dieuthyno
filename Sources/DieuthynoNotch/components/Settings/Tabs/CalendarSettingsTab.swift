@@ -4,6 +4,7 @@
 //
 
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct CalendarSettings: View {
@@ -31,11 +32,11 @@ struct CalendarSettings: View {
                 Text("Always Show Full Event Titles")
             }
             Section {
-                NotchShortcutRecorder("Open Calendar:", name: .openCalendar)
+                NotchShortcutRecorder("Open Calendar", name: .openCalendar)
             } header: {
-                Text("Keyboard Shortcut")
+                SettingsSectionTitle("Keyboard Shortcut")
             }
-            Section(header: Text("Calendars")) {
+            SettingsGroup("Calendars") {
                 if calendarManager.calendarAuthorizationStatus != .fullAccess {
                     Text("Calendar access is denied. Please enable it in System Settings.")
                         .foregroundColor(.red)
@@ -71,7 +72,7 @@ struct CalendarSettings: View {
                     }
                 }
             }
-            Section(header: Text("Reminders")) {
+            SettingsGroup("Reminders") {
                 if calendarManager.reminderAuthorizationStatus != .fullAccess {
                     Text("Reminder access is denied. Please enable it in System Settings.")
                         .foregroundColor(.red)

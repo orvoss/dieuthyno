@@ -5,6 +5,7 @@
 
 import AVFoundation
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct Appearance: View {
@@ -71,7 +72,7 @@ struct Appearance: View {
                 }
 
             } header: {
-                Text("General")
+                SettingsSectionTitle("General")
             }
 
             Section {
@@ -89,7 +90,7 @@ struct Appearance: View {
                     }
                 }
             } header: {
-                Text("Media")
+                SettingsSectionTitle("Media")
             }
 
             Section {
@@ -123,7 +124,7 @@ struct Appearance: View {
                 }
             } header: {
                 HStack {
-                    Text("Custom Music Live Activity Animation")
+                    SettingsSectionTitle("Custom Music Live Activity Animation")
                     customBadge(text: "Coming soon")
                 }
             }
@@ -260,7 +261,7 @@ struct Appearance: View {
                 }
             } header: {
                 HStack(spacing: 0) {
-                    Text("Custom Visualizers (Lottie)")
+                    SettingsSectionTitle("Custom Visualizers (Lottie)")
                     if !Defaults[.customVisualizers].isEmpty {
                         Text(" – \(Defaults[.customVisualizers].count)")
                             .foregroundStyle(.secondary)
@@ -299,7 +300,7 @@ struct Appearance: View {
                 }
             } header: {
                 HStack {
-                    Text("Additional Features")
+                    SettingsSectionTitle("Additional Features")
                 }
             }
         }

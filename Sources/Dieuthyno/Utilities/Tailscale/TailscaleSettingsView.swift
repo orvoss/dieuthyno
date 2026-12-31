@@ -48,7 +48,7 @@ public struct TailscaleSettingsView: View {
     }
 
     private var behaviorSection: some View {
-        Section("Behavior") {
+        SettingsGroup("Behavior") {
             Toggle("Allow Local Network Access on Exit Node", isOn: $utility.configuration.allowExitNodeLANAccess)
             Text("Passes --exit-node-allow-lan-access=true when routing traffic through an exit node so printers and local devices remain reachable.")
                 .font(.caption)
@@ -74,7 +74,7 @@ public struct TailscaleSettingsView: View {
     }
 
     private var shortcutSection: some View {
-        Section("Global Shortcut") {
+        SettingsGroup("Global Shortcut") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Toggle Tailscale Connection")
@@ -89,7 +89,8 @@ public struct TailscaleSettingsView: View {
                     shortcut: Binding(
                         get: { utility.configuration.toggleShortcut },
                         set: { utility.setToggleShortcut($0) }
-                    )
+                    ),
+                    excludingBindingID: utility.settingsShortcuts.first?.id
                 )
             }
 
@@ -103,7 +104,7 @@ public struct TailscaleSettingsView: View {
     }
 
     private var installationSection: some View {
-        Section("Installation & CLI") {
+        SettingsGroup("Installation & CLI") {
             LabeledContent("CLI Path") {
                 Text(utility.snapshot.cliPath ?? "Not detected")
                     .font(.system(.caption, design: .monospaced))

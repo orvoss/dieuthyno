@@ -4,6 +4,7 @@
 //
 
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct HUD: View {
@@ -73,7 +74,7 @@ struct HUD: View {
                     Text("Tint Progress Bar with Accent Color")
                 }
             } header: {
-                Text("General")
+                SettingsSectionTitle("General")
             }
             .disabled(!hudReplacement)
 
@@ -87,7 +88,7 @@ struct HUD: View {
                 .disabled(!showOpenNotchHUD)
             } header: {
                 HStack {
-                    Text("Open Notch")
+                    SettingsSectionTitle("Open Notch")
                     customBadge(text: "Beta")
                 }
             }
@@ -113,7 +114,7 @@ struct HUD: View {
                     Text("Show Percentage")
                 }
             } header: {
-                Text("Closed Notch")
+                SettingsSectionTitle("Closed Notch")
             }
             .disabled(!Defaults[.hudReplacement])
         }

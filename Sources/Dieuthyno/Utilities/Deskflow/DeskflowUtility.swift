@@ -807,3 +807,21 @@ public final class DeskflowUtility: DieuthynoUtility {
         )
     }
 }
+
+// MARK: - Shortcuts
+
+public extension DeskflowUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Toggle Sharing",
+                shortcut: Binding(
+                    get: { self.configuration.toggleShortcut },
+                    set: { self.configuration.toggleShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

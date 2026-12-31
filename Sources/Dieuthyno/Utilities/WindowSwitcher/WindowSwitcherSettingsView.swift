@@ -59,7 +59,7 @@ public struct WindowSwitcherSettingsView: View {
     // MARK: - Shortcut
 
     private var shortcutSection: some View {
-        Section("Activation Shortcut") {
+        SettingsGroup("Activation Shortcut") {
             HStack {
                 Text("Cycle Windows")
                 Spacer()
@@ -70,7 +70,8 @@ public struct WindowSwitcherSettingsView: View {
                     ),
                     mode: .globalShortcut,
                     placeholder: "Record Shortcut",
-                    allowClear: false
+                    allowClear: false,
+                    excludingBindingID: utility.settingsShortcuts.first?.id
                 )
             }
 
@@ -100,7 +101,7 @@ public struct WindowSwitcherSettingsView: View {
     // MARK: - Filtering
 
     private var filteringSection: some View {
-        Section("Window Filtering") {
+        SettingsGroup("Window Filtering") {
             Picker("Scope", selection: $utility.configuration.filterScope) {
                 ForEach(WindowFilterScope.allCases) { scope in
                     Text(scope.displayName).tag(scope)
@@ -120,7 +121,7 @@ public struct WindowSwitcherSettingsView: View {
     // MARK: - Previews & Screen Recording
 
     private var previewsSection: some View {
-        Section("Window Previews") {
+        SettingsGroup("Window Previews") {
             HStack {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {

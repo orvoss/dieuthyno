@@ -20,6 +20,11 @@ public final class WindowSnapHotkeyRouter {
     private var isSuspended: Bool = false
     private nonisolated(unsafe) var suspensionObserver: NSObjectProtocol?
 
+    /// `ShortcutRegistry` binding ID for an action's shortcut.
+    public nonisolated static func bindingID(for action: WindowSnapAction) -> String {
+        registryPrefix + action.rawValue
+    }
+
     public init() {
         installEventHandler()
         isSuspended = GlobalHotkeyManager.isRecordingSuspended
@@ -73,7 +78,7 @@ public final class WindowSnapHotkeyRouter {
         for action in WindowSnapAction.allCases {
             guard let hotkey = activeShortcuts[action], hotkey.isValidGlobalShortcut else { continue }
             registry.setBinding(
-                id: Self.registryPrefix + action.rawValue,
+                id: Self.bindingID(for: action),
                 ownerName: "Window Snap",
                 actionName: action.displayName,
                 shortcut: hotkey

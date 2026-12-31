@@ -4,6 +4,7 @@
 //
 
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct Charge: View {
@@ -17,7 +18,7 @@ struct Charge: View {
                     Text("Show Power Status Notifications")
                 }
             } header: {
-                Text("General")
+                SettingsSectionTitle("General")
             }
             Section {
                 Defaults.Toggle(key: .showBatteryPercentage) {
@@ -27,14 +28,14 @@ struct Charge: View {
                     Text("Show Power Status Icons")
                 }
             } header: {
-                Text("Battery Information")
+                SettingsSectionTitle("Battery Information")
             }
             Section {
                 Defaults.Toggle(key: .showDieuthynoInBatteryPopover) {
                     Text("Show Charge Limit Controls")
                 }
             } header: {
-                Text("Charge Limit")
+                SettingsSectionTitle("Charge Limit")
             } footer: {
                 Text("Shows Charge Limit controls, the limit marker, and Top Up to 100% inside the battery popover.")
                     .font(.caption)

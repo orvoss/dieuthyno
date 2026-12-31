@@ -58,7 +58,7 @@ public struct MaccySettingsView: View {
                 .controlSize(.small)
             }
         } header: {
-            Text("Notch Clipboard")
+            SettingsSectionTitle("Notch Clipboard")
         }
     }
 
@@ -178,7 +178,7 @@ public struct MaccySettingsView: View {
                 .controlSize(.small)
             }
         } header: {
-            Text("Maccy Status")
+            SettingsSectionTitle("Maccy Status")
         }
     }
 
@@ -288,7 +288,8 @@ public struct MaccySettingsView: View {
                         shortcut: Binding(
                             get: { utility.configuration.dieuthynoTriggerShortcut },
                             set: { utility.setDieuthynoTriggerShortcut($0) }
-                        )
+                        ),
+                        excludingBindingID: utility.settingsShortcuts.first?.id
                     )
                 }
 
@@ -303,7 +304,7 @@ public struct MaccySettingsView: View {
                 }
             }
         } header: {
-            Text("Triggering")
+            SettingsSectionTitle("Triggering")
         }
         .disabled(!utility.isEnabled)
     }
@@ -382,7 +383,7 @@ public struct MaccySettingsView: View {
                 onReset: { utility.resetAndRequestAccessibilityPermission() }
             )
         } header: {
-            Text("Permissions")
+            SettingsSectionTitle("Permissions")
         }
     }
 }

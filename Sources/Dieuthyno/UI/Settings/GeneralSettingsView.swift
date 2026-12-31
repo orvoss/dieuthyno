@@ -1,4 +1,5 @@
 import AppKit
+import DieuthynoCore
 import SwiftUI
 
 public struct GeneralSettingsView: View {
@@ -35,7 +36,7 @@ public struct GeneralSettingsView: View {
         let _ = registry.metadataRevision
 
         Form {
-            Section("Startup") {
+            SettingsGroup("Startup") {
                 Toggle(
                     "Launch at Login",
                     isOn: Binding(
@@ -57,7 +58,7 @@ public struct GeneralSettingsView: View {
                 }
             }
 
-            Section("Menu Bar Hub") {
+            SettingsGroup("Menu Bar Hub") {
                 Picker("Menu Bar Icon", selection: $preferences.menuBarIcon) {
                     ForEach(MenuBarIconStyle.allCases) { style in
                         Label(style.title, systemImage: style.symbolName)
@@ -100,7 +101,7 @@ public struct GeneralSettingsView: View {
                 }
             }
 
-            Section("Notch") {
+            SettingsGroup("Notch") {
                 HStack(spacing: 8) {
                     Circle()
                         .fill(boringNotchBridge.isBoringNotchRunning ? Color.green : Color.secondary.opacity(0.45))
@@ -124,7 +125,7 @@ public struct GeneralSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Utilities") {
+            SettingsGroup("Utilities") {
                 let utilities = registry.utilities
                 let activeCount = utilities.filter { $0.healthState.isHealthyActive }.count
                 let pinnedCount = utilities.filter { preferences.isUtilityEffectivelyPinned($0.id) }.count
@@ -148,7 +149,7 @@ public struct GeneralSettingsView: View {
                 }
             }
 
-            Section("Updates") {
+            SettingsGroup("Updates") {
                 Toggle("Automatically Check for Updates", isOn: $preferences.automaticallyCheckForUpdates)
 
                 HStack(alignment: .center, spacing: 10) {
@@ -199,7 +200,7 @@ public struct GeneralSettingsView: View {
                 }
             }
 
-            Section("About") {
+            SettingsGroup("About") {
                 HStack {
                     Text("Version")
                     Spacer()

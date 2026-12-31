@@ -46,7 +46,7 @@ public struct QuickSystemTogglesSettingsView: View {
     // MARK: - Hold ⌘Q Guard
 
     private var holdCmdQSection: some View {
-        Section("Hold ⌘Q to Quit") {
+        SettingsGroup("Hold ⌘Q to Quit") {
             Toggle(
                 "Require Holding ⌘Q Before Quitting Apps",
                 isOn: Binding(
@@ -122,7 +122,7 @@ public struct QuickSystemTogglesSettingsView: View {
     // MARK: - Popover Visibility
 
     private var popoverVisibilitySection: some View {
-        Section("Popover Visibility") {
+        SettingsGroup("Popover Visibility") {
             ForEach(QuickSystemToggleItem.allCases) { item in
                 let isVisible = utility.configuration.isItemVisible(item)
                 let isLastVisible = isVisible && utility.configuration.visibleItems.count <= 1
@@ -165,7 +165,7 @@ public struct QuickSystemTogglesSettingsView: View {
     // MARK: - Quick Actions
 
     private var quickActionsSection: some View {
-        Section("Quick Actions") {
+        SettingsGroup("Quick Actions") {
             Toggle(
                 "Hide Desktop Icons",
                 isOn: Binding(

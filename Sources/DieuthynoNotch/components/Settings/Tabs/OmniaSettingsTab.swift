@@ -4,6 +4,7 @@
 //
 
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct OmniaSettings: View {
@@ -141,7 +142,7 @@ struct OmniaSettings: View {
                     }
                 }
             } header: {
-                Text("Account")
+                SettingsSectionTitle("Account")
             } footer: {
                 Text("Connect to your omnia homeserver to read and reply to bridged chats directly from the notch.")
                     .font(.caption)
@@ -167,7 +168,7 @@ struct OmniaSettings: View {
                         }
                     }
                 } header: {
-                    Text("Bridge Health")
+                    SettingsSectionTitle("Bridge Health")
                 }
             }
 
@@ -189,7 +190,7 @@ struct OmniaSettings: View {
                 }
                 .disabled(!enableOmnia)
             } header: {
-                Text("Inbox")
+                SettingsSectionTitle("Inbox")
             }
 
             Section {
@@ -226,7 +227,7 @@ struct OmniaSettings: View {
                 }
                 .disabled(!enableOmnia)
             } header: {
-                Text("Closed Notch")
+                SettingsSectionTitle("Closed Notch")
             } footer: {
                 Text("When Hide Message Preview Text is on, sneak peeks show the sender name without message text.")
                     .font(.caption)
@@ -234,9 +235,9 @@ struct OmniaSettings: View {
             }
 
             Section {
-                NotchShortcutRecorder("Open omnia in Notch:", name: .openOmniaNotch)
+                NotchShortcutRecorder("Open omnia in Notch", name: .openOmniaNotch)
             } header: {
-                Text("Keyboard Shortcut")
+                SettingsSectionTitle("Keyboard Shortcut")
             }
         }
         .navigationTitle("omnia")

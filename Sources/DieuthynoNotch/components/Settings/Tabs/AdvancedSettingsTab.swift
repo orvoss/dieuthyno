@@ -4,6 +4,7 @@
 //
 
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct Advanced: View {
@@ -141,7 +142,7 @@ struct Advanced: View {
                 }
                 .padding(.vertical, 4)
             } header: {
-                Text("Accent Color")
+                SettingsSectionTitle("Accent Color")
             } footer: {
                 Text("Applies to the notch overlay only. Use your system accent color or pick your own.")
                     .multilineTextAlignment(.trailing)
@@ -160,7 +161,7 @@ struct Advanced: View {
                     Text("Corner Radius Scaling")
                 }
             } header: {
-                Text("Window Appearance")
+                SettingsSectionTitle("Window Appearance")
             }
 
             Section {
@@ -177,7 +178,7 @@ struct Advanced: View {
                     Text("Hide from Screen Recording")
                 }
             } header: {
-                Text("Window Behavior")
+                SettingsSectionTitle("Window Behavior")
             }
 
             Section {
@@ -263,7 +264,7 @@ struct Advanced: View {
                     }
                 }
             } header: {
-                Text("Upstream Notch Sync")
+                SettingsSectionTitle("Upstream Notch Sync")
             } footer: {
                 Text("Compares TheBoredTeam/boring.notch (main) against the last synced upstream commit (\(UpstreamUpdateManager.lastSyncedShortSHA)) so you know when upstream fixes are ready to port into dieuthyno.")
                     .font(.caption)

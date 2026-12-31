@@ -4,6 +4,7 @@
 //
 
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct Shelf: View {
@@ -48,7 +49,7 @@ struct Shelf: View {
 
             } header: {
                 HStack {
-                    Text("General")
+                    SettingsSectionTitle("General")
                 }
             }
 
@@ -102,7 +103,7 @@ struct Shelf: View {
 
             } header: {
                 HStack {
-                    Text("Quick Share")
+                    SettingsSectionTitle("Quick Share")
                 }
             } footer: {
                 Text("Choose which service to use when sharing files from the shelf. Click the shelf button to select files, or drag files onto it to share immediately.")

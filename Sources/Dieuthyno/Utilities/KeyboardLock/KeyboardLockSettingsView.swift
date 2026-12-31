@@ -69,7 +69,7 @@ public struct KeyboardLockSettingsView: View {
     // MARK: - Accessibility Permission
 
     private var permissionSection: some View {
-        Section("Accessibility Permission") {
+        SettingsGroup("Accessibility Permission") {
             AccessibilityPermissionRow(
                 permissionManager: utility.permissionManager,
                 grantedDetail: "dieuthyno can suppress keyboard events while locked.",
@@ -89,7 +89,7 @@ public struct KeyboardLockSettingsView: View {
     // MARK: - Cleaning Behavior
 
     private var cleaningBehaviorSection: some View {
-        Section("Cleaning Behavior") {
+        SettingsGroup("Cleaning Behavior") {
             Picker("Keyboard Scope", selection: $utility.configuration.lockScope) {
                 ForEach(KeyboardLockScope.allCases) { scope in
                     Text(scope.displayName).tag(scope)
@@ -153,7 +153,7 @@ public struct KeyboardLockSettingsView: View {
     // MARK: - Floating HUD
 
     private var hudSection: some View {
-        Section("Locked State Banner") {
+        SettingsGroup("Locked State Banner") {
             Toggle(
                 "Show Floating Unlock Banner While Locked",
                 isOn: $utility.configuration.showFloatingHUD
@@ -178,7 +178,7 @@ public struct KeyboardLockSettingsView: View {
     // MARK: - Global Shortcut
 
     private var shortcutSection: some View {
-        Section("Global Shortcut") {
+        SettingsGroup("Global Shortcut") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Toggle Keyboard Clean Lock")
@@ -187,7 +187,10 @@ public struct KeyboardLockSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                HotkeyRecorderControl(shortcut: $utility.configuration.toggleHotkey)
+                HotkeyRecorderControl(
+                    shortcut: $utility.configuration.toggleHotkey,
+                    excludingBindingID: utility.settingsShortcuts.first?.id
+                )
             }
 
             if utility.hotkeyRegistrationFailed {

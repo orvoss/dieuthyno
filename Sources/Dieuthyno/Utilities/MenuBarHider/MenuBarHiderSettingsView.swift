@@ -50,7 +50,7 @@ public struct MenuBarHiderSettingsView: View {
     // MARK: - Sections
 
     private var sectionsSection: some View {
-        Section("Sections") {
+        SettingsGroup("Sections") {
             Toggle("Always-Hidden Section", isOn: $utility.configuration.useAlwaysHiddenSection)
             Text("Adds a second divider further left for rarely used icons. Option-click the toggle icon or choose Show All to reveal them.")
                 .font(.caption)
@@ -68,7 +68,7 @@ public struct MenuBarHiderSettingsView: View {
     // MARK: - Behavior
 
     private var behaviorSection: some View {
-        Section("Behavior") {
+        SettingsGroup("Behavior") {
             Toggle("Auto-Rehide Expanded Icons", isOn: $utility.configuration.autoRehideEnabled)
 
             if utility.configuration.autoRehideEnabled {
@@ -96,7 +96,7 @@ public struct MenuBarHiderSettingsView: View {
     // MARK: - Notch Floating Bar
 
     private var floatingBarSection: some View {
-        Section("Notch Floating Bar") {
+        SettingsGroup("Notch Floating Bar") {
             Toggle("Show Floating Bar Below Notch", isOn: $utility.configuration.useFloatingBarForNotch)
             Text("When expanding on notched MacBooks, displays a translucent preview strip of the menu bar right below the notch.")
                 .font(.caption)
@@ -153,7 +153,7 @@ public struct MenuBarHiderSettingsView: View {
     // MARK: - Global Shortcut
 
     private var shortcutSection: some View {
-        Section("Global Shortcut") {
+        SettingsGroup("Global Shortcut") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Toggle Hidden Icons")
@@ -162,7 +162,10 @@ public struct MenuBarHiderSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                HotkeyRecorderControl(shortcut: $utility.configuration.toggleShortcut)
+                HotkeyRecorderControl(
+                    shortcut: $utility.configuration.toggleShortcut,
+                    excludingBindingID: utility.settingsShortcuts.first?.id
+                )
             }
 
             if utility.hotkeyRegistrationFailed {
@@ -176,7 +179,7 @@ public struct MenuBarHiderSettingsView: View {
     // MARK: - Setup Tips
 
     private var setupTipsSection: some View {
-        Section("Setup Tips") {
+        SettingsGroup("Setup Tips") {
             VStack(alignment: .leading, spacing: 6) {
                 tipRow(
                     number: "1",

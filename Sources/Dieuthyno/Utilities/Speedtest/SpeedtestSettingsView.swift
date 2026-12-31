@@ -22,7 +22,7 @@ public struct SpeedtestSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Test") {
+            SettingsGroup("Test") {
                 Picker("Speed Unit", selection: $utility.configuration.unit) {
                     ForEach(SpeedDisplayUnit.allCases) { unit in
                         Text(unit.displayName).tag(unit)
@@ -56,7 +56,7 @@ public struct SpeedtestSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Global Shortcut") {
+            SettingsGroup("Global Shortcut") {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Run Speedtest")
@@ -67,7 +67,10 @@ public struct SpeedtestSettingsView: View {
 
                     Spacer()
 
-                    HotkeyRecorderControl(shortcut: $utility.configuration.runShortcut)
+                    HotkeyRecorderControl(
+                        shortcut: $utility.configuration.runShortcut,
+                        excludingBindingID: utility.settingsShortcuts.first?.id
+                    )
                 }
 
                 if utility.hotkeyRegistrationFailed {
@@ -77,7 +80,7 @@ public struct SpeedtestSettingsView: View {
                 }
             }
 
-            Section("Custom Server") {
+            SettingsGroup("Custom Server") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Custom Test URL")
@@ -112,7 +115,7 @@ public struct SpeedtestSettingsView: View {
             }
             .disabled(!utility.isEnabled)
 
-            Section("History") {
+            SettingsGroup("History") {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Recent Results")
