@@ -19,6 +19,13 @@ public struct SettingsSearchEntry: Identifiable, Hashable, Sendable {
     public let keywords: [String]
 
     public var id: Self { self }
+
+    public init(page: SettingsSearchPage, section: String?, title: String, keywords: [String]) {
+        self.page = page
+        self.section = section
+        self.title = title
+        self.keywords = keywords
+    }
 }
 
 /// Every searchable setting. `SettingsSearchIndexTests` checks each title and section against the
