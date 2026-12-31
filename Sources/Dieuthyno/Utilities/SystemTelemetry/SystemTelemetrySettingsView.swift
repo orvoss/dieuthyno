@@ -37,7 +37,7 @@ public struct SystemTelemetrySettingsView: View {
     // MARK: - Sampling
 
     private var samplingSection: some View {
-        Section("Sampling") {
+        SettingsGroup("Sampling") {
             Picker("Refresh Interval", selection: $utility.configuration.refreshIntervalSeconds) {
                 ForEach(SystemTelemetryConfiguration.supportedRefreshIntervals, id: \.self) { interval in
                     Text("\(Int(interval)) seconds")
@@ -75,7 +75,7 @@ public struct SystemTelemetrySettingsView: View {
     // MARK: - Display
 
     private var displaySection: some View {
-        Section("Display & History") {
+        SettingsGroup("Display & History") {
             Picker("Temperature Unit", selection: $utility.configuration.temperatureUnit) {
                 ForEach(TelemetryTemperatureUnit.allCases) { unit in
                     Text(unit.displayName)

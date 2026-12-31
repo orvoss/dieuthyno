@@ -48,7 +48,7 @@ public struct DisplayControlSettingsView: View {
     }
 
     private var mediaKeysSection: some View {
-        Section("Native Mac Media Keys") {
+        SettingsGroup("Native Mac Media Keys") {
             Toggle("Control External Brightness With Brightness Keys", isOn: $utility.configuration.interceptBrightnessKeys)
             Toggle("Control External Monitor Speakers With Volume Keys", isOn: $utility.configuration.interceptVolumeKeys)
             Text("Hold Option + Shift with media keys for quarter-step fine adjustments.")
@@ -91,7 +91,7 @@ public struct DisplayControlSettingsView: View {
     }
 
     private var dimmingAndSyncSection: some View {
-        Section("Controls & Synchronization") {
+        SettingsGroup("Controls & Synchronization") {
             Toggle("Software Dimming Fallback", isOn: $utility.configuration.enableSoftwareDimmingFallback)
             Text("Uses smooth gamma scaling for monitors that do not support hardware DDC/CI brightness.")
                 .font(.caption)

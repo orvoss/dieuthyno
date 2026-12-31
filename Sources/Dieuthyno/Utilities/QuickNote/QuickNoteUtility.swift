@@ -382,3 +382,21 @@ public final class QuickNoteUtility: DieuthynoUtility {
         return probe == old
     }
 }
+
+// MARK: - Shortcuts
+
+public extension QuickNoteUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Open Quick Note",
+                shortcut: Binding(
+                    get: { self.configuration.toggleShortcut },
+                    set: { self.configuration.toggleShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

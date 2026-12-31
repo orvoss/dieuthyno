@@ -514,3 +514,21 @@ public final class MaccyUtility: DieuthynoUtility {
         configStore.save(configuration)
     }
 }
+
+// MARK: - Shortcuts
+
+public extension MaccyUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Open Clipboard History",
+                shortcut: Binding(
+                    get: { self.configuration.dieuthynoTriggerShortcut },
+                    set: { self.configuration.dieuthynoTriggerShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

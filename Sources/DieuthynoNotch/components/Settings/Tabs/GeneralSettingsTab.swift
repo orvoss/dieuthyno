@@ -4,6 +4,7 @@
 //
 
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct GeneralSettings: View {
@@ -64,7 +65,7 @@ struct GeneralSettings: View {
                     }
                     .disabled(showOnAllDisplays)
             } header: {
-                Text("Displays")
+                SettingsSectionTitle("Displays")
             }
 
             Section {
@@ -131,7 +132,7 @@ struct GeneralSettings: View {
                     }
                 }
             } header: {
-                Text("Notch Sizing")
+                SettingsSectionTitle("Notch Sizing")
             }
 
             NotchBehaviour()
@@ -166,7 +167,7 @@ struct GeneralSettings: View {
                 Text("Show HUD Toasts in Closed Notch")
             }
         } header: {
-            Text("Notch Hub")
+            SettingsSectionTitle("Notch Hub")
         } footer: {
             Text("Quick utility controls in the open notch header, plus brief closed-notch toasts for hotkeys and utility events.")
                 .font(.caption)
@@ -201,7 +202,7 @@ struct GeneralSettings: View {
             }
         } header: {
             HStack {
-                Text("Gesture Control")
+                SettingsSectionTitle("Gesture Control")
                 customBadge(text: "Beta")
             }
         } footer: {
@@ -217,7 +218,7 @@ struct GeneralSettings: View {
     @ViewBuilder
     func NotchBehaviour() -> some View {
         Section {
-            NotchShortcutRecorder("Toggle Notch Open:", name: .toggleNotchOpen)
+            NotchShortcutRecorder("Toggle Notch Open", name: .toggleNotchOpen)
             Defaults.Toggle(key: .openNotchOnHover) {
                 Text("Open Notch on Hover")
             }
@@ -240,7 +241,7 @@ struct GeneralSettings: View {
                 }
             }
         } header: {
-            Text("Notch Behavior")
+            SettingsSectionTitle("Notch Behavior")
         }
     }
 
@@ -287,7 +288,7 @@ struct GeneralSettings: View {
                     .foregroundStyle(.orange)
             }
         } header: {
-            Text("Minimised Notch")
+            SettingsSectionTitle("Minimised Notch")
         } footer: {
             Text(closedNotchDefaultView.description)
                 .font(.caption)

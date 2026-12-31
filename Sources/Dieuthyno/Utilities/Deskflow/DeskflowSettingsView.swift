@@ -188,7 +188,7 @@ public struct DeskflowSettingsView: View {
                 .controlSize(.small)
             }
         } header: {
-            Text("Installation & Status")
+            SettingsSectionTitle("Installation & Status")
         }
     }
 
@@ -231,7 +231,8 @@ public struct DeskflowSettingsView: View {
                         shortcut: Binding(
                             get: { utility.configuration.toggleShortcut },
                             set: { utility.setToggleShortcut($0) }
-                        )
+                        ),
+                        excludingBindingID: utility.settingsShortcuts.first?.id
                     )
                 }
 
@@ -242,7 +243,7 @@ public struct DeskflowSettingsView: View {
                 }
             }
         } header: {
-            Text("Controls & Menu Bar")
+            SettingsSectionTitle("Controls & Menu Bar")
         }
         .disabled(!utility.isEnabled)
     }
@@ -386,7 +387,7 @@ public struct DeskflowSettingsView: View {
                 }
             }
         } header: {
-            Text("Network Auto-Connect")
+            SettingsSectionTitle("Network Auto-Connect")
         } footer: {
             Text("Event-driven via CoreWLAN and macOS network notifications with zero background polling. Turn off Deskflow's own Launch at Login option so it only starts on trusted networks (and keep Start Core on Launch enabled if using Deskflow App mode).")
                 .font(.caption)
@@ -430,7 +431,7 @@ public struct DeskflowSettingsView: View {
                 .controlSize(.small)
             }
         } header: {
-            Text("Optional Overrides")
+            SettingsSectionTitle("Optional Overrides")
         } footer: {
             Text("Used for headless deskflow-core mode or when Deskflow's local settings are unavailable.")
                 .font(.caption)
@@ -475,7 +476,7 @@ public struct DeskflowSettingsView: View {
                     .foregroundStyle(.green)
             }
         } header: {
-            Text("Pairing Info")
+            SettingsSectionTitle("Pairing Info")
         }
     }
 

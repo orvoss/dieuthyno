@@ -4,6 +4,7 @@
 //
 
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct Media: View {
@@ -37,7 +38,7 @@ struct Media: View {
                     )
                 }
             } header: {
-                Text("Media Source")
+                SettingsSectionTitle("Media Source")
             } footer: {
                 if MusicManager.shared.isNowPlayingDeprecated {
                     HStack {
@@ -97,13 +98,13 @@ struct Media: View {
                     Text("Never Hide").tag(HideNotchOption.never)
                 }
             } header: {
-                Text("Media Playback Live Activity")
+                SettingsSectionTitle("Media Playback Live Activity")
             }
 
             Section {
-                NotchShortcutRecorder("Toggle Sneak Peek:", name: .toggleSneakPeek)
+                NotchShortcutRecorder("Toggle Sneak Peek", name: .toggleSneakPeek)
             } header: {
-                Text("Keyboard Shortcut")
+                SettingsSectionTitle("Keyboard Shortcut")
             }
 
             Section {
@@ -115,7 +116,7 @@ struct Media: View {
                     }
                 }
             } header: {
-                Text("Media Controls")
+                SettingsSectionTitle("Media Controls")
             }  footer: {
                 Text("Customize which controls appear in the music player. Volume expands when active.")
                     .font(.caption)

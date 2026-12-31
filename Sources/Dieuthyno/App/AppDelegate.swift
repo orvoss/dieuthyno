@@ -393,13 +393,25 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// Installs a minimal responder-chain main menu so ⌘C/⌘V/⌘A/⌘W/⌘Q work in the Settings window
+    @objc private func openSettingsFromMainMenu() {
+        settingsWindowController?.show()
+    }
+
+    /// Installs a minimal responder-chain main menu so ⌘,/⌘C/⌘V/⌘A/⌘W/⌘Q work in the Settings window
     /// even though dieuthyno runs as a menu-bar accessory app.
     private func installMainMenu() {
         let mainMenu = NSMenu()
 
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu(title: "dieuthyno")
+        let settingsItem = NSMenuItem(
+            title: "Settings…",
+            action: #selector(openSettingsFromMainMenu),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(.separator())
         appMenu.addItem(
             withTitle: "Quit dieuthyno",
             action: #selector(NSApplication.terminate(_:)),

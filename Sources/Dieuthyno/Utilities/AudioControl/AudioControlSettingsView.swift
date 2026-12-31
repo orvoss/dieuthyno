@@ -34,7 +34,7 @@ public struct AudioControlSettingsView: View {
     }
 
     private var bluetoothMicLockSection: some View {
-        Section("Bluetooth Mic Hijack Prevention") {
+        SettingsGroup("Bluetooth Mic Hijack Prevention") {
             Toggle(
                 "Prevent Bluetooth Headsets From Taking Over Microphone",
                 isOn: $utility.configuration.preventBluetoothMicHijack
@@ -87,7 +87,7 @@ public struct AudioControlSettingsView: View {
     }
 
     private var micMuteSection: some View {
-        Section("Global Microphone Mute") {
+        SettingsGroup("Global Microphone Mute") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Toggle Microphone Mute")
@@ -96,7 +96,10 @@ public struct AudioControlSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                HotkeyRecorderControl(shortcut: $utility.configuration.micMuteShortcut)
+                HotkeyRecorderControl(
+                    shortcut: $utility.configuration.micMuteShortcut,
+                    excludingBindingID: utility.settingsShortcuts.first?.id
+                )
             }
 
             if utility.hotkeyRegistrationFailed {
@@ -109,7 +112,7 @@ public struct AudioControlSettingsView: View {
     }
 
     private var autoMuteGuardsSection: some View {
-        Section("Auto-Mute Guards") {
+        SettingsGroup("Auto-Mute Guards") {
             Toggle(
                 "Mute Output When Headphones Disconnect",
                 isOn: $utility.configuration.muteOutputOnHeadphonesUnplug

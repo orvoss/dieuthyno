@@ -643,3 +643,21 @@ public final class KeepAwakeUtility: DieuthynoUtility {
         configStore.save(configuration)
     }
 }
+
+// MARK: - Shortcuts
+
+public extension KeepAwakeUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Toggle Keep Awake",
+                shortcut: Binding(
+                    get: { self.configuration.toggleShortcut },
+                    set: { self.configuration.toggleShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

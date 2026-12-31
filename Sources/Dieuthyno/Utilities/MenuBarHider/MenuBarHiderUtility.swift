@@ -388,3 +388,21 @@ public final class MenuBarHiderUtility: DieuthynoUtility {
         configurationStore.save(configuration)
     }
 }
+
+// MARK: - Shortcuts
+
+public extension MenuBarHiderUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Toggle Hidden Icons",
+                shortcut: Binding(
+                    get: { self.configuration.toggleShortcut },
+                    set: { self.configuration.toggleShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

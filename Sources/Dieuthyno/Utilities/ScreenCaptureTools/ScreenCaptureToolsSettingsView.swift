@@ -42,7 +42,7 @@ public struct ScreenCaptureToolsSettingsView: View {
     // MARK: - Shortcuts
 
     private var shortcutsSection: some View {
-        Section("Global Shortcuts") {
+        SettingsGroup("Global Shortcuts") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Capture Text (OCR)")
@@ -51,7 +51,10 @@ public struct ScreenCaptureToolsSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                HotkeyRecorderControl(shortcut: $utility.configuration.ocrShortcut)
+                HotkeyRecorderControl(
+                    shortcut: $utility.configuration.ocrShortcut,
+                    excludingBindingID: utility.settingsShortcuts.first?.id
+                )
             }
 
             if utility.ocrHotkeyRegistrationFailed {
@@ -68,7 +71,10 @@ public struct ScreenCaptureToolsSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                HotkeyRecorderControl(shortcut: $utility.configuration.colorPickerShortcut)
+                HotkeyRecorderControl(
+                    shortcut: $utility.configuration.colorPickerShortcut,
+                    excludingBindingID: utility.settingsShortcuts.last?.id
+                )
             }
 
             if let warning = utility.duplicateShortcutWarning {
@@ -87,7 +93,7 @@ public struct ScreenCaptureToolsSettingsView: View {
     // MARK: - OCR Options
 
     private var ocrOptionsSection: some View {
-        Section("OCR Options") {
+        SettingsGroup("OCR Options") {
             Picker("Line Break Handling", selection: $utility.configuration.ocrLineBreakMode) {
                 ForEach(OCRLineBreakMode.allCases) { mode in
                     Text(mode.displayName).tag(mode)
@@ -147,7 +153,7 @@ public struct ScreenCaptureToolsSettingsView: View {
     // MARK: - Color Picker Options
 
     private var colorPickerOptionsSection: some View {
-        Section("Color Picker Options") {
+        SettingsGroup("Color Picker Options") {
             Picker("Default Output Format", selection: $utility.configuration.colorOutputFormat) {
                 ForEach(ColorOutputFormat.allCases) { format in
                     Text(format.displayName).tag(format)
@@ -204,7 +210,7 @@ public struct ScreenCaptureToolsSettingsView: View {
     // MARK: - Feedback
 
     private var feedbackSection: some View {
-        Section("Feedback") {
+        SettingsGroup("Feedback") {
             Toggle("Show Confirmation Toast", isOn: $utility.configuration.showConfirmationToast)
             Text("Briefly displays a floating confirmation HUD after copying recognized text or a picked color.")
                 .font(.caption)

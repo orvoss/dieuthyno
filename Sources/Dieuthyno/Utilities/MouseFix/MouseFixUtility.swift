@@ -341,3 +341,21 @@ public final class MouseFixUtility: DieuthynoUtility {
         store.save(configuration)
     }
 }
+
+// MARK: - Shortcuts
+
+public extension MouseFixUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Toggle Mouse Fix",
+                shortcut: Binding(
+                    get: { self.configuration.toggleShortcut },
+                    set: { self.configuration.toggleShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

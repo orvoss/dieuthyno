@@ -596,3 +596,21 @@ public final class BluetoothUtility: DieuthynoUtility {
         )
     }
 }
+
+// MARK: - Shortcuts
+
+public extension BluetoothUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Toggle Bluetooth Power",
+                shortcut: Binding(
+                    get: { self.configuration.togglePowerShortcut },
+                    set: { self.configuration.togglePowerShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

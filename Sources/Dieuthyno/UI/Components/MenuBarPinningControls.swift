@@ -1,3 +1,4 @@
+import DieuthynoCore
 import SwiftUI
 
 /// Reusable Settings `Form` toggle that shows or hides an individual utility directly in the macOS menu bar.
@@ -86,7 +87,7 @@ public struct UtilityMenuBarPinSection<ExtraContent: View>: View {
     }
 
     public var body: some View {
-        Section("Menu Bar") {
+        SettingsGroup("Menu Bar") {
             UtilityDropdownVisibilityToggle(utilityID: utilityID)
             UtilityMenuBarPinToggle(utilityID: utilityID, utilityName: utilityName)
             extraContent

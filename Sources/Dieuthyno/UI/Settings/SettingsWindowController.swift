@@ -33,19 +33,16 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     public func show(utilityID: String? = nil) {
         if let utilityID {
-            if utilityID == "notch" {
-                navigation.selection = .notch(.general)
-            } else {
-                navigation.selection = .utility(utilityID)
-            }
-        } else {
-            navigation.selection = .general
+            navigation.show(utilityID == "notch" ? .notch(.general) : .utility(utilityID))
+        } else if window == nil {
+            // An open window keeps its page, so ⌘, or reopening the app doesn't lose the user's place.
+            navigation.show(.general)
         }
         presentWindow()
     }
 
     public func show(notchTab: NotchSettingsTab) {
-        navigation.selection = .notch(notchTab)
+        navigation.show(.notch(notchTab))
         presentWindow()
     }
 

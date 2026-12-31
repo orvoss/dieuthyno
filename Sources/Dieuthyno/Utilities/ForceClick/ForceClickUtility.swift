@@ -199,3 +199,21 @@ public final class ForceClickUtility: DieuthynoUtility {
         store.save(configuration)
     }
 }
+
+// MARK: - Shortcuts
+
+public extension ForceClickUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Toggle Force Click",
+                shortcut: Binding(
+                    get: { self.configuration.toggleShortcut },
+                    set: { self.configuration.toggleShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

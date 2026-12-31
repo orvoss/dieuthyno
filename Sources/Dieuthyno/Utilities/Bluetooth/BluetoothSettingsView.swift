@@ -45,7 +45,7 @@ public struct BluetoothSettingsView: View {
     }
 
     private var behaviorSection: some View {
-        Section("Behavior") {
+        SettingsGroup("Behavior") {
             Picker("Low Battery Warning", selection: $utility.configuration.lowBatteryWarningThreshold) {
                 ForEach(BluetoothConfiguration.supportedLowBatteryThresholds, id: \.self) { threshold in
                     Text("\(threshold)%").tag(threshold)
@@ -81,7 +81,7 @@ public struct BluetoothSettingsView: View {
     }
 
     private var shortcutSection: some View {
-        Section("Global Shortcut") {
+        SettingsGroup("Global Shortcut") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Toggle Bluetooth Power")
@@ -96,7 +96,8 @@ public struct BluetoothSettingsView: View {
                     shortcut: Binding(
                         get: { utility.configuration.togglePowerShortcut },
                         set: { utility.setTogglePowerShortcut($0) }
-                    )
+                    ),
+                    excludingBindingID: utility.settingsShortcuts.first?.id
                 )
             }
 
@@ -110,7 +111,7 @@ public struct BluetoothSettingsView: View {
     }
 
     private var systemSection: some View {
-        Section("System & Privacy") {
+        SettingsGroup("System & Privacy") {
             LabeledContent("Bluetooth Permission") {
                 Text(utility.snapshot.authorization.displayLabel)
                     .foregroundStyle(utility.snapshot.authorization.needsUserPermissionSettings ? Color.orange : Color.secondary)

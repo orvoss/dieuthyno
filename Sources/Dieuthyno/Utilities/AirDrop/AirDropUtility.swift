@@ -698,3 +698,30 @@ public final class AirDropUtility: DieuthynoUtility {
         )
     }
 }
+
+// MARK: - Shortcuts
+
+public extension AirDropUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: cycleHotkeyManager.bindingID,
+                title: "Cycle Discoverability Mode",
+                shortcut: Binding(
+                    get: { self.configuration.cycleModeShortcut },
+                    set: { self.configuration.cycleModeShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            ),
+            UtilityShortcut(
+                id: sendHotkeyManager.bindingID,
+                title: "Send Files via AirDrop…",
+                shortcut: Binding(
+                    get: { self.configuration.sendFilesShortcut },
+                    set: { self.configuration.sendFilesShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

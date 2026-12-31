@@ -12,7 +12,7 @@ public struct ProtectionIndicatorSettingsSection: View {
     }
 
     public var body: some View {
-        Section("macOS Protection Override Indicator") {
+        SettingsGroup("macOS Protection Override Indicator") {
             HStack(spacing: 10) {
                 Toggle(
                     isOn: Binding(

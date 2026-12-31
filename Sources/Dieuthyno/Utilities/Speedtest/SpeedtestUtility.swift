@@ -286,3 +286,21 @@ public final class SpeedtestUtility: DieuthynoUtility {
         historyStore.save(history)
     }
 }
+
+// MARK: - Shortcuts
+
+public extension SpeedtestUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Run Speedtest",
+                shortcut: Binding(
+                    get: { self.configuration.runShortcut },
+                    set: { self.configuration.runShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

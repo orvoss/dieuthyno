@@ -50,6 +50,10 @@ public protocol DieuthynoUtility: AnyObject {
     /// Optional callback for emitting transient closed-notch HUD toast events.
     var onHUDEvent: ((DieuthynoBridgeHUDEvent) -> Void)? { get set }
 
+    /// Global shortcuts this utility owns, in the order its settings page shows them. They stay
+    /// listed while unassigned or while the utility is off, so the Shortcuts page can edit them.
+    var settingsShortcuts: [UtilityShortcut] { get }
+
     func start()
     func stop()
     func toggle()
@@ -76,6 +80,7 @@ public extension DieuthynoUtility {
         (prefersDirectTileAction && isEnabled) ? "Open" : nil
     }
     var isBusy: Bool { false }
+    var settingsShortcuts: [UtilityShortcut] { [] }
     var onHUDEvent: ((DieuthynoBridgeHUDEvent) -> Void)? {
         get { nil }
         set {}

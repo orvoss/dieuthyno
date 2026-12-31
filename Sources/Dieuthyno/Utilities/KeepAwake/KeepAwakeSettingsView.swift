@@ -48,7 +48,7 @@ public struct KeepAwakeSettingsView: View {
     // MARK: - Session & Sleep Mode
 
     private var sessionSection: some View {
-        Section("Session") {
+        SettingsGroup("Session") {
             Picker("Sleep Prevention", selection: $utility.configuration.sleepMode) {
                 ForEach(KeepAwakeSleepMode.allCases) { mode in
                     Text(mode.displayName).tag(mode)
@@ -78,7 +78,7 @@ public struct KeepAwakeSettingsView: View {
     // MARK: - Closed Lid
 
     private var closedLidSection: some View {
-        Section("Closed Lid") {
+        SettingsGroup("Closed Lid") {
             Toggle("Keep Running With Lid Closed", isOn: Binding(
                 get: { utility.configuration.keepAwakeWithLidClosed },
                 set: { utility.setKeepAwakeWithLidClosed($0) }
@@ -168,7 +168,7 @@ public struct KeepAwakeSettingsView: View {
     // MARK: - Smart Triggers
 
     private var smartTriggersSection: some View {
-        Section("Smart Triggers") {
+        SettingsGroup("Smart Triggers") {
             Toggle("Pause Automatically on Low Battery", isOn: $utility.configuration.disableOnLowBattery)
 
             if utility.configuration.disableOnLowBattery {
@@ -224,7 +224,7 @@ public struct KeepAwakeSettingsView: View {
     // MARK: - Shortcut
 
     private var shortcutSection: some View {
-        Section("Global Shortcut") {
+        SettingsGroup("Global Shortcut") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Toggle Keep Awake")
@@ -233,7 +233,10 @@ public struct KeepAwakeSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                HotkeyRecorderControl(shortcut: $utility.configuration.toggleShortcut)
+                HotkeyRecorderControl(
+                    shortcut: $utility.configuration.toggleShortcut,
+                    excludingBindingID: utility.settingsShortcuts.first?.id
+                )
             }
 
             if utility.hotkeyRegistrationFailed {

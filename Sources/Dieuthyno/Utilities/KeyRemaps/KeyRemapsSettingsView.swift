@@ -54,7 +54,7 @@ public struct KeyRemapsSettingsView: View {
     // MARK: - Caps Lock & Hyper Key
 
     private var capsLockSection: some View {
-        Section("Caps Lock & Hyper Key") {
+        SettingsGroup("Caps Lock & Hyper Key") {
             Picker("Caps Lock Mode", selection: $utility.configuration.capsLockPreset) {
                 ForEach(CapsLockPreset.allCases) { preset in
                     Text(preset.displayName).tag(preset)
@@ -112,7 +112,7 @@ public struct KeyRemapsSettingsView: View {
     // MARK: - Modifier Quick Presets
 
     private var modifierPresetsSection: some View {
-        Section("Modifier Quick Presets") {
+        SettingsGroup("Modifier Quick Presets") {
             Toggle("Swap Fn / Globe and Left Control", isOn: $utility.configuration.swapFnAndLeftControl)
 
             Picker("Right Command (Right ⌘)", selection: $utility.configuration.rightCommandPreset) {
@@ -132,7 +132,7 @@ public struct KeyRemapsSettingsView: View {
     // MARK: - Keyboard Targeting
 
     private var keyboardTargetingSection: some View {
-        Section("Keyboard Targeting") {
+        SettingsGroup("Keyboard Targeting") {
             Picker("Apply Remaps To", selection: $utility.configuration.keyboardScope) {
                 ForEach(KeyboardTargetScope.allCases) { scope in
                     Label(scope.displayName, systemImage: scope.symbolName).tag(scope)
@@ -185,7 +185,7 @@ public struct KeyRemapsSettingsView: View {
     // MARK: - Custom 1-to-1 HID Mappings
 
     private var customMappingsSection: some View {
-        Section("Custom 1-to-1 HID Key Mappings") {
+        SettingsGroup("Custom 1-to-1 HID Key Mappings") {
             if utility.configuration.customMappings.isEmpty {
                 Text("No custom mappings added yet. Use the pickers below to map any source key to a destination key.")
                     .font(.caption)
@@ -348,7 +348,7 @@ public struct KeyRemapsSettingsView: View {
     // MARK: - Global Shortcut
 
     private var shortcutSection: some View {
-        Section("Global Shortcut") {
+        SettingsGroup("Global Shortcut") {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Toggle Key Remaps")
@@ -357,7 +357,10 @@ public struct KeyRemapsSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                HotkeyRecorderControl(shortcut: $utility.configuration.toggleShortcut)
+                HotkeyRecorderControl(
+                    shortcut: $utility.configuration.toggleShortcut,
+                    excludingBindingID: utility.settingsShortcuts.first?.id
+                )
             }
 
             if utility.hotkeyRegistrationFailed {
@@ -371,7 +374,7 @@ public struct KeyRemapsSettingsView: View {
     // MARK: - Reset & Restore
 
     private var restoreSection: some View {
-        Section("Clean Restore") {
+        SettingsGroup("Clean Restore") {
             Text("dieuthyno snapshots every keyboard's existing HID mappings before modifying them and restores them automatically when disabled or when quitting.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

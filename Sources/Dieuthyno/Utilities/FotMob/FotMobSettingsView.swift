@@ -45,7 +45,7 @@ public struct FotMobSettingsView: View {
     // MARK: - Selected Team
 
     private var selectedTeamSection: some View {
-        Section("Selected Team") {
+        SettingsGroup("Selected Team") {
             if let teamID = utility.configuration.selectedTeamID {
                 HStack(spacing: 10) {
                     FotMobCrestImage(
@@ -106,7 +106,7 @@ public struct FotMobSettingsView: View {
     // MARK: - Find Team
 
     private var findTeamSection: some View {
-        Section("Choose a Team") {
+        SettingsGroup("Choose a Team") {
             // 1. Search FotMob by name
             VStack(alignment: .leading, spacing: 8) {
                 Text("Search by Team Name")
@@ -273,7 +273,7 @@ public struct FotMobSettingsView: View {
     // MARK: - Notification Centre Widget
 
     private var widgetSection: some View {
-        Section("Notification Centre Widget") {
+        SettingsGroup("Notification Centre Widget") {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("FotMob Widget (Small, Medium, Large)")
@@ -319,7 +319,7 @@ public struct FotMobSettingsView: View {
     // MARK: - Refresh Schedule
 
     private var refreshSection: some View {
-        Section("Refresh Schedule") {
+        SettingsGroup("Refresh Schedule") {
             LabeledSliderRow(
                 "Live Match Refresh",
                 valueText: "\(utility.configuration.liveRefreshSeconds)s",

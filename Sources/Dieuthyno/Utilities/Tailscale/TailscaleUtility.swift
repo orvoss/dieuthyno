@@ -665,3 +665,21 @@ public final class TailscaleUtility: DieuthynoUtility {
         )
     }
 }
+
+// MARK: - Shortcuts
+
+public extension TailscaleUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Toggle Tailscale Connection",
+                shortcut: Binding(
+                    get: { self.configuration.toggleShortcut },
+                    set: { self.configuration.toggleShortcut = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

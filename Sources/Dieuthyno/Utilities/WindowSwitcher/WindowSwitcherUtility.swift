@@ -9,6 +9,7 @@ import SwiftUI
 @MainActor
 @Observable
 public final class WindowSwitcherUtility: DieuthynoUtility {
+    private nonisolated static let shortcutBindingID = "window-switcher.trigger"
     private static let configStorageKey = "dieuthyno.windowSwitcher.configuration"
 
     public let descriptor = UtilityDescriptor(
@@ -179,6 +180,7 @@ public final class WindowSwitcherUtility: DieuthynoUtility {
 
     public func stop() {
         isStarted = false
+        syncShortcutRegistry()
         removeWorkspaceObserver()
         dismissSwitcher()
         eventTap.stop()
@@ -527,7 +529,19 @@ public final class WindowSwitcherUtility: DieuthynoUtility {
 
     // MARK: - Tap & Workspace Observer Lifecycle
 
+    /// The switcher listens through an event tap rather than `GlobalHotkeyManager`, so it has to
+    /// publish its shortcut itself for other utilities to see the conflict.
+    private func syncShortcutRegistry() {
+        ShortcutRegistry.shared.setBinding(
+            id: Self.shortcutBindingID,
+            ownerName: descriptor.name,
+            actionName: "Cycle Windows",
+            shortcut: isStarted && configuration.isEnabled ? configuration.triggerShortcut : nil
+        )
+    }
+
     private func reconcileActiveComponents() {
+        syncShortcutRegistry()
         guard isStarted else { return }
 
         guard configuration.isEnabled else {
@@ -586,5 +600,23 @@ public final class WindowSwitcherUtility: DieuthynoUtility {
 
     private func persistConfiguration() {
         configStore.save(configuration)
+    }
+}
+
+// MARK: - Shortcuts
+
+public extension WindowSwitcherUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: Self.shortcutBindingID,
+                title: "Cycle Windows",
+                shortcut: Binding(
+                    get: { self.configuration.triggerShortcut },
+                    set: { self.setTriggerShortcut($0) }
+                ),
+                allowClear: false
+            )
+        ]
     }
 }

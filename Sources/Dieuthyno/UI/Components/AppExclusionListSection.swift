@@ -1,4 +1,5 @@
 import AppKit
+import DieuthynoCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -130,7 +131,7 @@ public struct AppExclusionListSection: View {
                 .controlSize(.small)
             }
         } header: {
-            Text(headerTitle)
+            SettingsSectionTitle(headerTitle)
         } footer: {
             if let footerText {
                 Text(footerText)

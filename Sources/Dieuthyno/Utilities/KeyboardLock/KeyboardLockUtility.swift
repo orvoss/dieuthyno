@@ -600,3 +600,21 @@ public final class KeyboardLockUtility: DieuthynoUtility {
         )
     }
 }
+
+// MARK: - Shortcuts
+
+public extension KeyboardLockUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: hotkeyManager.bindingID,
+                title: "Toggle Keyboard Clean Lock",
+                shortcut: Binding(
+                    get: { self.configuration.toggleHotkey },
+                    set: { self.configuration.toggleHotkey = $0 }
+                ),
+                registrationFailed: hotkeyRegistrationFailed
+            )
+        ]
+    }
+}

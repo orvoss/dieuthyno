@@ -21,13 +21,13 @@ public struct BatteryLimitSettingsView: View {
             UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
 
             if !utility.snapshot.hasBattery {
-                Section("Hardware") {
+                SettingsGroup("Hardware") {
                     Text("This Mac does not have an internal battery. Charge Limit is available on MacBook laptops.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             } else {
-                Section("Global Shortcut") {
+                SettingsGroup("Global Shortcut") {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Toggle Charge Limit")
@@ -42,7 +42,8 @@ public struct BatteryLimitSettingsView: View {
                             shortcut: Binding(
                                 get: { utility.configuration.toggleShortcut },
                                 set: { utility.setToggleShortcut($0) }
-                            )
+                            ),
+                            excludingBindingID: utility.settingsShortcuts.first?.id
                         )
                     }
 
@@ -53,7 +54,7 @@ public struct BatteryLimitSettingsView: View {
                     }
                 }
 
-                Section("Charge Limit") {
+                SettingsGroup("Charge Limit") {
                     VStack(alignment: .leading, spacing: 8) {
                         LabeledSliderRow(
                             "Maximum Charge Level",
@@ -128,7 +129,7 @@ public struct BatteryLimitSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("Hardware Control Helper") {
+                SettingsGroup("Hardware Control Helper") {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("SMC Helper Status")

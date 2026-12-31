@@ -60,7 +60,7 @@ public struct WindowSnapSettingsView: View {
     // MARK: - Modifier Move & Resize
 
     private var modifierDragSection: some View {
-        Section("Modifier Move & Resize (EasyMove+Resize)") {
+        SettingsGroup("Modifier Move & Resize (EasyMove+Resize)") {
             Toggle("Move Windows by Holding Modifiers + Left-Drag", isOn: $utility.configuration.modifierMoveEnabled)
             Toggle("Resize Windows Anywhere Inside Frame", isOn: $utility.configuration.modifierResizeEnabled)
 
@@ -109,7 +109,7 @@ public struct WindowSnapSettingsView: View {
     // MARK: - Drag to Edge
 
     private var edgeSnapSection: some View {
-        Section("Drag-to-Edge Snapping") {
+        SettingsGroup("Drag-to-Edge Snapping") {
             Toggle("Snap Windows When Dragged to Screen Edges & Corners", isOn: $utility.configuration.dragToEdgeEnabled)
 
             if utility.configuration.dragToEdgeEnabled {
@@ -130,7 +130,7 @@ public struct WindowSnapSettingsView: View {
     // MARK: - Gaps
 
     private var gapsSection: some View {
-        Section("Window Padding & Gaps") {
+        SettingsGroup("Window Padding & Gaps") {
             LabeledSliderRow(
                 "Gap Between Windows",
                 valueText: "\(Int(utility.configuration.windowGap)) pt",
@@ -184,13 +184,14 @@ public struct WindowSnapSettingsView: View {
                             shortcut: Binding(
                                 get: { utility.configuration.shortcuts[action] },
                                 set: { utility.setShortcut($0, for: action) }
-                            )
+                            ),
+                            excludingBindingID: WindowSnapHotkeyRouter.bindingID(for: action)
                         )
                     }
                 }
             }
         } header: {
-            Text("Keyboard Shortcuts")
+            SettingsSectionTitle("Keyboard Shortcuts")
         }
         .disabled(!utility.isEnabled)
     }

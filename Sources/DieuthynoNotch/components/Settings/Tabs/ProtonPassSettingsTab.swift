@@ -4,6 +4,7 @@
 //
 
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct ProtonPassSettings: View {
@@ -150,7 +151,7 @@ struct ProtonPassSettings: View {
                     }
                 }
             } header: {
-                Text("Proton Pass")
+                SettingsSectionTitle("Proton Pass")
             } footer: {
                 Text("Uses Proton's official pass-cli (brew install protonpass/tap/pass-cli). Only non-secret vault metadata (titles, usernames, URLs) is saved locally for instant loading; decrypted secrets stay in memory only, are hidden from screen recording while visible, are removed from memory 2 minutes after closing the notch, and are wiped immediately on sleep or screen lock.")
                     .font(.caption)
@@ -204,7 +205,7 @@ struct ProtonPassSettings: View {
                 }
                 .disabled(!enableProtonPass)
             } header: {
-                Text("Behavior & Security")
+                SettingsSectionTitle("Behavior & Security")
             } footer: {
                 Text("Keeping the notch open after copying lets you paste your email/username, then immediately click Password and TOTP without re-searching or losing focus. Copied secrets are restricted to this Mac (no Universal Clipboard Handoff) and marked concealed so clipboard managers ignore them.")
                     .font(.caption)
@@ -230,13 +231,13 @@ struct ProtonPassSettings: View {
                 TextField("Custom pass-cli Path (Optional)", text: $customCLIPath, prompt: Text("/opt/homebrew/bin/pass-cli"))
                     .textFieldStyle(.roundedBorder)
             } header: {
-                Text("CLI Binary")
+                SettingsSectionTitle("CLI Binary")
             }
 
             Section {
-                NotchShortcutRecorder("Open Proton Pass:", name: .openProtonPass)
+                NotchShortcutRecorder("Open Proton Pass", name: .openProtonPass)
             } header: {
-                Text("Keyboard Shortcut")
+                SettingsSectionTitle("Keyboard Shortcut")
             }
         }
         .navigationTitle("Proton Pass")

@@ -555,3 +555,30 @@ public final class ScreenCaptureToolsUtility: DieuthynoUtility {
         return String(collapsed.prefix(48)) + "…"
     }
 }
+
+// MARK: - Shortcuts
+
+public extension ScreenCaptureToolsUtility {
+    var settingsShortcuts: [UtilityShortcut] {
+        [
+            UtilityShortcut(
+                id: ocrHotkeyManager.bindingID,
+                title: "Capture Text (OCR)",
+                shortcut: Binding(
+                    get: { self.configuration.ocrShortcut },
+                    set: { self.configuration.ocrShortcut = $0 }
+                ),
+                registrationFailed: ocrHotkeyRegistrationFailed
+            ),
+            UtilityShortcut(
+                id: colorPickerHotkeyManager.bindingID,
+                title: "Pick Color",
+                shortcut: Binding(
+                    get: { self.configuration.colorPickerShortcut },
+                    set: { self.configuration.colorPickerShortcut = $0 }
+                ),
+                registrationFailed: colorPickerHotkeyRegistrationFailed
+            )
+        ]
+    }
+}

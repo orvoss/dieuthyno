@@ -4,6 +4,7 @@
 //
 
 import Defaults
+import DieuthynoCore
 import SwiftUI
 
 struct MaccySettings: View {
@@ -37,7 +38,7 @@ struct MaccySettings: View {
                     Text("500").tag(500)
                 }
             } header: {
-                Text("General")
+                SettingsSectionTitle("General")
             }
 
             Section {
@@ -82,7 +83,7 @@ struct MaccySettings: View {
                     Spacer()
                 }
             } header: {
-                Text("Maccy Database")
+                SettingsSectionTitle("Maccy Database")
             } footer: {
                 Text("Reads Maccy's SQLite database in read-only mode (supports both Mac App Store and direct/Homebrew installs).")
                     .font(.caption)
@@ -90,9 +91,9 @@ struct MaccySettings: View {
             }
 
             Section {
-                NotchShortcutRecorder("Open Clipboard:", name: .clipboardHistoryPanel)
+                NotchShortcutRecorder("Open Clipboard", name: .clipboardHistoryPanel)
             } header: {
-                Text("Keyboard Shortcut")
+                SettingsSectionTitle("Keyboard Shortcut")
             }
         }
         .navigationTitle("Clipboard")
