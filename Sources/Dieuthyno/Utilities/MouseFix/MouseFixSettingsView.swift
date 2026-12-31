@@ -13,10 +13,10 @@ public struct MouseFixSettingsView: View {
         Form {
             statusSection
             UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
+            shortcutSection
             scrollingSection
             buttonsAndGesturesSection
             pointerSection
-            shortcutSection
             excludedAppsSection
             diagnosticsSection
         }

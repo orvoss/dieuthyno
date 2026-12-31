@@ -56,6 +56,27 @@ public struct SpeedtestSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Global Shortcut") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Run Speedtest")
+                        Text("Start or stop a test from anywhere on macOS.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    HotkeyRecorderControl(shortcut: $utility.configuration.runShortcut)
+                }
+
+                if utility.hotkeyRegistrationFailed {
+                    Text("That shortcut could not be registered because another app or macOS already uses it.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+
             Section("Custom Server") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -90,27 +111,6 @@ public struct SpeedtestSettingsView: View {
                 }
             }
             .disabled(!utility.isEnabled)
-
-            Section("Global Shortcut") {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Run Speedtest")
-                        Text("Start or stop a test from anywhere on macOS.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    HotkeyRecorderControl(shortcut: $utility.configuration.runShortcut)
-                }
-
-                if utility.hotkeyRegistrationFailed {
-                    Text("That shortcut could not be registered because another app or macOS already uses it.")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-            }
 
             Section("History") {
                 HStack {

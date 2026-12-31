@@ -13,8 +13,8 @@ public struct TailscaleSettingsView: View {
         Form {
             headerSection
             menuBarSection
-            behaviorSection
             shortcutSection
+            behaviorSection
             installationSection
         }
         .formStyle(.grouped)

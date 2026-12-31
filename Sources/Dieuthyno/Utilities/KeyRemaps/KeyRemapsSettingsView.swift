@@ -22,11 +22,11 @@ public struct KeyRemapsSettingsView: View {
         Form {
             headerSection
             UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
+            shortcutSection
             capsLockSection
             modifierPresetsSection
             keyboardTargetingSection
             customMappingsSection
-            shortcutSection
             restoreSection
         }
         .formStyle(.grouped)

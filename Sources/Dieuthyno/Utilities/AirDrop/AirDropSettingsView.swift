@@ -22,8 +22,8 @@ public struct AirDropSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            privacySection
             shortcutsSection
+            privacySection
             systemSection
         }
         .formStyle(.grouped)

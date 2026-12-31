@@ -13,8 +13,8 @@ public struct ForceClickSettingsView: View {
         Form {
             statusSection
             UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
-            behaviorSection
             shortcutSection
+            behaviorSection
             excludedAppsSection
             diagnosticsSection
         }

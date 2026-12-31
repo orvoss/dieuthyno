@@ -27,6 +27,32 @@ public struct BatteryLimitSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
+                Section("Global Shortcut") {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Toggle Charge Limit")
+                            Text("Enable or pause charge limiting from anywhere on macOS.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        HotkeyRecorderControl(
+                            shortcut: Binding(
+                                get: { utility.configuration.toggleShortcut },
+                                set: { utility.setToggleShortcut($0) }
+                            )
+                        )
+                    }
+
+                    if utility.hotkeyRegistrationFailed {
+                        Text("That shortcut could not be registered because another app or macOS already uses it.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+
                 Section("Charge Limit") {
                     VStack(alignment: .leading, spacing: 8) {
                         LabeledSliderRow(
@@ -100,32 +126,6 @@ public struct BatteryLimitSettingsView: View {
                     Text("Safely re-enables full charging on quit so your Mac is never left unable to charge.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                }
-
-                Section("Global Shortcut") {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Toggle Charge Limit")
-                            Text("Enable or pause charge limiting from anywhere on macOS.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-
-                        HotkeyRecorderControl(
-                            shortcut: Binding(
-                                get: { utility.configuration.toggleShortcut },
-                                set: { utility.setToggleShortcut($0) }
-                            )
-                        )
-                    }
-
-                    if utility.hotkeyRegistrationFailed {
-                        Text("That shortcut could not be registered because another app or macOS already uses it.")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
                 }
 
                 Section("Hardware Control Helper") {

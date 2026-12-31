@@ -217,6 +217,7 @@ struct GeneralSettings: View {
     @ViewBuilder
     func NotchBehaviour() -> some View {
         Section {
+            NotchShortcutRecorder("Toggle Notch Open:", name: .toggleNotchOpen)
             Defaults.Toggle(key: .openNotchOnHover) {
                 Text("Open Notch on Hover")
             }

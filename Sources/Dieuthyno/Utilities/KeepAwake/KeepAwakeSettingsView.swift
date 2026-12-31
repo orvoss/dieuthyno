@@ -12,6 +12,7 @@ public struct KeepAwakeSettingsView: View {
     public var body: some View {
         Form {
             headerSection
+            shortcutSection
             sessionSection
             if utility.isPortableMac {
                 closedLidSection
@@ -21,7 +22,6 @@ public struct KeepAwakeSettingsView: View {
                 triggerAppsSection
             }
             menuBarSection
-            shortcutSection
         }
         .formStyle(.grouped)
         .onAppear {
