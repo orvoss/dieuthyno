@@ -101,6 +101,12 @@ struct Media: View {
             }
 
             Section {
+                NotchShortcutRecorder("Toggle Sneak Peek:", name: .toggleSneakPeek)
+            } header: {
+                Text("Keyboard Shortcut")
+            }
+
+            Section {
                 MusicSlotConfigurationView()
                 Defaults.Toggle(key: .enableLyrics) {
                     HStack {

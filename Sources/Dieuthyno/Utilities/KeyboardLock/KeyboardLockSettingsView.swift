@@ -15,9 +15,9 @@ public struct KeyboardLockSettingsView: View {
                 permissionSection
             }
             UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
+            shortcutSection
             cleaningBehaviorSection
             hudSection
-            shortcutSection
         }
         .formStyle(.grouped)
         .onAppear {

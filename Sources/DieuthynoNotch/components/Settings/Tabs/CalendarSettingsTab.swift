@@ -30,6 +30,11 @@ struct CalendarSettings: View {
             Defaults.Toggle(key: .showFullEventTitles) {
                 Text("Always Show Full Event Titles")
             }
+            Section {
+                NotchShortcutRecorder("Open Calendar:", name: .openCalendar)
+            } header: {
+                Text("Keyboard Shortcut")
+            }
             Section(header: Text("Calendars")) {
                 if calendarManager.calendarAuthorizationStatus != .fullAccess {
                     Text("Calendar access is denied. Please enable it in System Settings.")

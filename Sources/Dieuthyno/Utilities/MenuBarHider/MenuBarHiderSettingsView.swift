@@ -12,10 +12,10 @@ public struct MenuBarHiderSettingsView: View {
         Form {
             headerSection
             UtilityMenuBarPinSection(utilityID: utility.id, utilityName: utility.descriptor.name)
+            shortcutSection
             sectionsSection
             behaviorSection
             floatingBarSection
-            shortcutSection
             ProtectionIndicatorSettingsSection()
             setupTipsSection
         }

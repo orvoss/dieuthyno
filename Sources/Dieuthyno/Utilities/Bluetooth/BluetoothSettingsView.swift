@@ -22,8 +22,8 @@ public struct BluetoothSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            behaviorSection
             shortcutSection
+            behaviorSection
             systemSection
         }
         .formStyle(.grouped)
